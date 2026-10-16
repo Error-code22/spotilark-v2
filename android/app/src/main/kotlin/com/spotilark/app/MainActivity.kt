@@ -6,7 +6,7 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
@@ -19,7 +19,7 @@ import io.flutter.plugin.common.MethodChannel
  *
  * M1 scans AUDIO ONLY. Video joins in M4/M7.
  */
-class MainActivity : FlutterActivity() {
+class MainActivity : AudioServiceActivity() {
 
     private val channelName = "spotilark/media_store"
     private val reqAudioPermission = 4242
