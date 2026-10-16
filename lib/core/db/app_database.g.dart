@@ -3,24 +3,19 @@
 part of 'app_database.dart';
 
 // ignore_for_file: type=lint
-class $LibraryItemsTable extends LibraryItems
-    with TableInfo<$LibraryItemsTable, LibraryItem> {
+class $TracksTable extends Tracks with TableInfo<$TracksTable, Track> {
   @override
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
-  $LibraryItemsTable(this.attachedDatabase, [this._alias]);
+  $TracksTable(this.attachedDatabase, [this._alias]);
   static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
   late final GeneratedColumn<int> id = GeneratedColumn<int>(
     'id',
     aliasedName,
     false,
-    hasAutoIncrement: true,
     type: DriftSqlType.int,
     requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'PRIMARY KEY AUTOINCREMENT',
-    ),
   );
   static const VerificationMeta _titleMeta = const VerificationMeta('title');
   @override
@@ -41,6 +36,38 @@ class $LibraryItemsTable extends LibraryItems
     requiredDuringInsert: false,
     defaultValue: const Constant(''),
   );
+  static const VerificationMeta _albumMeta = const VerificationMeta('album');
+  @override
+  late final GeneratedColumn<String> album = GeneratedColumn<String>(
+    'album',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _albumIdMeta = const VerificationMeta(
+    'albumId',
+  );
+  @override
+  late final GeneratedColumn<int> albumId = GeneratedColumn<int>(
+    'album_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _albumArtistMeta = const VerificationMeta(
+    'albumArtist',
+  );
+  @override
+  late final GeneratedColumn<String> albumArtist = GeneratedColumn<String>(
+    'album_artist',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _durationMsMeta = const VerificationMeta(
     'durationMs',
   );
@@ -53,34 +80,194 @@ class $LibraryItemsTable extends LibraryItems
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
-  static const VerificationMeta _addedAtMeta = const VerificationMeta(
-    'addedAt',
+  static const VerificationMeta _trackNumberMeta = const VerificationMeta(
+    'trackNumber',
   );
   @override
-  late final GeneratedColumn<DateTime> addedAt = GeneratedColumn<DateTime>(
-    'added_at',
+  late final GeneratedColumn<int> trackNumber = GeneratedColumn<int>(
+    'track_number',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _yearMeta = const VerificationMeta('year');
+  @override
+  late final GeneratedColumn<int> year = GeneratedColumn<int>(
+    'year',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _genreMeta = const VerificationMeta('genre');
+  @override
+  late final GeneratedColumn<String> genre = GeneratedColumn<String>(
+    'genre',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sizeBytesMeta = const VerificationMeta(
+    'sizeBytes',
+  );
+  @override
+  late final GeneratedColumn<int> sizeBytes = GeneratedColumn<int>(
+    'size_bytes',
     aliasedName,
     false,
-    type: DriftSqlType.dateTime,
+    type: DriftSqlType.int,
     requiredDuringInsert: false,
-    defaultValue: currentDateAndTime,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _dateAddedSecMeta = const VerificationMeta(
+    'dateAddedSec',
+  );
+  @override
+  late final GeneratedColumn<int> dateAddedSec = GeneratedColumn<int>(
+    'date_added_sec',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _dateModifiedSecMeta = const VerificationMeta(
+    'dateModifiedSec',
+  );
+  @override
+  late final GeneratedColumn<int> dateModifiedSec = GeneratedColumn<int>(
+    'date_modified_sec',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _mimeTypeMeta = const VerificationMeta(
+    'mimeType',
+  );
+  @override
+  late final GeneratedColumn<String> mimeType = GeneratedColumn<String>(
+    'mime_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('audio/mpeg'),
+  );
+  static const VerificationMeta _bitrateMeta = const VerificationMeta(
+    'bitrate',
+  );
+  @override
+  late final GeneratedColumn<int> bitrate = GeneratedColumn<int>(
+    'bitrate',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _isVideoMeta = const VerificationMeta(
+    'isVideo',
+  );
+  @override
+  late final GeneratedColumn<bool> isVideo = GeneratedColumn<bool>(
+    'is_video',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_video" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _folderPathMeta = const VerificationMeta(
+    'folderPath',
+  );
+  @override
+  late final GeneratedColumn<String> folderPath = GeneratedColumn<String>(
+    'folder_path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _fileNameMeta = const VerificationMeta(
+    'fileName',
+  );
+  @override
+  late final GeneratedColumn<String> fileName = GeneratedColumn<String>(
+    'file_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _isHiddenMeta = const VerificationMeta(
+    'isHidden',
+  );
+  @override
+  late final GeneratedColumn<bool> isHidden = GeneratedColumn<bool>(
+    'is_hidden',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_hidden" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _isDeletedMeta = const VerificationMeta(
+    'isDeleted',
+  );
+  @override
+  late final GeneratedColumn<bool> isDeleted = GeneratedColumn<bool>(
+    'is_deleted',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_deleted" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
   );
   @override
   List<GeneratedColumn> get $columns => [
     id,
     title,
     artist,
+    album,
+    albumId,
+    albumArtist,
     durationMs,
-    addedAt,
+    trackNumber,
+    year,
+    genre,
+    sizeBytes,
+    dateAddedSec,
+    dateModifiedSec,
+    mimeType,
+    bitrate,
+    isVideo,
+    folderPath,
+    fileName,
+    isHidden,
+    isDeleted,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
-  static const String $name = 'library_items';
+  static const String $name = 'tracks';
   @override
   VerificationContext validateIntegrity(
-    Insertable<LibraryItem> instance, {
+    Insertable<Track> instance, {
     bool isInserting = false,
   }) {
     final context = VerificationContext();
@@ -102,16 +289,118 @@ class $LibraryItemsTable extends LibraryItems
         artist.isAcceptableOrUnknown(data['artist']!, _artistMeta),
       );
     }
+    if (data.containsKey('album')) {
+      context.handle(
+        _albumMeta,
+        album.isAcceptableOrUnknown(data['album']!, _albumMeta),
+      );
+    }
+    if (data.containsKey('album_id')) {
+      context.handle(
+        _albumIdMeta,
+        albumId.isAcceptableOrUnknown(data['album_id']!, _albumIdMeta),
+      );
+    }
+    if (data.containsKey('album_artist')) {
+      context.handle(
+        _albumArtistMeta,
+        albumArtist.isAcceptableOrUnknown(
+          data['album_artist']!,
+          _albumArtistMeta,
+        ),
+      );
+    }
     if (data.containsKey('duration_ms')) {
       context.handle(
         _durationMsMeta,
         durationMs.isAcceptableOrUnknown(data['duration_ms']!, _durationMsMeta),
       );
     }
-    if (data.containsKey('added_at')) {
+    if (data.containsKey('track_number')) {
       context.handle(
-        _addedAtMeta,
-        addedAt.isAcceptableOrUnknown(data['added_at']!, _addedAtMeta),
+        _trackNumberMeta,
+        trackNumber.isAcceptableOrUnknown(
+          data['track_number']!,
+          _trackNumberMeta,
+        ),
+      );
+    }
+    if (data.containsKey('year')) {
+      context.handle(
+        _yearMeta,
+        year.isAcceptableOrUnknown(data['year']!, _yearMeta),
+      );
+    }
+    if (data.containsKey('genre')) {
+      context.handle(
+        _genreMeta,
+        genre.isAcceptableOrUnknown(data['genre']!, _genreMeta),
+      );
+    }
+    if (data.containsKey('size_bytes')) {
+      context.handle(
+        _sizeBytesMeta,
+        sizeBytes.isAcceptableOrUnknown(data['size_bytes']!, _sizeBytesMeta),
+      );
+    }
+    if (data.containsKey('date_added_sec')) {
+      context.handle(
+        _dateAddedSecMeta,
+        dateAddedSec.isAcceptableOrUnknown(
+          data['date_added_sec']!,
+          _dateAddedSecMeta,
+        ),
+      );
+    }
+    if (data.containsKey('date_modified_sec')) {
+      context.handle(
+        _dateModifiedSecMeta,
+        dateModifiedSec.isAcceptableOrUnknown(
+          data['date_modified_sec']!,
+          _dateModifiedSecMeta,
+        ),
+      );
+    }
+    if (data.containsKey('mime_type')) {
+      context.handle(
+        _mimeTypeMeta,
+        mimeType.isAcceptableOrUnknown(data['mime_type']!, _mimeTypeMeta),
+      );
+    }
+    if (data.containsKey('bitrate')) {
+      context.handle(
+        _bitrateMeta,
+        bitrate.isAcceptableOrUnknown(data['bitrate']!, _bitrateMeta),
+      );
+    }
+    if (data.containsKey('is_video')) {
+      context.handle(
+        _isVideoMeta,
+        isVideo.isAcceptableOrUnknown(data['is_video']!, _isVideoMeta),
+      );
+    }
+    if (data.containsKey('folder_path')) {
+      context.handle(
+        _folderPathMeta,
+        folderPath.isAcceptableOrUnknown(data['folder_path']!, _folderPathMeta),
+      );
+    }
+    if (data.containsKey('file_name')) {
+      context.handle(
+        _fileNameMeta,
+        fileName.isAcceptableOrUnknown(data['file_name']!, _fileNameMeta),
+      );
+    }
+    if (data.containsKey('is_hidden')) {
+      context.handle(
+        _isHiddenMeta,
+        isHidden.isAcceptableOrUnknown(data['is_hidden']!, _isHiddenMeta),
+      );
+    }
+    if (data.containsKey('is_deleted')) {
+      context.handle(
+        _isDeletedMeta,
+        isDeleted.isAcceptableOrUnknown(data['is_deleted']!, _isDeletedMeta),
       );
     }
     return context;
@@ -120,9 +409,9 @@ class $LibraryItemsTable extends LibraryItems
   @override
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
-  LibraryItem map(Map<String, dynamic> data, {String? tablePrefix}) {
+  Track map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return LibraryItem(
+    return Track(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}id'],
@@ -135,35 +424,144 @@ class $LibraryItemsTable extends LibraryItems
         DriftSqlType.string,
         data['${effectivePrefix}artist'],
       )!,
+      album: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}album'],
+      )!,
+      albumId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}album_id'],
+      ),
+      albumArtist: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}album_artist'],
+      ),
       durationMs: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}duration_ms'],
       )!,
-      addedAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.dateTime,
-        data['${effectivePrefix}added_at'],
+      trackNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}track_number'],
+      ),
+      year: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}year'],
+      ),
+      genre: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}genre'],
+      ),
+      sizeBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}size_bytes'],
+      )!,
+      dateAddedSec: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}date_added_sec'],
+      )!,
+      dateModifiedSec: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}date_modified_sec'],
+      )!,
+      mimeType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mime_type'],
+      )!,
+      bitrate: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}bitrate'],
+      ),
+      isVideo: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_video'],
+      )!,
+      folderPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}folder_path'],
+      )!,
+      fileName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}file_name'],
+      )!,
+      isHidden: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_hidden'],
+      )!,
+      isDeleted: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_deleted'],
       )!,
     );
   }
 
   @override
-  $LibraryItemsTable createAlias(String alias) {
-    return $LibraryItemsTable(attachedDatabase, alias);
+  $TracksTable createAlias(String alias) {
+    return $TracksTable(attachedDatabase, alias);
   }
 }
 
-class LibraryItem extends DataClass implements Insertable<LibraryItem> {
+class Track extends DataClass implements Insertable<Track> {
+  /// MediaStore `_ID`. Not autoIncrement — this is the platform's own id and
+  /// doubles as our primary key. Playback builds `content://media/external/
+  /// audio/media/{id}` from it, so we never store content URIs.
   final int id;
   final String title;
   final String artist;
+  final String album;
+
+  /// Join key for album art (`content://media/external/audio/albumart/{id}`).
+  final int? albumId;
+  final String? albumArtist;
   final int durationMs;
-  final DateTime addedAt;
-  const LibraryItem({
+  final int? trackNumber;
+  final int? year;
+
+  /// Filled in a later milestone — MediaStore exposes genres only through a
+  /// relation join, so the scanner leaves it null for now (M4).
+  final String? genre;
+  final int sizeBytes;
+  final int dateAddedSec;
+  final int dateModifiedSec;
+  final String mimeType;
+  final int? bitrate;
+
+  /// Splits the Videos tab from Songs (Lark's six-tab split).
+  final bool isVideo;
+
+  /// Derived from the file path — powers the Folders tab.
+  final String folderPath;
+  final String fileName;
+
+  /// Lark's hidden-files vault (`HiddenMediaFetcher`). Hidden files are
+  /// scanned but not shown unless the user opts in.
+  final bool isHidden;
+
+  /// Soft-delete: a file that vanished from the device keeps its row (and its
+  /// playlist membership) but disappears from the library. A rescan flips it
+  /// back if the file returns.
+  final bool isDeleted;
+  const Track({
     required this.id,
     required this.title,
     required this.artist,
+    required this.album,
+    this.albumId,
+    this.albumArtist,
     required this.durationMs,
-    required this.addedAt,
+    this.trackNumber,
+    this.year,
+    this.genre,
+    required this.sizeBytes,
+    required this.dateAddedSec,
+    required this.dateModifiedSec,
+    required this.mimeType,
+    this.bitrate,
+    required this.isVideo,
+    required this.folderPath,
+    required this.fileName,
+    required this.isHidden,
+    required this.isDeleted,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -171,32 +569,99 @@ class LibraryItem extends DataClass implements Insertable<LibraryItem> {
     map['id'] = Variable<int>(id);
     map['title'] = Variable<String>(title);
     map['artist'] = Variable<String>(artist);
+    map['album'] = Variable<String>(album);
+    if (!nullToAbsent || albumId != null) {
+      map['album_id'] = Variable<int>(albumId);
+    }
+    if (!nullToAbsent || albumArtist != null) {
+      map['album_artist'] = Variable<String>(albumArtist);
+    }
     map['duration_ms'] = Variable<int>(durationMs);
-    map['added_at'] = Variable<DateTime>(addedAt);
+    if (!nullToAbsent || trackNumber != null) {
+      map['track_number'] = Variable<int>(trackNumber);
+    }
+    if (!nullToAbsent || year != null) {
+      map['year'] = Variable<int>(year);
+    }
+    if (!nullToAbsent || genre != null) {
+      map['genre'] = Variable<String>(genre);
+    }
+    map['size_bytes'] = Variable<int>(sizeBytes);
+    map['date_added_sec'] = Variable<int>(dateAddedSec);
+    map['date_modified_sec'] = Variable<int>(dateModifiedSec);
+    map['mime_type'] = Variable<String>(mimeType);
+    if (!nullToAbsent || bitrate != null) {
+      map['bitrate'] = Variable<int>(bitrate);
+    }
+    map['is_video'] = Variable<bool>(isVideo);
+    map['folder_path'] = Variable<String>(folderPath);
+    map['file_name'] = Variable<String>(fileName);
+    map['is_hidden'] = Variable<bool>(isHidden);
+    map['is_deleted'] = Variable<bool>(isDeleted);
     return map;
   }
 
-  LibraryItemsCompanion toCompanion(bool nullToAbsent) {
-    return LibraryItemsCompanion(
+  TracksCompanion toCompanion(bool nullToAbsent) {
+    return TracksCompanion(
       id: Value(id),
       title: Value(title),
       artist: Value(artist),
+      album: Value(album),
+      albumId: albumId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(albumId),
+      albumArtist: albumArtist == null && nullToAbsent
+          ? const Value.absent()
+          : Value(albumArtist),
       durationMs: Value(durationMs),
-      addedAt: Value(addedAt),
+      trackNumber: trackNumber == null && nullToAbsent
+          ? const Value.absent()
+          : Value(trackNumber),
+      year: year == null && nullToAbsent ? const Value.absent() : Value(year),
+      genre: genre == null && nullToAbsent
+          ? const Value.absent()
+          : Value(genre),
+      sizeBytes: Value(sizeBytes),
+      dateAddedSec: Value(dateAddedSec),
+      dateModifiedSec: Value(dateModifiedSec),
+      mimeType: Value(mimeType),
+      bitrate: bitrate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(bitrate),
+      isVideo: Value(isVideo),
+      folderPath: Value(folderPath),
+      fileName: Value(fileName),
+      isHidden: Value(isHidden),
+      isDeleted: Value(isDeleted),
     );
   }
 
-  factory LibraryItem.fromJson(
+  factory Track.fromJson(
     Map<String, dynamic> json, {
     ValueSerializer? serializer,
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
-    return LibraryItem(
+    return Track(
       id: serializer.fromJson<int>(json['id']),
       title: serializer.fromJson<String>(json['title']),
       artist: serializer.fromJson<String>(json['artist']),
+      album: serializer.fromJson<String>(json['album']),
+      albumId: serializer.fromJson<int?>(json['albumId']),
+      albumArtist: serializer.fromJson<String?>(json['albumArtist']),
       durationMs: serializer.fromJson<int>(json['durationMs']),
-      addedAt: serializer.fromJson<DateTime>(json['addedAt']),
+      trackNumber: serializer.fromJson<int?>(json['trackNumber']),
+      year: serializer.fromJson<int?>(json['year']),
+      genre: serializer.fromJson<String?>(json['genre']),
+      sizeBytes: serializer.fromJson<int>(json['sizeBytes']),
+      dateAddedSec: serializer.fromJson<int>(json['dateAddedSec']),
+      dateModifiedSec: serializer.fromJson<int>(json['dateModifiedSec']),
+      mimeType: serializer.fromJson<String>(json['mimeType']),
+      bitrate: serializer.fromJson<int?>(json['bitrate']),
+      isVideo: serializer.fromJson<bool>(json['isVideo']),
+      folderPath: serializer.fromJson<String>(json['folderPath']),
+      fileName: serializer.fromJson<String>(json['fileName']),
+      isHidden: serializer.fromJson<bool>(json['isHidden']),
+      isDeleted: serializer.fromJson<bool>(json['isDeleted']),
     );
   }
   @override
@@ -206,110 +671,336 @@ class LibraryItem extends DataClass implements Insertable<LibraryItem> {
       'id': serializer.toJson<int>(id),
       'title': serializer.toJson<String>(title),
       'artist': serializer.toJson<String>(artist),
+      'album': serializer.toJson<String>(album),
+      'albumId': serializer.toJson<int?>(albumId),
+      'albumArtist': serializer.toJson<String?>(albumArtist),
       'durationMs': serializer.toJson<int>(durationMs),
-      'addedAt': serializer.toJson<DateTime>(addedAt),
+      'trackNumber': serializer.toJson<int?>(trackNumber),
+      'year': serializer.toJson<int?>(year),
+      'genre': serializer.toJson<String?>(genre),
+      'sizeBytes': serializer.toJson<int>(sizeBytes),
+      'dateAddedSec': serializer.toJson<int>(dateAddedSec),
+      'dateModifiedSec': serializer.toJson<int>(dateModifiedSec),
+      'mimeType': serializer.toJson<String>(mimeType),
+      'bitrate': serializer.toJson<int?>(bitrate),
+      'isVideo': serializer.toJson<bool>(isVideo),
+      'folderPath': serializer.toJson<String>(folderPath),
+      'fileName': serializer.toJson<String>(fileName),
+      'isHidden': serializer.toJson<bool>(isHidden),
+      'isDeleted': serializer.toJson<bool>(isDeleted),
     };
   }
 
-  LibraryItem copyWith({
+  Track copyWith({
     int? id,
     String? title,
     String? artist,
+    String? album,
+    Value<int?> albumId = const Value.absent(),
+    Value<String?> albumArtist = const Value.absent(),
     int? durationMs,
-    DateTime? addedAt,
-  }) => LibraryItem(
+    Value<int?> trackNumber = const Value.absent(),
+    Value<int?> year = const Value.absent(),
+    Value<String?> genre = const Value.absent(),
+    int? sizeBytes,
+    int? dateAddedSec,
+    int? dateModifiedSec,
+    String? mimeType,
+    Value<int?> bitrate = const Value.absent(),
+    bool? isVideo,
+    String? folderPath,
+    String? fileName,
+    bool? isHidden,
+    bool? isDeleted,
+  }) => Track(
     id: id ?? this.id,
     title: title ?? this.title,
     artist: artist ?? this.artist,
+    album: album ?? this.album,
+    albumId: albumId.present ? albumId.value : this.albumId,
+    albumArtist: albumArtist.present ? albumArtist.value : this.albumArtist,
     durationMs: durationMs ?? this.durationMs,
-    addedAt: addedAt ?? this.addedAt,
+    trackNumber: trackNumber.present ? trackNumber.value : this.trackNumber,
+    year: year.present ? year.value : this.year,
+    genre: genre.present ? genre.value : this.genre,
+    sizeBytes: sizeBytes ?? this.sizeBytes,
+    dateAddedSec: dateAddedSec ?? this.dateAddedSec,
+    dateModifiedSec: dateModifiedSec ?? this.dateModifiedSec,
+    mimeType: mimeType ?? this.mimeType,
+    bitrate: bitrate.present ? bitrate.value : this.bitrate,
+    isVideo: isVideo ?? this.isVideo,
+    folderPath: folderPath ?? this.folderPath,
+    fileName: fileName ?? this.fileName,
+    isHidden: isHidden ?? this.isHidden,
+    isDeleted: isDeleted ?? this.isDeleted,
   );
-  LibraryItem copyWithCompanion(LibraryItemsCompanion data) {
-    return LibraryItem(
+  Track copyWithCompanion(TracksCompanion data) {
+    return Track(
       id: data.id.present ? data.id.value : this.id,
       title: data.title.present ? data.title.value : this.title,
       artist: data.artist.present ? data.artist.value : this.artist,
+      album: data.album.present ? data.album.value : this.album,
+      albumId: data.albumId.present ? data.albumId.value : this.albumId,
+      albumArtist: data.albumArtist.present
+          ? data.albumArtist.value
+          : this.albumArtist,
       durationMs: data.durationMs.present
           ? data.durationMs.value
           : this.durationMs,
-      addedAt: data.addedAt.present ? data.addedAt.value : this.addedAt,
+      trackNumber: data.trackNumber.present
+          ? data.trackNumber.value
+          : this.trackNumber,
+      year: data.year.present ? data.year.value : this.year,
+      genre: data.genre.present ? data.genre.value : this.genre,
+      sizeBytes: data.sizeBytes.present ? data.sizeBytes.value : this.sizeBytes,
+      dateAddedSec: data.dateAddedSec.present
+          ? data.dateAddedSec.value
+          : this.dateAddedSec,
+      dateModifiedSec: data.dateModifiedSec.present
+          ? data.dateModifiedSec.value
+          : this.dateModifiedSec,
+      mimeType: data.mimeType.present ? data.mimeType.value : this.mimeType,
+      bitrate: data.bitrate.present ? data.bitrate.value : this.bitrate,
+      isVideo: data.isVideo.present ? data.isVideo.value : this.isVideo,
+      folderPath: data.folderPath.present
+          ? data.folderPath.value
+          : this.folderPath,
+      fileName: data.fileName.present ? data.fileName.value : this.fileName,
+      isHidden: data.isHidden.present ? data.isHidden.value : this.isHidden,
+      isDeleted: data.isDeleted.present ? data.isDeleted.value : this.isDeleted,
     );
   }
 
   @override
   String toString() {
-    return (StringBuffer('LibraryItem(')
+    return (StringBuffer('Track(')
           ..write('id: $id, ')
           ..write('title: $title, ')
           ..write('artist: $artist, ')
+          ..write('album: $album, ')
+          ..write('albumId: $albumId, ')
+          ..write('albumArtist: $albumArtist, ')
           ..write('durationMs: $durationMs, ')
-          ..write('addedAt: $addedAt')
+          ..write('trackNumber: $trackNumber, ')
+          ..write('year: $year, ')
+          ..write('genre: $genre, ')
+          ..write('sizeBytes: $sizeBytes, ')
+          ..write('dateAddedSec: $dateAddedSec, ')
+          ..write('dateModifiedSec: $dateModifiedSec, ')
+          ..write('mimeType: $mimeType, ')
+          ..write('bitrate: $bitrate, ')
+          ..write('isVideo: $isVideo, ')
+          ..write('folderPath: $folderPath, ')
+          ..write('fileName: $fileName, ')
+          ..write('isHidden: $isHidden, ')
+          ..write('isDeleted: $isDeleted')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, title, artist, durationMs, addedAt);
+  int get hashCode => Object.hash(
+    id,
+    title,
+    artist,
+    album,
+    albumId,
+    albumArtist,
+    durationMs,
+    trackNumber,
+    year,
+    genre,
+    sizeBytes,
+    dateAddedSec,
+    dateModifiedSec,
+    mimeType,
+    bitrate,
+    isVideo,
+    folderPath,
+    fileName,
+    isHidden,
+    isDeleted,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      (other is LibraryItem &&
+      (other is Track &&
           other.id == this.id &&
           other.title == this.title &&
           other.artist == this.artist &&
+          other.album == this.album &&
+          other.albumId == this.albumId &&
+          other.albumArtist == this.albumArtist &&
           other.durationMs == this.durationMs &&
-          other.addedAt == this.addedAt);
+          other.trackNumber == this.trackNumber &&
+          other.year == this.year &&
+          other.genre == this.genre &&
+          other.sizeBytes == this.sizeBytes &&
+          other.dateAddedSec == this.dateAddedSec &&
+          other.dateModifiedSec == this.dateModifiedSec &&
+          other.mimeType == this.mimeType &&
+          other.bitrate == this.bitrate &&
+          other.isVideo == this.isVideo &&
+          other.folderPath == this.folderPath &&
+          other.fileName == this.fileName &&
+          other.isHidden == this.isHidden &&
+          other.isDeleted == this.isDeleted);
 }
 
-class LibraryItemsCompanion extends UpdateCompanion<LibraryItem> {
+class TracksCompanion extends UpdateCompanion<Track> {
   final Value<int> id;
   final Value<String> title;
   final Value<String> artist;
+  final Value<String> album;
+  final Value<int?> albumId;
+  final Value<String?> albumArtist;
   final Value<int> durationMs;
-  final Value<DateTime> addedAt;
-  const LibraryItemsCompanion({
+  final Value<int?> trackNumber;
+  final Value<int?> year;
+  final Value<String?> genre;
+  final Value<int> sizeBytes;
+  final Value<int> dateAddedSec;
+  final Value<int> dateModifiedSec;
+  final Value<String> mimeType;
+  final Value<int?> bitrate;
+  final Value<bool> isVideo;
+  final Value<String> folderPath;
+  final Value<String> fileName;
+  final Value<bool> isHidden;
+  final Value<bool> isDeleted;
+  const TracksCompanion({
     this.id = const Value.absent(),
     this.title = const Value.absent(),
     this.artist = const Value.absent(),
+    this.album = const Value.absent(),
+    this.albumId = const Value.absent(),
+    this.albumArtist = const Value.absent(),
     this.durationMs = const Value.absent(),
-    this.addedAt = const Value.absent(),
+    this.trackNumber = const Value.absent(),
+    this.year = const Value.absent(),
+    this.genre = const Value.absent(),
+    this.sizeBytes = const Value.absent(),
+    this.dateAddedSec = const Value.absent(),
+    this.dateModifiedSec = const Value.absent(),
+    this.mimeType = const Value.absent(),
+    this.bitrate = const Value.absent(),
+    this.isVideo = const Value.absent(),
+    this.folderPath = const Value.absent(),
+    this.fileName = const Value.absent(),
+    this.isHidden = const Value.absent(),
+    this.isDeleted = const Value.absent(),
   });
-  LibraryItemsCompanion.insert({
+  TracksCompanion.insert({
     this.id = const Value.absent(),
     required String title,
     this.artist = const Value.absent(),
+    this.album = const Value.absent(),
+    this.albumId = const Value.absent(),
+    this.albumArtist = const Value.absent(),
     this.durationMs = const Value.absent(),
-    this.addedAt = const Value.absent(),
+    this.trackNumber = const Value.absent(),
+    this.year = const Value.absent(),
+    this.genre = const Value.absent(),
+    this.sizeBytes = const Value.absent(),
+    this.dateAddedSec = const Value.absent(),
+    this.dateModifiedSec = const Value.absent(),
+    this.mimeType = const Value.absent(),
+    this.bitrate = const Value.absent(),
+    this.isVideo = const Value.absent(),
+    this.folderPath = const Value.absent(),
+    this.fileName = const Value.absent(),
+    this.isHidden = const Value.absent(),
+    this.isDeleted = const Value.absent(),
   }) : title = Value(title);
-  static Insertable<LibraryItem> custom({
+  static Insertable<Track> custom({
     Expression<int>? id,
     Expression<String>? title,
     Expression<String>? artist,
+    Expression<String>? album,
+    Expression<int>? albumId,
+    Expression<String>? albumArtist,
     Expression<int>? durationMs,
-    Expression<DateTime>? addedAt,
+    Expression<int>? trackNumber,
+    Expression<int>? year,
+    Expression<String>? genre,
+    Expression<int>? sizeBytes,
+    Expression<int>? dateAddedSec,
+    Expression<int>? dateModifiedSec,
+    Expression<String>? mimeType,
+    Expression<int>? bitrate,
+    Expression<bool>? isVideo,
+    Expression<String>? folderPath,
+    Expression<String>? fileName,
+    Expression<bool>? isHidden,
+    Expression<bool>? isDeleted,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (title != null) 'title': title,
       if (artist != null) 'artist': artist,
+      if (album != null) 'album': album,
+      if (albumId != null) 'album_id': albumId,
+      if (albumArtist != null) 'album_artist': albumArtist,
       if (durationMs != null) 'duration_ms': durationMs,
-      if (addedAt != null) 'added_at': addedAt,
+      if (trackNumber != null) 'track_number': trackNumber,
+      if (year != null) 'year': year,
+      if (genre != null) 'genre': genre,
+      if (sizeBytes != null) 'size_bytes': sizeBytes,
+      if (dateAddedSec != null) 'date_added_sec': dateAddedSec,
+      if (dateModifiedSec != null) 'date_modified_sec': dateModifiedSec,
+      if (mimeType != null) 'mime_type': mimeType,
+      if (bitrate != null) 'bitrate': bitrate,
+      if (isVideo != null) 'is_video': isVideo,
+      if (folderPath != null) 'folder_path': folderPath,
+      if (fileName != null) 'file_name': fileName,
+      if (isHidden != null) 'is_hidden': isHidden,
+      if (isDeleted != null) 'is_deleted': isDeleted,
     });
   }
 
-  LibraryItemsCompanion copyWith({
+  TracksCompanion copyWith({
     Value<int>? id,
     Value<String>? title,
     Value<String>? artist,
+    Value<String>? album,
+    Value<int?>? albumId,
+    Value<String?>? albumArtist,
     Value<int>? durationMs,
-    Value<DateTime>? addedAt,
+    Value<int?>? trackNumber,
+    Value<int?>? year,
+    Value<String?>? genre,
+    Value<int>? sizeBytes,
+    Value<int>? dateAddedSec,
+    Value<int>? dateModifiedSec,
+    Value<String>? mimeType,
+    Value<int?>? bitrate,
+    Value<bool>? isVideo,
+    Value<String>? folderPath,
+    Value<String>? fileName,
+    Value<bool>? isHidden,
+    Value<bool>? isDeleted,
   }) {
-    return LibraryItemsCompanion(
+    return TracksCompanion(
       id: id ?? this.id,
       title: title ?? this.title,
       artist: artist ?? this.artist,
+      album: album ?? this.album,
+      albumId: albumId ?? this.albumId,
+      albumArtist: albumArtist ?? this.albumArtist,
       durationMs: durationMs ?? this.durationMs,
-      addedAt: addedAt ?? this.addedAt,
+      trackNumber: trackNumber ?? this.trackNumber,
+      year: year ?? this.year,
+      genre: genre ?? this.genre,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      dateAddedSec: dateAddedSec ?? this.dateAddedSec,
+      dateModifiedSec: dateModifiedSec ?? this.dateModifiedSec,
+      mimeType: mimeType ?? this.mimeType,
+      bitrate: bitrate ?? this.bitrate,
+      isVideo: isVideo ?? this.isVideo,
+      folderPath: folderPath ?? this.folderPath,
+      fileName: fileName ?? this.fileName,
+      isHidden: isHidden ?? this.isHidden,
+      isDeleted: isDeleted ?? this.isDeleted,
     );
   }
 
@@ -325,23 +1016,83 @@ class LibraryItemsCompanion extends UpdateCompanion<LibraryItem> {
     if (artist.present) {
       map['artist'] = Variable<String>(artist.value);
     }
+    if (album.present) {
+      map['album'] = Variable<String>(album.value);
+    }
+    if (albumId.present) {
+      map['album_id'] = Variable<int>(albumId.value);
+    }
+    if (albumArtist.present) {
+      map['album_artist'] = Variable<String>(albumArtist.value);
+    }
     if (durationMs.present) {
       map['duration_ms'] = Variable<int>(durationMs.value);
     }
-    if (addedAt.present) {
-      map['added_at'] = Variable<DateTime>(addedAt.value);
+    if (trackNumber.present) {
+      map['track_number'] = Variable<int>(trackNumber.value);
+    }
+    if (year.present) {
+      map['year'] = Variable<int>(year.value);
+    }
+    if (genre.present) {
+      map['genre'] = Variable<String>(genre.value);
+    }
+    if (sizeBytes.present) {
+      map['size_bytes'] = Variable<int>(sizeBytes.value);
+    }
+    if (dateAddedSec.present) {
+      map['date_added_sec'] = Variable<int>(dateAddedSec.value);
+    }
+    if (dateModifiedSec.present) {
+      map['date_modified_sec'] = Variable<int>(dateModifiedSec.value);
+    }
+    if (mimeType.present) {
+      map['mime_type'] = Variable<String>(mimeType.value);
+    }
+    if (bitrate.present) {
+      map['bitrate'] = Variable<int>(bitrate.value);
+    }
+    if (isVideo.present) {
+      map['is_video'] = Variable<bool>(isVideo.value);
+    }
+    if (folderPath.present) {
+      map['folder_path'] = Variable<String>(folderPath.value);
+    }
+    if (fileName.present) {
+      map['file_name'] = Variable<String>(fileName.value);
+    }
+    if (isHidden.present) {
+      map['is_hidden'] = Variable<bool>(isHidden.value);
+    }
+    if (isDeleted.present) {
+      map['is_deleted'] = Variable<bool>(isDeleted.value);
     }
     return map;
   }
 
   @override
   String toString() {
-    return (StringBuffer('LibraryItemsCompanion(')
+    return (StringBuffer('TracksCompanion(')
           ..write('id: $id, ')
           ..write('title: $title, ')
           ..write('artist: $artist, ')
+          ..write('album: $album, ')
+          ..write('albumId: $albumId, ')
+          ..write('albumArtist: $albumArtist, ')
           ..write('durationMs: $durationMs, ')
-          ..write('addedAt: $addedAt')
+          ..write('trackNumber: $trackNumber, ')
+          ..write('year: $year, ')
+          ..write('genre: $genre, ')
+          ..write('sizeBytes: $sizeBytes, ')
+          ..write('dateAddedSec: $dateAddedSec, ')
+          ..write('dateModifiedSec: $dateModifiedSec, ')
+          ..write('mimeType: $mimeType, ')
+          ..write('bitrate: $bitrate, ')
+          ..write('isVideo: $isVideo, ')
+          ..write('folderPath: $folderPath, ')
+          ..write('fileName: $fileName, ')
+          ..write('isHidden: $isHidden, ')
+          ..write('isDeleted: $isDeleted')
           ..write(')'))
         .toString();
   }
@@ -350,34 +1101,64 @@ class LibraryItemsCompanion extends UpdateCompanion<LibraryItem> {
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
-  late final $LibraryItemsTable libraryItems = $LibraryItemsTable(this);
+  late final $TracksTable tracks = $TracksTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
   @override
-  List<DatabaseSchemaEntity> get allSchemaEntities => [libraryItems];
+  List<DatabaseSchemaEntity> get allSchemaEntities => [tracks];
 }
 
-typedef $$LibraryItemsTableCreateCompanionBuilder =
-    LibraryItemsCompanion Function({
+typedef $$TracksTableCreateCompanionBuilder =
+    TracksCompanion Function({
       Value<int> id,
       required String title,
       Value<String> artist,
+      Value<String> album,
+      Value<int?> albumId,
+      Value<String?> albumArtist,
       Value<int> durationMs,
-      Value<DateTime> addedAt,
+      Value<int?> trackNumber,
+      Value<int?> year,
+      Value<String?> genre,
+      Value<int> sizeBytes,
+      Value<int> dateAddedSec,
+      Value<int> dateModifiedSec,
+      Value<String> mimeType,
+      Value<int?> bitrate,
+      Value<bool> isVideo,
+      Value<String> folderPath,
+      Value<String> fileName,
+      Value<bool> isHidden,
+      Value<bool> isDeleted,
     });
-typedef $$LibraryItemsTableUpdateCompanionBuilder =
-    LibraryItemsCompanion Function({
+typedef $$TracksTableUpdateCompanionBuilder =
+    TracksCompanion Function({
       Value<int> id,
       Value<String> title,
       Value<String> artist,
+      Value<String> album,
+      Value<int?> albumId,
+      Value<String?> albumArtist,
       Value<int> durationMs,
-      Value<DateTime> addedAt,
+      Value<int?> trackNumber,
+      Value<int?> year,
+      Value<String?> genre,
+      Value<int> sizeBytes,
+      Value<int> dateAddedSec,
+      Value<int> dateModifiedSec,
+      Value<String> mimeType,
+      Value<int?> bitrate,
+      Value<bool> isVideo,
+      Value<String> folderPath,
+      Value<String> fileName,
+      Value<bool> isHidden,
+      Value<bool> isDeleted,
     });
 
-class $$LibraryItemsTableFilterComposer
-    extends Composer<_$AppDatabase, $LibraryItemsTable> {
-  $$LibraryItemsTableFilterComposer({
+class $$TracksTableFilterComposer
+    extends Composer<_$AppDatabase, $TracksTable> {
+  $$TracksTableFilterComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -399,20 +1180,95 @@ class $$LibraryItemsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get album => $composableBuilder(
+    column: $table.album,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get albumId => $composableBuilder(
+    column: $table.albumId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get albumArtist => $composableBuilder(
+    column: $table.albumArtist,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<int> get durationMs => $composableBuilder(
     column: $table.durationMs,
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<DateTime> get addedAt => $composableBuilder(
-    column: $table.addedAt,
+  ColumnFilters<int> get trackNumber => $composableBuilder(
+    column: $table.trackNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get year => $composableBuilder(
+    column: $table.year,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get genre => $composableBuilder(
+    column: $table.genre,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sizeBytes => $composableBuilder(
+    column: $table.sizeBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get dateAddedSec => $composableBuilder(
+    column: $table.dateAddedSec,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get dateModifiedSec => $composableBuilder(
+    column: $table.dateModifiedSec,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mimeType => $composableBuilder(
+    column: $table.mimeType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get bitrate => $composableBuilder(
+    column: $table.bitrate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isVideo => $composableBuilder(
+    column: $table.isVideo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get folderPath => $composableBuilder(
+    column: $table.folderPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isHidden => $composableBuilder(
+    column: $table.isHidden,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isDeleted => $composableBuilder(
+    column: $table.isDeleted,
     builder: (column) => ColumnFilters(column),
   );
 }
 
-class $$LibraryItemsTableOrderingComposer
-    extends Composer<_$AppDatabase, $LibraryItemsTable> {
-  $$LibraryItemsTableOrderingComposer({
+class $$TracksTableOrderingComposer
+    extends Composer<_$AppDatabase, $TracksTable> {
+  $$TracksTableOrderingComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -434,20 +1290,95 @@ class $$LibraryItemsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get album => $composableBuilder(
+    column: $table.album,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get albumId => $composableBuilder(
+    column: $table.albumId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get albumArtist => $composableBuilder(
+    column: $table.albumArtist,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get durationMs => $composableBuilder(
     column: $table.durationMs,
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<DateTime> get addedAt => $composableBuilder(
-    column: $table.addedAt,
+  ColumnOrderings<int> get trackNumber => $composableBuilder(
+    column: $table.trackNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get year => $composableBuilder(
+    column: $table.year,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get genre => $composableBuilder(
+    column: $table.genre,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sizeBytes => $composableBuilder(
+    column: $table.sizeBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get dateAddedSec => $composableBuilder(
+    column: $table.dateAddedSec,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get dateModifiedSec => $composableBuilder(
+    column: $table.dateModifiedSec,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mimeType => $composableBuilder(
+    column: $table.mimeType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get bitrate => $composableBuilder(
+    column: $table.bitrate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isVideo => $composableBuilder(
+    column: $table.isVideo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get folderPath => $composableBuilder(
+    column: $table.folderPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isHidden => $composableBuilder(
+    column: $table.isHidden,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isDeleted => $composableBuilder(
+    column: $table.isDeleted,
     builder: (column) => ColumnOrderings(column),
   );
 }
 
-class $$LibraryItemsTableAnnotationComposer
-    extends Composer<_$AppDatabase, $LibraryItemsTable> {
-  $$LibraryItemsTableAnnotationComposer({
+class $$TracksTableAnnotationComposer
+    extends Composer<_$AppDatabase, $TracksTable> {
+  $$TracksTableAnnotationComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -463,71 +1394,183 @@ class $$LibraryItemsTableAnnotationComposer
   GeneratedColumn<String> get artist =>
       $composableBuilder(column: $table.artist, builder: (column) => column);
 
+  GeneratedColumn<String> get album =>
+      $composableBuilder(column: $table.album, builder: (column) => column);
+
+  GeneratedColumn<int> get albumId =>
+      $composableBuilder(column: $table.albumId, builder: (column) => column);
+
+  GeneratedColumn<String> get albumArtist => $composableBuilder(
+    column: $table.albumArtist,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<int> get durationMs => $composableBuilder(
     column: $table.durationMs,
     builder: (column) => column,
   );
 
-  GeneratedColumn<DateTime> get addedAt =>
-      $composableBuilder(column: $table.addedAt, builder: (column) => column);
+  GeneratedColumn<int> get trackNumber => $composableBuilder(
+    column: $table.trackNumber,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get year =>
+      $composableBuilder(column: $table.year, builder: (column) => column);
+
+  GeneratedColumn<String> get genre =>
+      $composableBuilder(column: $table.genre, builder: (column) => column);
+
+  GeneratedColumn<int> get sizeBytes =>
+      $composableBuilder(column: $table.sizeBytes, builder: (column) => column);
+
+  GeneratedColumn<int> get dateAddedSec => $composableBuilder(
+    column: $table.dateAddedSec,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get dateModifiedSec => $composableBuilder(
+    column: $table.dateModifiedSec,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get mimeType =>
+      $composableBuilder(column: $table.mimeType, builder: (column) => column);
+
+  GeneratedColumn<int> get bitrate =>
+      $composableBuilder(column: $table.bitrate, builder: (column) => column);
+
+  GeneratedColumn<bool> get isVideo =>
+      $composableBuilder(column: $table.isVideo, builder: (column) => column);
+
+  GeneratedColumn<String> get folderPath => $composableBuilder(
+    column: $table.folderPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get fileName =>
+      $composableBuilder(column: $table.fileName, builder: (column) => column);
+
+  GeneratedColumn<bool> get isHidden =>
+      $composableBuilder(column: $table.isHidden, builder: (column) => column);
+
+  GeneratedColumn<bool> get isDeleted =>
+      $composableBuilder(column: $table.isDeleted, builder: (column) => column);
 }
 
-class $$LibraryItemsTableTableManager
+class $$TracksTableTableManager
     extends
         RootTableManager<
           _$AppDatabase,
-          $LibraryItemsTable,
-          LibraryItem,
-          $$LibraryItemsTableFilterComposer,
-          $$LibraryItemsTableOrderingComposer,
-          $$LibraryItemsTableAnnotationComposer,
-          $$LibraryItemsTableCreateCompanionBuilder,
-          $$LibraryItemsTableUpdateCompanionBuilder,
-          (
-            LibraryItem,
-            BaseReferences<_$AppDatabase, $LibraryItemsTable, LibraryItem>,
-          ),
-          LibraryItem,
+          $TracksTable,
+          Track,
+          $$TracksTableFilterComposer,
+          $$TracksTableOrderingComposer,
+          $$TracksTableAnnotationComposer,
+          $$TracksTableCreateCompanionBuilder,
+          $$TracksTableUpdateCompanionBuilder,
+          (Track, BaseReferences<_$AppDatabase, $TracksTable, Track>),
+          Track,
           PrefetchHooks Function()
         > {
-  $$LibraryItemsTableTableManager(_$AppDatabase db, $LibraryItemsTable table)
+  $$TracksTableTableManager(_$AppDatabase db, $TracksTable table)
     : super(
         TableManagerState(
           db: db,
           table: table,
           createFilteringComposer: () =>
-              $$LibraryItemsTableFilterComposer($db: db, $table: table),
+              $$TracksTableFilterComposer($db: db, $table: table),
           createOrderingComposer: () =>
-              $$LibraryItemsTableOrderingComposer($db: db, $table: table),
+              $$TracksTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
-              $$LibraryItemsTableAnnotationComposer($db: db, $table: table),
+              $$TracksTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
                 Value<String> title = const Value.absent(),
                 Value<String> artist = const Value.absent(),
+                Value<String> album = const Value.absent(),
+                Value<int?> albumId = const Value.absent(),
+                Value<String?> albumArtist = const Value.absent(),
                 Value<int> durationMs = const Value.absent(),
-                Value<DateTime> addedAt = const Value.absent(),
-              }) => LibraryItemsCompanion(
+                Value<int?> trackNumber = const Value.absent(),
+                Value<int?> year = const Value.absent(),
+                Value<String?> genre = const Value.absent(),
+                Value<int> sizeBytes = const Value.absent(),
+                Value<int> dateAddedSec = const Value.absent(),
+                Value<int> dateModifiedSec = const Value.absent(),
+                Value<String> mimeType = const Value.absent(),
+                Value<int?> bitrate = const Value.absent(),
+                Value<bool> isVideo = const Value.absent(),
+                Value<String> folderPath = const Value.absent(),
+                Value<String> fileName = const Value.absent(),
+                Value<bool> isHidden = const Value.absent(),
+                Value<bool> isDeleted = const Value.absent(),
+              }) => TracksCompanion(
                 id: id,
                 title: title,
                 artist: artist,
+                album: album,
+                albumId: albumId,
+                albumArtist: albumArtist,
                 durationMs: durationMs,
-                addedAt: addedAt,
+                trackNumber: trackNumber,
+                year: year,
+                genre: genre,
+                sizeBytes: sizeBytes,
+                dateAddedSec: dateAddedSec,
+                dateModifiedSec: dateModifiedSec,
+                mimeType: mimeType,
+                bitrate: bitrate,
+                isVideo: isVideo,
+                folderPath: folderPath,
+                fileName: fileName,
+                isHidden: isHidden,
+                isDeleted: isDeleted,
               ),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
                 required String title,
                 Value<String> artist = const Value.absent(),
+                Value<String> album = const Value.absent(),
+                Value<int?> albumId = const Value.absent(),
+                Value<String?> albumArtist = const Value.absent(),
                 Value<int> durationMs = const Value.absent(),
-                Value<DateTime> addedAt = const Value.absent(),
-              }) => LibraryItemsCompanion.insert(
+                Value<int?> trackNumber = const Value.absent(),
+                Value<int?> year = const Value.absent(),
+                Value<String?> genre = const Value.absent(),
+                Value<int> sizeBytes = const Value.absent(),
+                Value<int> dateAddedSec = const Value.absent(),
+                Value<int> dateModifiedSec = const Value.absent(),
+                Value<String> mimeType = const Value.absent(),
+                Value<int?> bitrate = const Value.absent(),
+                Value<bool> isVideo = const Value.absent(),
+                Value<String> folderPath = const Value.absent(),
+                Value<String> fileName = const Value.absent(),
+                Value<bool> isHidden = const Value.absent(),
+                Value<bool> isDeleted = const Value.absent(),
+              }) => TracksCompanion.insert(
                 id: id,
                 title: title,
                 artist: artist,
+                album: album,
+                albumId: albumId,
+                albumArtist: albumArtist,
                 durationMs: durationMs,
-                addedAt: addedAt,
+                trackNumber: trackNumber,
+                year: year,
+                genre: genre,
+                sizeBytes: sizeBytes,
+                dateAddedSec: dateAddedSec,
+                dateModifiedSec: dateModifiedSec,
+                mimeType: mimeType,
+                bitrate: bitrate,
+                isVideo: isVideo,
+                folderPath: folderPath,
+                fileName: fileName,
+                isHidden: isHidden,
+                isDeleted: isDeleted,
               ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
@@ -537,27 +1580,24 @@ class $$LibraryItemsTableTableManager
       );
 }
 
-typedef $$LibraryItemsTableProcessedTableManager =
+typedef $$TracksTableProcessedTableManager =
     ProcessedTableManager<
       _$AppDatabase,
-      $LibraryItemsTable,
-      LibraryItem,
-      $$LibraryItemsTableFilterComposer,
-      $$LibraryItemsTableOrderingComposer,
-      $$LibraryItemsTableAnnotationComposer,
-      $$LibraryItemsTableCreateCompanionBuilder,
-      $$LibraryItemsTableUpdateCompanionBuilder,
-      (
-        LibraryItem,
-        BaseReferences<_$AppDatabase, $LibraryItemsTable, LibraryItem>,
-      ),
-      LibraryItem,
+      $TracksTable,
+      Track,
+      $$TracksTableFilterComposer,
+      $$TracksTableOrderingComposer,
+      $$TracksTableAnnotationComposer,
+      $$TracksTableCreateCompanionBuilder,
+      $$TracksTableUpdateCompanionBuilder,
+      (Track, BaseReferences<_$AppDatabase, $TracksTable, Track>),
+      Track,
       PrefetchHooks Function()
     >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
   $AppDatabaseManager(this._db);
-  $$LibraryItemsTableTableManager get libraryItems =>
-      $$LibraryItemsTableTableManager(_db, _db.libraryItems);
+  $$TracksTableTableManager get tracks =>
+      $$TracksTableTableManager(_db, _db.tracks);
 }

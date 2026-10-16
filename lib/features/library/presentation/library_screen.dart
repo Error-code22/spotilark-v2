@@ -2,54 +2,56 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/db/database_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../data/library_providers.dart';
+import 'widgets/song_tile.dart';
 
-/// M0 placeholder for the library. Proves the three foundation pieces work:
-///   • Riverpod   — the counter below rebuilds ONLY itself (scoped rebuild)
-///   • Database   — the item count is a real drift round-trip
-///   • Router     — the settings button navigates via go_router
-/// This screen is replaced by the real 6-tab library in M1/M4.
-class LibraryScreen extends ConsumerWidget {
+/// The library. M1 shows a flat list of every song on the device.
+///
+/// This is the seed of Lark's six-tab layout (PLAN.md §3.7): top chip tabs +
+/// pager, no bottom nav. M4 replaces the flat list with
+/// Videos · Songs · Playlists · Folders · Artists · Albums.
+class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends ConsumerState<LibraryScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Kick off the first scan after the first frame, so we don't request
+    // permission during build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(libraryControllerProvider.notifier).rescan();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final palette = Theme.of(context).extension<SpotilarkPalette>();
     final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
+    final status = ref.watch(libraryControllerProvider);
+    final tracks = ref.watch(tracksProvider);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Spotilark'),
         actions: [
           IconButton(
+            icon: const Icon(Icons.search),
+            onPressed: () {}, // local search lands in M9
+          ),
+          IconButton(
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => context.go('/settings'),
           ),
         ],
       ),
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text('M0 — Foundation',
-                style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 8),
-            Text('Accent (runtime-swappable):',
-                style: Theme.of(context).textTheme.bodyMedium),
-            const SizedBox(height: 24),
-
-            // Scoped-rebuild demo: only this widget rebuilds on press.
-            _CounterDemo(accent: accent),
-
-            const SizedBox(height: 32),
-
-            // Real drift round-trip: how many LibraryItems rows exist.
-            const _DbCount(),
-          ],
-        ),
-      ),
+      body: _buildBody(status, tracks, accent),
       floatingActionButton: FloatingActionButton(
         backgroundColor: accent,
         foregroundColor: Colors.black,
@@ -58,57 +60,130 @@ class LibraryScreen extends ConsumerWidget {
       ),
     );
   }
-}
 
-/// Isolated counter — a [StatefulWidget] inside a Consumer that only watches
-/// its own local state, so tapping it never rebuilds the parent screen.
-class _CounterDemo extends ConsumerStatefulWidget {
-  const _CounterDemo({required this.accent});
-  final Color accent;
+  Widget _buildBody(
+    LibraryStatus status,
+    AsyncValue<List<dynamic>> tracks,
+    Color accent,
+  ) {
+    // Scanning with nothing loaded yet — full-screen spinner.
+    if (status == LibraryStatus.scanning && !tracks.hasValue) {
+      return const Center(child: CircularProgressIndicator());
+    }
 
-  @override
-  ConsumerState<_CounterDemo> createState() => _CounterDemoState();
-}
+    // Permission refused — explain and offer a way out.
+    if (status == LibraryStatus.permissionDenied) {
+      return _Message(
+        icon: Icons.folder_off,
+        title: 'Access needed',
+        message:
+            'Spotilark needs permission to read the music on your device. '
+            'Nothing is uploaded — the library stays on your phone.',
+        buttonLabel: 'Grant access',
+        onPressed: () =>
+            ref.read(libraryControllerProvider.notifier).rescan(),
+      );
+    }
 
-class _CounterDemoState extends ConsumerState<_CounterDemo> {
-  int _count = 0;
+    // Scan errored.
+    if (status == LibraryStatus.error) {
+      return _Message(
+        icon: Icons.error_outline,
+        title: 'Scan failed',
+        message: 'Something went wrong reading your library.',
+        buttonLabel: 'Try again',
+        onPressed: () =>
+            ref.read(libraryControllerProvider.notifier).rescan(),
+      );
+    }
 
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(backgroundColor: widget.accent),
-          onPressed: () => setState(() => _count++),
-          child: const Text('Tap'),
-        ),
-        const SizedBox(width: 16),
-        Text('$_count', style: Theme.of(context).textTheme.headlineMedium),
-      ],
+    return tracks.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => _Message(
+        icon: Icons.error_outline,
+        title: 'Library error',
+        message: '$e',
+        buttonLabel: 'Try again',
+        onPressed: () => ref.read(libraryControllerProvider.notifier).rescan(),
+      ),
+      data: (list) {
+        if (list.isEmpty) {
+          return _Message(
+            icon: Icons.music_off,
+            title: 'No music found',
+            message: 'Add audio files to your device and they\'ll show up here.',
+            buttonLabel: 'Rescan',
+            onPressed: () =>
+                ref.read(libraryControllerProvider.notifier).rescan(),
+          );
+        }
+
+        // Pull-to-refresh re-scans; the list stays visible throughout.
+        return RefreshIndicator(
+          onRefresh: () =>
+              ref.read(libraryControllerProvider.notifier).rescan(),
+          child: ListView.builder(
+            physics: const AlwaysScrollableScrollPhysics(),
+            itemCount: list.length,
+            itemBuilder: (context, index) {
+              final track = list[index];
+              return SongTile.fromTrack(
+                track,
+                onTap: () {}, // playback lands in M2
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }
 
-/// Reads the live row count from drift via the databaseProvider.
-class _DbCount extends ConsumerWidget {
-  const _DbCount();
+/// Reusable empty / error / permission state.
+class _Message extends StatelessWidget {
+  const _Message({
+    required this.icon,
+    required this.title,
+    required this.message,
+    required this.buttonLabel,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final String buttonLabel;
+  final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final db = ref.watch(databaseProvider);
-    return FutureBuilder<int>(
-      future: db.countItems(),
-      builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) {
-          return const CircularProgressIndicator();
-        }
-        if (snap.hasError) {
-          return Text('DB error: ${snap.error}',
-              style: const TextStyle(color: Colors.red));
-        }
-        return Text('Library items in DB: ${snap.data}');
-      },
+  Widget build(BuildContext context) {
+    final palette = Theme.of(context).extension<SpotilarkPalette>();
+    final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 64, color: accent),
+            const SizedBox(height: 16),
+            Text(title, style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 24),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: accent),
+              onPressed: onPressed,
+              child: Text(buttonLabel),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

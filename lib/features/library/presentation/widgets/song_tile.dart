@@ -1,0 +1,94 @@
+import 'package:flutter/material.dart';
+
+import '../../../../core/db/app_database.dart';
+import '../../../../core/theme/app_theme.dart';
+
+/// One row in a song list: cover + title + artist.
+///
+/// Structure taken from Lark's `item_media` layout (extracted layout trees
+/// lines 300–301): a rounded `iv_cover` on the left, `tv_title` (one line,
+/// ellipsized) above `tv_artist` (one line, ellipsized, weaker colour).
+///
+/// Cover art: Lark reads album art via a content URI keyed on `albumId`. M1
+/// shows a music-note placeholder; the real art fetch lands in M4. Art is
+/// fetched on demand and cached to disk — never generated per-track on the
+/// main isolate (PLAN.md §2.4, the banned `palette_generator` pattern).
+class SongTile extends StatelessWidget {
+  const SongTile({
+    super.key,
+    required this.title,
+    required this.artist,
+    required this.durationMs,
+    this.onTap,
+    this.trailing,
+  });
+
+  final String title;
+  final String artist;
+  final int durationMs;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+
+  factory SongTile.fromTrack(Track track, {VoidCallback? onTap}) {
+    return SongTile(
+      title: track.title,
+      artist: track.artist,
+      durationMs: track.durationMs,
+      onTap: onTap,
+    );
+  }
+
+  static String formatDuration(int ms) {
+    if (ms <= 0) return '';
+    final totalSeconds = ms ~/ 1000;
+    final minutes = totalSeconds ~/ 60;
+    final seconds = totalSeconds % 60;
+    return '$minutes:${seconds.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = Theme.of(context).extension<SpotilarkPalette>();
+    final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
+    final duration = formatDuration(durationMs);
+
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      onTap: onTap,
+      leading: Container(
+        width: 48,
+        height: 48,
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Icon(Icons.music_note, color: accent),
+      ),
+      title: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.bodyLarge,
+      ),
+      subtitle: artist.isEmpty
+          ? null
+          : Text(
+              artist,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context)
+                        .extension<SpotilarkPalette>()
+                        ?.contentWeak,
+                  ),
+            ),
+      trailing: trailing ??
+          (duration.isEmpty
+              ? null
+              : Text(
+                  duration,
+                  style: Theme.of(context).textTheme.bodySmall,
+                )),
+    );
+  }
+}
