@@ -202,6 +202,7 @@ lib/
 | 4 | **Minibar → full player** | the Lark MotionLayout state machine, rebuilt as one `AnimationController` |
 | 5 | **Playlists** | create, add/remove, reorder (drag), smart (Liked / Recently played) |
 | 6 | **Synced lyrics (LRC)** | parse, auto-scroll, tap-to-seek, offset nudge (±) |
+| 6b | **AI lyrics sync (optional, BYOK)** | Groq Whisper transcription + word-level alignment (§4.1b). Degrades gracefully to plain LRC lookup when no key |
 | 7 | **EQ — wired** | Android audiofx: bands + preamp + BassBoost + Virtualizer + presets |
 | 8 | **Video playback** | inline + fullscreen + landscape, via media_kit |
 | 9 | **Local search** | across title/artist/album/folder |
@@ -211,33 +212,65 @@ lib/
 | 13 | **Lock screen / notification** | audio_service media session |
 | 14 | **Multi-select** | long-press → select mode → bottom action bar |
 
+### 4.1b AI lyrics sync — the overlooked differentiator (port from old Spotilark)
+
+Found in `spotilark-app\lib\services\groq_lyrics_service.dart` + `library_ai_service.dart`.
+**Genuinely clever, genuinely useful, and easy to forget it exists — so it's written down here.**
+
+**What it does:** the app can *listen to the song* and build/repair its own synced lyrics, when no
+good LRC exists anywhere.
+
+| Mode | Mechanism | Output |
+|---|---|---|
+| **Variant A — "AI quick fix"** | Detect first vocal onset; compute a single offset = `firstVocal − firstLyricLine`; nudge existing LRC by it | One per-song nudge (seconds). Fast. Quality-gated by `anchorScore`. |
+| **Variant B — "AI full sync"** | Resolve/cache the audio file (25 MB Groq cap), transcribe with **`whisper-large-v3`** (`verbose_json` → words + segments), then **word-level greedy alignment** against candidate lyric lines | A fresh, fully re-timed LRC cache. Quality-gated by line/word match rate. |
+| **Library batch-fix** (`library_ai_service`) | Scans whole library for tracks missing cover art or lyrics; MusicBrainz for covers, LRCLIB/Genius for lyrics | Bulk repair, driven from a dashboard-style screen |
+
+**Design constraints carried over (these were earned the hard way):**
+- **BYOK** — user supplies their own Groq API key in Settings → Lyrics. No key ⇒ feature simply
+  absent, lyrics still come from LRC/Genius/LRCLIB. **Never hard-code a key.**
+- **Plain-English errors only** (`GroqSyncException`) — no raw HTTP dumps, never leak the key.
+- **Quality gate before accepting** a full sync — a rejected transcription leaves the old lyrics
+  intact rather than replacing good data with garbage.
+- **Session-level transcript cache** — transcribing the same song twice in one session reuses the
+  first result (Groq calls cost money and time).
+- **Temp audio files are deleted by the caller** (`isTemp` flag on `GroqAudioSource`).
+- **Model list is queried live** (`/v1/models`) with a pinned default fallback — Groq retires
+  models often; don't hard-depend on one id.
+- Streaming/YouTube tracks ⇒ unsupported, clean `GroqSyncException`.
+
+**Why it matters for v1:** synced lyrics for rare/local tracks are otherwise *unobtainable* —
+LRCLIB/Genius only cover published songs. This is the one feature with no equivalent in Lark Player.
+
+---
 ### 4.2 v2 — "Connected"
 Cloud sync (Supabase) · auth + profiles · uploads · YouTube (Railway proxy) · **Connect protocol (to be designed)** · friends/badges (only if they become real)
 
 ### 4.3 v3 — "Extras"
 Audio editor · iOS · Web · waveform scrubber · M3U export · duplicate finder
 
-### 4.4 The old Android 4.0 tablet → **remote control, not a player**
+### 4.4 The old Android 4.4 tablet (API 19) → **remote control, not a player**
 
-**DECIDED 2026-10-16.** User owns an old Android 4.0 tab intended as a table-side music controller.
+**DECIDED 2026-10-16.** User owns an old tablet intended as a table-side music controller.
+**Confirmed version: Android 4.4 = API 19** (user said "4.0" earlier as courtesy; verified 4.4).
 
-Flutter cannot run there (§2.7 floor = API 24; Android 4.x = API 14/15 — no workaround exists).
+Flutter cannot run there (§2.7 floor = API 24; API 19 is 5 levels below — no workaround exists).
 Therefore the tablet does **not** run Spotilark. It runs a **remote-control web page**:
 
 ```
-📱 Phone (Android 7+)                        📼 Old tab (Android 4.0, any browser)
+📱 Phone (Android 7+)                        📼 Old tab (Android 4.4 / API 19, any browser)
    runs Spotilark, owns the audio      ←→       loads a small served page
    hosts the Connect endpoint                   = big remote: now playing, queue, transport
 ```
 
 - The phone plays; the tablet controls. The tab is never a playback client.
-- The remote page is deliberately **old-school plain HTML/CSS** — Android 4.0's browser predates
-  ES6 and modern flexbox. No SPA framework, no build step that emits modern JS.
+- The remote page is deliberately **old-school plain HTML/CSS + ES5** — Android 4.4's WebView is
+  Chromium 30: handles CSS transitions and flexbox, but **no ES6**. So: no SPA framework, no
+  build step that emits modern JS.
 - This is the primary motivating use case for the **Connect protocol** (§2.9, v2). The Connect
   layer is designed from day one to expose this: transport, queue, now-playing, presence.
-- **Open item:** get the tab's exact Android version over ADB. If it turns out to be **5.0+**
-  (API 21), a stripped-down second app instance becomes possible and this decision gets
-  superseded (with a date, not deleted).
+- **Superseded path (kept for the record):** if the tab were ever **5.0+** (API 21), a stripped
+  second app instance becomes possible. It is API 19, so this path is closed as of 2026-10-16.
 
 ---
 
@@ -290,7 +323,9 @@ Each milestone is **demoable on your phone**. Watch them land one by one.
 | **Lark palette** — two-layer colour system | `C:\src\LarkPlayer-Rebuild\analysis\palette.json` |
 | **Live device verification** | `C:\src\LarkPlayer-Rebuild\evidence\LIVE-VERIFICATION.md` |
 | **Old Spotilark source** (reference only, do not import) | `C:\src\spotilark-app\` |
+| **Old Spotilark AI_CONTEXT design notes** (Connect, Groq lyrics, account-connect) | `C:\src\spotilark\docs\old-design-notes\` |
 | Old comparison docs | `C:\src\WEB_VS_APP_COMPARISON.md`, `C:\src\PLAYER_COMPARISON.md` |
+| Last-good built APK (reference) | `C:\src\spotilark-app\_preserved_builds\Spotilark-last-good.apk` |
 
 **Rule for reuse:** read the old code for *what it did*, never copy *how it did it*. Lark's spec is
 the design source of truth; the old Spotilark is the feature-memory source of truth.

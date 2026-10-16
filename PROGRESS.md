@@ -103,3 +103,42 @@ go_router + theme + SQLite (drift) skeleton, boot a placeholder screen on the ph
 2. Rotate the leaked Supabase + Genius secrets from the old repo's git history.
 
 ---
+
+## 2026-10-16 — Session 3: Tablet confirmed 4.4, AI lyrics found, disk cleaned
+
+**Built:**
+- `PLAN.md` §4.4 updated: tablet confirmed **Android 4.4 (API 19)**, not 4.0. Still below Flutter's
+  API 24 floor ⇒ still a **remote control**, not a player. Decision unchanged, just more precise.
+  Android 4.4's browser is Chromium 30 — CSS transitions + flexbox OK, **no ES6** ⇒ remote page
+  stays plain HTML/CSS/ES5 (no SPA).
+- `PLAN.md` §4.1b added: **AI lyrics sync** fully documented (I had overlooked it).
+- `PLAN.md` §6 reference table: added pointers to the preserved design notes + last-good APK.
+- `docs\old-design-notes\` — copied the old `AI_CONTEXT\` folder over so the design thinking
+  (Connect protocol, Groq lyrics spike, account-connect) survives the rewrite.
+
+**Decisions:**
+| # | Decision | Reason |
+|---|---|---|
+| 17 | **AI lyrics sync is a v1 optional feature** (BYOK, degrades gracefully) | Genuinely clever + no equivalent in Lark. Whisper transcription → word-level alignment → fresh LRC. No key ⇒ still works via LRCLIB/Genius. |
+| 18 | **Keep the AI-lyrics quality gates when porting** | Never replace good lyrics with a bad transcription. Reject on low match rate; keep old LRC. |
+| 19 | **Disk cleanup executed; last-good APK preserved** | Repo 6.49 GB → 0.55 GB (**freed 5.94 GB**). C: now 20.5 GB free. Deleted `build\`, `.dart_tool\`, `windows\flutter\`, `dist\` win builds, redundant yt-dlp copies. Kept `resources\ffmpeg.exe` + `yt-dlp.exe` (real tools), `larkplayer-broken-up\` (138 MB, awaiting your nod), and preserved the APK as `_preserved_builds\Spotilark-last-good.apk`. |
+| 20 | **Supabase anon key is fine; the Genius token is not** | Anon key is a public client key by design — safe **if RLS is on** (verify in dashboard). `GENIUS_ACCESS_TOKEN/CLIENT_ID/CLIENT_SECRET` are real server secrets sitting in old git history — **rotate them.** |
+
+**Learned:**
+- **AI lyrics** = `groq_lyrics_service.dart` (Whisper-large-v3, 25 MB cap, session transcript cache,
+  BYOK key in Settings→Lyrics) + `library_ai_service.dart` (batch MusicBrainz covers + LRCLIB/Genius
+  lyrics). Two sync modes: single-offset "quick fix" and full word-level "full sync".
+- The old app's `AI_CONTEXT\` held real design docs — **`CONNECT_DESIGN.md` (41 KB)** and
+  **`GROQ_LYRICS_SPIKE.md` (24 KB)**. These are worth their own read when we get to v2 Connect.
+- The web version (`spotilark-web-src\`, `public\`) is a **separate Next.js app**, not the Flutter
+  web target. Unaffected by cleanup; lives at `C:\src\spotilark-app\` as reference.
+- Android 4.4 is Chromium 30 — the remote-control page is entirely feasible, just needs old-school
+  markup.
+
+**Blocked on:** nothing.
+
+**Next:** `M0 — Foundation` (unchanged). User actions when convenient:
+1. **Rotate the leaked Genius secrets** (`GENIUS_ACCESS_TOKEN/CLIENT_ID/CLIENT_SECRET`) — real exposure.
+2. Confirm whether to also delete `larkplayer-broken-up\` (138 MB) — safe, superseded by our teardown.
+
+---
