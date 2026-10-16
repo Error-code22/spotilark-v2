@@ -288,3 +288,55 @@ Decisions already leaned: M1 = **audio only** (video tab joins M4/M7); scan whol
 hidden folders behind an opt-in toggle.
 
 ---
+
+## 2026-10-17 — Session 7: M1 Library code-complete (needs device test)
+
+**Built:**
+- `lib/core/db/app_database.dart` — **schema v2**: real `tracks` table (20 columns) replacing the
+  M0 `LibraryItems` placeholder. Migration `onUpgrade` drops the old table + creates the new one.
+  `watchTracks()` live stream, `applyScan()` upsert + soft-delete pass.
+- `lib/features/library/data/media_store_channel.dart` — typed MethodChannel wrapper
+  (`spotilark/media_store`) + `ScannedTrack` model with explicit platform-cast.
+- `lib/features/library/data/library_repository.dart` — permission → scan → drift upsert, all
+  mapping in ONE place so schema and scanner can't drift apart silently.
+- `lib/features/library/data/library_providers.dart` — Riverpod wiring: channel, repository,
+  `LibraryController` Notifier (status enum), `tracksProvider` StreamProvider.
+- `lib/features/library/presentation/widgets/song_tile.dart` — cover + title + artist row, per
+  Lark's `item_media` layout (trees lines 300–301). Music-note placeholder until M4 art fetch.
+  `formatDuration()` helper.
+- `lib/features/library/presentation/library_screen.dart` — **replaces the M0 placeholder.**
+  Real track list, pull-to-refresh rescan, permission/error/empty states with retry buttons.
+  Triggers first scan in `initState` post-frame callback.
+- `android\app\src\main\kotlin\com\spotilark\app\MainActivity.kt` — **the Kotlin MediaStore
+  scanner.** Permissions (READ_MEDIA_AUDIO on 33+, READ_EXTERNAL_STORAGE below), background-thread
+  `scanAudio()` (13 MediaStore columns), path helpers for `folderPath`/`fileName`, hidden-path
+  detection (`.` segment), MethodChannel handler + permission-result callback.
+
+**Verified:**
+| Check | Result |
+|---|---|
+| `flutter analyze` | **No issues found** (fixed 1 bug: drift `Collate` is a class w/ static consts — `Collate.noCase`, not an enum) |
+| `flutter test` | **All 3 passed** (duration formatting, real-track render from DB, no-crash on empty) |
+| drift codegen | 26 outputs, 17s |
+
+**Decisions:**
+| # | Decision | Reason |
+|---|---|---|
+| 29 | **Schema versioned 1→2 with a real migration** | v1 was only ever the M0 placeholder on the dev's own phone, but bumping + migrating properly means the pattern is in place for M2+ schema changes. |
+| 30 | **Soft-delete (`isDeleted`) instead of hard delete** | A file vanishing from the device keeps its row + playlist membership and returns if the file comes back. Hard delete would orphan playlists. |
+| 31 | **M1 = audio only** | Video tab joins M4/M7 (my earlier lean, no objection). Keeps the first real library small + testable. |
+| 32 | **Scan runs on a background thread in Kotlin** | A 5k+ file library would jank the platform main thread (risk #5). MethodChannel results are marshalled back with `runOnUiThread`. |
+
+**Learned:**
+- drift's `Collate` is a **class with static constants** (`Collate.noCase`, `Collate.binary`),
+  not a Dart enum — `collate('NOCASE')` and `Collate.nocase` both fail to compile.
+- `build_runner` is much faster on re-runs (17s vs 118s cold) — only recompiles what changed.
+- Platform-channel tests can't reach MediaStore, so the screen must **degrade gracefully** when
+  the channel is missing (shows error/retry, never a blank screen or exception). Tested explicitly.
+
+**Blocked on:** nothing — **needs the user to run it on the phone** (full restart, Kotlin changed).
+
+**Next:** User confirms real songs appear. Then **M2 — Playback**: just_audio + audio_service,
+tap a song → it plays (the M0/M1 `onTap: () => {}` stubs get wired).
+
+---
