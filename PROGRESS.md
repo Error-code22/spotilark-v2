@@ -368,3 +368,49 @@ scrolling list with title / artist / duration / cover placeholder. Dark theme ac
 4. Wire `SongTile.onTap` → play. Minibar arrives M3, so M2 is audio-only + a now-playing line.
 
 ---
+
+## 2026-10-17 — Session 9: M2 Playback code-complete (needs device test)
+
+**Built:**
+- `pubspec.yaml` — added `just_audio` (resolved **0.10.6**), `audio_service` (0.18.19),
+  `audio_session`. **No `just_audio_background`** (decision 6). `media_kit` still absent (M7).
+- `lib/core/audio/audio_handler.dart` — `PlaybackHandler extends BaseAudioHandler with
+  QueueHandler, SeekHandler`. Wraps ONE `AudioPlayer`. Bridges player state → MediaSession
+  (`_broadcastState`), queue + current-item announcements, `setQueueAndPlay(items, startIndex)`
+  via **`setAudioSources`** (the non-deprecated API). `sourceForTrackId()` builds
+  `content://media/external/audio/media/{id}`. `initAudioService()` configures the notification
+  channel + `androidStopForegroundOnPause`.
+- `lib/features/playback/data/playback_providers.dart` — `audioHandlerProvider` (overridden in
+  `main()`), `playbackStateProvider` / `mediaItemProvider` as **StreamProviders** (not 4Hz
+  notifyListeners), `isPlayingProvider`, `queueProvider`, `playTracks(ref, tracks, startIndex)`.
+- `lib/main.dart` — boots `initAudioService()` **before `runApp`**, overrides the provider.
+- `library_screen.dart` — `SongTile.onTap` now calls `playTracks(list, startIndex: index)`, so
+  tapping a row plays the whole library starting there (queue = library order, like Lark).
+  The current row is highlighted (accent tint + equalizer glyph + bold title) via
+  `mediaItemProvider`.
+- `song_tile.dart` — new `isPlaying` flag → accent-tinted cover, `Icons.graphic_eq`, bold accent
+  title.
+- `test/widget_test.dart` — audio providers stubbed (`mediaItemProvider` → null,
+  `playbackStateProvider` → idle) since there's no AudioService in widget tests.
+
+**Verified:** `flutter analyze` **clean** · `flutter test` **3/3 passed**.
+
+**Decisions:** none new.
+
+**Learned (three real API traps, all found by reading the installed package instead of guessing):**
+| Trap | Truth |
+|---|---|
+| `PlaybackState` position field | It's **`updatePosition`**, and `position` is a computed getter. `copyWith` takes `updatePosition` and has **no `updateTime` param** (auto-stamped to now). |
+| `PlaybackEvent` (just_audio) | Also **`updatePosition`**, not `position`. |
+| `BaseAudioHandler` | Has **no `playing` field** (set it via `copyWith(playing:)`) and **no `dispose`** method to override — renamed mine `disposePlayer()`. |
+| just_audio version | Pub resolved **0.10.6**, not 0.9.x. My first version check string-sorted "0.9.42" above "0.10.6" — always read `pubspec.lock`, don't sort version strings. |
+| Riverpod 3 `Override` type | Not on the main `flutter_riverpod.dart` export — import from **`package:flutter_riverpod/misc.dart`**. `valueOrNull` is gone; use **`.value`**. |
+| Doc-comment references | `[ConcatenatingAudioSource]` in a doc comment triggers the deprecation lint — drop the brackets. |
+
+**Blocked on:** nothing — **needs device testing** (full `flutter run` restart: new deps + Kotlin
+untouched this time, but pubspec changed so a clean run is safest).
+
+**Next:** User confirms tap-to-play works (audio + lock-screen notification). Then **M3 — Player**:
+minibar ⇄ full player motion, transport, seek, queue.
+
+---
