@@ -18,7 +18,7 @@ and [`PLAN.md`](PLAN.md) for the locked foundation decisions and the milestone r
 
 | Milestone | What you'll see | Status |
 |---|---|---|
-| M0 Foundation | Boots on phone, theme + router + DB skeleton | ⬜ |
+| M0 Foundation | Boots on phone, theme + router + DB skeleton | ✅ |
 | M1 Library | Real songs in a scrolling list | ⬜ |
 | M2 Playback | Tap a song → it plays | ⬜ |
 | M3 Player | Minibar ⇄ full player motion, transport, queue | ⬜ |

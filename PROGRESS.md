@@ -244,3 +244,47 @@ then wire Riverpod + go_router + theme + drift skeleton and boot a placeholder o
 scan → drift schema (real tracks table) → populate the library list from the device.
 
 ---
+
+## 2026-10-17 — Session 6: ✅ M0 COMPLETE — app boots on phone
+
+**Status:** **M0 — Foundation is DONE.** The app builds, installs, and launches on the
+`SM-A207F` (screenshot confirmed). First real crash fixed in the same session.
+
+**What the user saw (all three foundation pieces verified live on-device):**
+- App bar "Spotilark" + settings gear → router navigation works (`/library` → `/settings`).
+- "M0 — Foundation" heading.
+- Yellow **Tap** button + counter → Riverpod scoped-rebuild demo works (only the counter repaints).
+- "Library items in DB: 0" → drift DB opens and answers a real query.
+- Yellow FAB (brightness) → runtime theme toggle works; **accent is `#FFCD22`** as designed.
+
+**The crash (fixed):**
+- `ClassNotFoundException: com.spotilark.app.MainActivity` on launch. Cause: `flutter create`
+  generated `MainActivity.kt` under `kotlin/com/spotilark/spotilark/` with `package
+  com.spotilark.spotilark`, but I'd renamed `namespace`/`applicationId` to `com.spotilark.app`.
+  The manifest's `.MainActivity` then resolved to a class that didn't exist at that path.
+- **Fix:** moved the file to `kotlin/com/spotilark/app/MainActivity.kt` and updated the `package`
+  line. Required a **full rebuild** (not hot reload) since it's an Android-host change.
+- Commit `c2ec839`.
+
+**Decisions:**
+| # | Decision | Reason |
+|---|---|---|
+| 28 | **Renaming a package is always a multi-file operation** | `build.gradle.kts` (namespace + applicationId) + `MainActivity.kt` physical path + its `package` declaration must move together. `flutter create` won't do it for you — it silently keeps the old path. Twice bitten (auto-picked ugly ID, then this crash). |
+
+**Learned:**
+- **Hot reload/restart cannot fix Android-host changes** (Kotlin package path, manifest,
+  gradle). Only Dart-side edits are hot-reloadable. Any `android\` change ⇒ full `flutter run`
+  restart. Worth telling the user each time so they don't waste a cycle.
+- The M0 smoke screen did exactly its job — it isolated the three foundation subsystems
+  (Riverpod / DB / router) so when it crashed we knew instantly it was host-level, not app logic.
+
+**Blocked on:** nothing.
+
+**Next:** **M1 — Library** (design already in `docs/M1-library-design.md`):
+1. Real drift `tracks` table (19 cols, replacing the M0 `LibraryItems` placeholder).
+2. Kotlin platform channel → MediaStore scan (audio first).
+3. Wire the scan to populate `LibraryScreen` — the device's real songs appear.
+Decisions already leaned: M1 = **audio only** (video tab joins M4/M7); scan whole device,
+hidden folders behind an opt-in toggle.
+
+---
