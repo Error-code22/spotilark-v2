@@ -1,0 +1,139 @@
+import 'package:audio_service/audio_service.dart';
+import 'package:just_audio/just_audio.dart';
+
+/// The one audio engine for the whole app (PLAN.md §2.3).
+///
+/// Wraps a single [AudioPlayer] and bridges it to Android's MediaSession via
+/// [audio_service], so lock-screen / notification / Android-Auto controls all
+/// work. `just_audio_background` is deliberately NOT used (decision 6) — it
+/// fights this handler over the same MediaSession.
+///
+/// Position is exposed through the [playbackState] stream (never a 4Hz
+/// notifyListeners), per PLAN.md §2.4.
+class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
+  PlaybackHandler() {
+    _bindPlayerToSession();
+  }
+
+  final AudioPlayer _player = AudioPlayer();
+
+  /// MediaStore content URI built by the caller from a track id. This is what
+  /// just_audio actually plays, and it doubles as the MediaItem.id.
+  static Uri sourceForTrackId(int id) =>
+      Uri.parse('content://media/external/audio/media/$id');
+
+  /// Sets the whole queue and starts playback from [startIndex].
+  ///
+  /// Uses AudioPlayer.setAudioSources (the non-deprecated replacement for
+  /// wrapping sources in a ConcatenatingAudioSource).
+  Future<void> setQueueAndPlay(List<MediaItem> items,
+      {int startIndex = 0}) async {
+    if (items.isEmpty) return;
+
+    // Tell the OS what's coming (notification next/prev + queue UI).
+    queue.add(items);
+
+    final sources = items
+        .map((m) => AudioSource.uri(Uri.parse(m.id), tag: m))
+        .toList();
+
+    try {
+      await _player.setAudioSources(
+        sources,
+        initialIndex: startIndex.clamp(0, sources.length - 1),
+      );
+    } on PlayerException catch (e) {
+      // A single unreadable file must not kill the whole session. The player
+      // surfaces this via processingState; the UI can show a toast.
+      // (Kept simple in M2; richer per-file error UI lands in M3.)
+      // ignore: avoid_print
+      print('[audio] source failed: ${e.code} ${e.message}');
+      return;
+    }
+
+    play();
+  }
+
+  // ── Player → session ─────────────────────────────────────────────────────
+
+  void _bindPlayerToSession() {
+    // Keep the notification's play/pause + position in sync with the player.
+    _player.playbackEventStream.listen(_broadcastState);
+
+    // When the current index moves, announce the new MediaItem.
+    _player.currentIndexStream.listen((index) {
+      final items = queue.value;
+      if (index != null && index >= 0 && index < items.length) {
+        mediaItem.add(items[index]);
+      }
+    });
+  }
+
+  /// Mirrors just_audio's state into the MediaSession. This is the single
+  /// place the notification learns what to show.
+  void _broadcastState(PlaybackEvent event) {
+    playbackState.add(
+      playbackState.value.copyWith(
+        controls: [
+          MediaControl.skipToPrevious,
+          if (_player.playing) MediaControl.pause else MediaControl.play,
+          MediaControl.skipToNext,
+        ],
+        systemActions: const {
+          MediaAction.seek,
+          MediaAction.seekForward,
+          MediaAction.seekBackward,
+        },
+        // Up to 3 controls appear in Android's collapsed notification.
+        androidCompactActionIndices: const [0, 1, 2],
+        processingState: const {
+          ProcessingState.idle: AudioProcessingState.idle,
+          ProcessingState.loading: AudioProcessingState.loading,
+          ProcessingState.buffering: AudioProcessingState.buffering,
+          ProcessingState.ready: AudioProcessingState.ready,
+          ProcessingState.completed: AudioProcessingState.completed,
+        }[event.processingState]!,
+        playing: _player.playing,
+        // PlaybackState.copyWith auto-stamps updateTime = now.
+        updatePosition: event.updatePosition,
+        bufferedPosition: event.bufferedPosition,
+        speed: _player.speed,
+        queueIndex: event.currentIndex,
+      ),
+    );
+  }
+
+  // ── Session → player ─────────────────────────────────────────────────────
+
+  @override
+  Future<void> play() => _player.play();
+
+  @override
+  Future<void> pause() => _player.pause();
+
+  @override
+  Future<void> seek(Duration position) => _player.seek(position);
+
+  @override
+  Future<void> stop() async {
+    await _player.stop();
+    await super.stop();
+  }
+
+  /// Releases the underlying player. Not an override — BaseAudioHandler has
+  /// no dispose hook — call this from the app teardown if needed.
+  Future<void> disposePlayer() => _player.dispose();
+}
+
+/// Init point, called once from `main()` before `runApp`.
+Future<PlaybackHandler> initAudioService() {
+  return AudioService.init(
+    builder: PlaybackHandler.new,
+    config: const AudioServiceConfig(
+      androidNotificationChannelId: 'com.spotilark.app.audio',
+      androidNotificationChannelName: 'Music playback',
+      androidNotificationOngoing: true,
+      androidStopForegroundOnPause: true,
+    ),
+  );
+}

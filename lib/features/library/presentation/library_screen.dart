@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/audio/audio_handler.dart';
+import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../playback/data/playback_providers.dart';
 import '../data/library_providers.dart';
 import 'widgets/song_tile.dart';
 
@@ -63,7 +66,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   Widget _buildBody(
     LibraryStatus status,
-    AsyncValue<List<dynamic>> tracks,
+    AsyncValue<List<Track>> tracks,
     Color accent,
   ) {
     // Scanning with nothing loaded yet — full-screen spinner.
@@ -119,6 +122,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         }
 
         // Pull-to-refresh re-scans; the list stays visible throughout.
+        //
+        // Tapping a song starts playback of the WHOLE list from that row —
+        // so the queue is the library order, exactly like Lark.
+        final nowPlaying = ref.watch(mediaItemProvider).value;
+
         return RefreshIndicator(
           onRefresh: () =>
               ref.read(libraryControllerProvider.notifier).rescan(),
@@ -127,9 +135,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             itemCount: list.length,
             itemBuilder: (context, index) {
               final track = list[index];
+              final isCurrent = nowPlaying != null &&
+                  nowPlaying.id ==
+                      PlaybackHandler.sourceForTrackId(track.id).toString();
+
               return SongTile.fromTrack(
                 track,
-                onTap: () {}, // playback lands in M2
+                isPlaying: isCurrent,
+                onTap: () => playTracks(ref, list, startIndex: index),
               );
             },
           ),

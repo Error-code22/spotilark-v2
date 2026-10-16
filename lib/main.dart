@@ -1,13 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/audio/audio_handler.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
+import 'features/playback/data/playback_providers.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: SpotilarkApp()));
+
+  // Boot the media session before the first frame so the notification and
+  // lock-screen controls are ready the moment the first song plays
+  // (PLAN.md §2.3 — audio_service owns the session; just_audio_background
+  // is banned).
+  final handler = await initAudioService();
+
+  runApp(
+    ProviderScope(
+      overrides: [audioHandlerProvider.overrideWithValue(handler)],
+      child: const SpotilarkApp(),
+    ),
+  );
 }
 
 /// App root. Watches the router and the runtime theme mode.

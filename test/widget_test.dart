@@ -1,16 +1,27 @@
-// M1 test — verifies the library screen renders real tracks from drift and
-// handles the empty state. The M0 counter/router smoke tests moved into these
-// cases (the screen changed shape).
+// M2 test — verifies the library screen renders real tracks from drift and
+// handles the empty state, with the audio providers stubbed (there is no
+// AudioService / just_audio platform in a widget test).
+import 'package:audio_service/audio_service.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/database_provider.dart';
 import 'package:spotilark/features/library/presentation/library_screen.dart';
 import 'package:spotilark/features/library/presentation/widgets/song_tile.dart';
+import 'package:spotilark/features/playback/data/playback_providers.dart';
+
+/// Stubs the two providers that reach for the (absent) audio handler, so the
+/// screen renders without a real AudioService.
+List<Override> _audioStubs() => [
+      mediaItemProvider.overrideWith((ref) => Stream<MediaItem?>.value(null)),
+      playbackStateProvider
+          .overrideWith((ref) => Stream<PlaybackState>.value(PlaybackState())),
+    ];
 
 void main() {
   test('SongTile.formatDuration renders m:ss', () {
@@ -43,12 +54,15 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          ..._audioStubs(),
+        ],
         child: const MaterialApp(home: LibraryScreen()),
       ),
     );
-    // Let initState's post-frame rescan fire and settle (it will fail to find
-    // a platform channel in tests, which the screen handles gracefully).
+    // Let initState's post-frame rescan fire and settle (it fails to find a
+    // platform channel in tests, which the screen handles gracefully).
     await tester.pumpAndSettle();
 
     expect(find.text('Bohemian Rhapsody'), findsOneWidget);
@@ -63,7 +77,10 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          ..._audioStubs(),
+        ],
         child: const MaterialApp(home: LibraryScreen()),
       ),
     );

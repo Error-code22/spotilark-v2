@@ -27,6 +27,14 @@ dependencies:
   path_provider: ^2.1.0
   path: ^1.9.0
 
+  # ── Music playback (PLAN.md §2.3): ONE engine only — just_audio + audio_service
+  #    for lock-screen/notification. just_audio_background is BANNED (PLAN.md
+  #    decision 6) — it fights audio_service over the MediaSession.
+  #    media_kit (video) is added at M7, NOT here.
+  just_audio: ^0.10.4
+  audio_service: ^0.18.18
+  audio_session: ^0.1.25
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

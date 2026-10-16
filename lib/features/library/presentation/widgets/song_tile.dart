@@ -21,6 +21,7 @@ class SongTile extends StatelessWidget {
     required this.durationMs,
     this.onTap,
     this.trailing,
+    this.isPlaying = false,
   });
 
   final String title;
@@ -29,12 +30,21 @@ class SongTile extends StatelessWidget {
   final VoidCallback? onTap;
   final Widget? trailing;
 
-  factory SongTile.fromTrack(Track track, {VoidCallback? onTap}) {
+  /// True when this row is the currently-playing track — tinted with the
+  /// accent and marked with an equalizer glyph, like Lark's active row.
+  final bool isPlaying;
+
+  factory SongTile.fromTrack(
+    Track track, {
+    VoidCallback? onTap,
+    bool isPlaying = false,
+  }) {
     return SongTile(
       title: track.title,
       artist: track.artist,
       durationMs: track.durationMs,
       onTap: onTap,
+      isPlaying: isPlaying,
     );
   }
 
@@ -52,6 +62,10 @@ class SongTile extends StatelessWidget {
     final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
     final duration = formatDuration(durationMs);
 
+    // Active row: title in the accent colour, cover shows an equalizer glyph
+    // (Lark tints the playing row with the brand accent).
+    final titleColor = isPlaying ? accent : null;
+
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
       onTap: onTap,
@@ -59,16 +73,22 @@ class SongTile extends StatelessWidget {
         width: 48,
         height: 48,
         decoration: BoxDecoration(
-          color: accent.withValues(alpha: 0.15),
+          color: accent.withValues(alpha: isPlaying ? 0.30 : 0.15),
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Icon(Icons.music_note, color: accent),
+        child: Icon(
+          isPlaying ? Icons.graphic_eq : Icons.music_note,
+          color: accent,
+        ),
       ),
       title: Text(
         title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: Theme.of(context).textTheme.bodyLarge,
+        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+              color: titleColor,
+              fontWeight: isPlaying ? FontWeight.w600 : null,
+            ),
       ),
       subtitle: artist.isEmpty
           ? null
