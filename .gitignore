@@ -1,0 +1,24 @@
+﻿# Flutter / Dart
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+
+# Secrets — NEVER commit these
+.env
+.env.*
+!.env.example
+
+# Platform build output
+android/.gradle/
+android/local.properties
+android/app/debug/
+android/app/release/
+windows/flutter/ephemeral/
+
+# Misc
+*.log
+.DS_Store

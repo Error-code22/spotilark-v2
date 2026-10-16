@@ -1,0 +1,81 @@
+# Spotilark
+
+**A local-first media player that also happens to be able to reach the cloud.**
+
+Hybrid music + video player inspired by [Lark Player](https://play.google.com) (offline craft,
+motion design) and Spotify (library model, playlists, discovery). It works instantly and fully
+offline; when signed in it can additionally sync, upload, and stream.
+
+> **Design principle:** *open app → music is already there → tap → it plays.*
+> No spinner, no network wait. Everything else serves that feeling.
+
+---
+
+## Status
+
+🔄 **v1 — "Offline core" — in development.** See [`PROGRESS.md`](PROGRESS.md) for what has landed
+and [`PLAN.md`](PLAN.md) for the locked foundation decisions and the milestone roadmap.
+
+| Milestone | What you'll see | Status |
+|---|---|---|
+| M0 Foundation | Boots on phone, theme + router + DB skeleton | ⬜ |
+| M1 Library | Real songs in a scrolling list | ⬜ |
+| M2 Playback | Tap a song → it plays | ⬜ |
+| M3 Player | Minibar ⇄ full player motion, transport, queue | ⬜ |
+| M4 Tabs | Videos / Folders / Artists / Albums + sort + density | ⬜ |
+| M5 Lyrics | Synced LRC overlay, seek-on-tap | ⬜ |
+| M6 EQ | Real wired EQ (Android) with presets | ⬜ |
+| M7 Video | Fullscreen + landscape playback | ⬜ |
+| M8 Polish | Theme picker, sleep timer, multi-select, notification | ⬜ |
+| M9 Ship | Signed APK | ⬜ |
+
+---
+
+## Tech
+
+| | Choice |
+|---|---|
+| Language | Dart 3 |
+| Framework | Flutter ≥ 3.38 |
+| State | **Riverpod** (scoped rebuilds — no rebuild storms) |
+| Routing | go_router |
+| Database | SQLite (drift) — local source of truth |
+| Music engine | `just_audio` + `audio_service` |
+| Video engine | `media_kit` (libmpv) |
+| EQ | Android `audiofx` via Kotlin platform channel |
+| Backend | Supabase + Railway — *v2, kept as-is* |
+
+**Platforms:** Android (primary) → Windows/Linux → Web (both engines already support it).
+
+**Architecture rules** (full list in [`PLAN.md`](PLAN.md) §3):
+one audio engine only · no file over 400 lines · every list is a builder · screens never touch the
+DB or network directly · accent colour is a runtime value, never a literal.
+
+---
+
+## Scope
+
+**v1 — offline core:** library scan · 6-tab library · playback + queue · minibar ⇄ full player ·
+playlists · synced lyrics · **wired EQ** · video · search · settings · sleep timer · multi-select
+
+**v2 — connected:** cloud sync · auth · uploads · YouTube · Connect protocol · social
+**v3 — extras:** audio editor · iOS · Web · waveform scrubber · M3U export
+
+---
+
+## Development
+
+```bash
+flutter pub get
+flutter run          # Android device
+```
+
+Progress is logged append-only in [`PROGRESS.md`](PROGRESS.md) — entries are added, never deleted.
+
+---
+
+## Provenance
+
+Built from a full reverse-engineering teardown of Lark Player v2026.10.5, whose screen spec,
+decoded player animation graph, palette system and assets are used as the design source of truth.
+The predecessor project (`spotilark-app`) is kept separately as a feature-memory reference.
