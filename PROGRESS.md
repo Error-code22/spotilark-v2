@@ -66,3 +66,40 @@
 go_router + theme + SQLite (drift) skeleton, boot a placeholder screen on the phone over ADB.
 
 ---
+
+## 2026-10-16 — Session 2: Floor facts, the tablet, and legal safety
+
+**Built:**
+- `PLAN.md` §2.7 corrected/expanded: **Min Android = API 24 (Flutter 3.38 hard floor)**.
+- `PLAN.md` §4.4 added: old **Android 4.0 tablet → remote-control web page**, phone plays, tab controls.
+- `PLAN.md` §4b added: **asset & identity policy** (Lark design knowledge ✅ / Lark literal assets + name ❌).
+- `PLAN.md` §6b added: **9 known risks** (battery kill, scoped storage, desktop EQ gap, leaked
+  secrets, big libraries, notification permission, dual audio engines, palette extraction, asset slip).
+
+**Decisions:**
+| # | Decision | Reason |
+|---|---|---|
+| 12 | **No Android 4.x support** (floor stays API 24) | Flutter 3.38 engine minimum is API 24; older Flutter bottoms at API 21. Android 4.x = API 14/15. Not configurable — no `build.gradle` workaround exists. Recorded honestly instead of pretending. |
+| 13 | **Old tablet = remote control via Connect, not a playback client** | It can't run Flutter anyway, and a table-side controller is exactly what the Connect protocol (~4,400 lines) was built for. Phone hosts, tablet browses a deliberately old-school HTML page (Android 4.0 browser = no ES6). |
+| 14 | **Lark-derived literal assets are placeholders-only, never shipped** | Layout/motion/colour-system are ideas & methods (safe); icons, fonts, Lottie JSONs, logo, name are protected expression (not safe). Build is safe-by-default: publishing later = swap assets + name, no rewrite. |
+| 15 | **`LarkPlayer-Rebuild\assets\` is reference-only** | Prevents accidental copy into `spotilark\assets\`. The extracted assets stay where they are, for study. |
+| 16 | **Battery-optimization / "prevent music stop" screen is mandatory (M8)** | #1 thing new music apps get wrong; Lark ships a whole screen for it (`bg_opt` / `playback_protect`). Music *will* stop randomly without it. |
+
+**Learned:**
+- Flutter 3.38 also requires **Java 17**, AGP 8.11.1, Gradle 8.14 — relevant when the machine's
+  JDK-24 needs checking against Gradle (OpenCode may need a restart for heap caps anyway).
+- Only one device is currently on ADB: `SM-A207F` (Android 11). **The old tab is not connected** —
+  getting its exact Android version is an open item that could supersede decision 13.
+- The legal answer is more reassuring than feared: 95% of "what makes Lark feel like Lark"
+  (structure, navigation, motion, interaction) is functional/utilitarian and not protected.
+  The actual risk was self-inflicted: we *extracted* Lark's real icons/fonts/Lotties — now quarantined.
+- The user's four questions this session were: explain Riverpod, Android 4.0+?, what am I missing,
+  and "will it be a 1:1 UI/UX clone?" — all answered and recorded above.
+
+**Blocked on:** nothing.
+
+**Next:** `M0 — Foundation` (unchanged). Plus two small user actions when convenient:
+1. Plug the old tablet into ADB so I can read its exact Android version.
+2. Rotate the leaked Supabase + Genius secrets from the old repo's git history.
+
+---

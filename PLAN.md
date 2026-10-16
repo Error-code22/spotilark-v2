@@ -113,7 +113,11 @@ Matches Lark's URI scheme (`larkplayer://...`) so deep links map 1:1. Route tabl
 |---|---|
 | Language | **Dart 3** (null-safe, records, patterns) |
 | Framework | **Flutter ≥ 3.38** |
-| Min Android | API 24 (7.0) — matches Lark's `minSdk` |
+| Min Android | **API 24 (Android 7.0)** — this is Flutter 3.38's hard engine floor, not a choice |
+
+> **Android 4.x is impossible with Flutter.** The 3.38 engine's minimum is API 24; older Flutters
+> bottom out at API 21. There is no `build.gradle` workaround — the engine binary has no code for
+> those versions. See §4.4 for how the old Android 4.0 tablet is handled instead.
 | Lints | `flutter_lints` + `very_good_analysis` |
 | Format | `dart format`, CI-enforced |
 | Platform code | Kotlin only where unavoidable (EQ platform channel). **No Swift/ObjC until iOS is a target.** |
@@ -213,6 +217,47 @@ Cloud sync (Supabase) · auth + profiles · uploads · YouTube (Railway proxy) �
 ### 4.3 v3 — "Extras"
 Audio editor · iOS · Web · waveform scrubber · M3U export · duplicate finder
 
+### 4.4 The old Android 4.0 tablet → **remote control, not a player**
+
+**DECIDED 2026-10-16.** User owns an old Android 4.0 tab intended as a table-side music controller.
+
+Flutter cannot run there (§2.7 floor = API 24; Android 4.x = API 14/15 — no workaround exists).
+Therefore the tablet does **not** run Spotilark. It runs a **remote-control web page**:
+
+```
+📱 Phone (Android 7+)                        📼 Old tab (Android 4.0, any browser)
+   runs Spotilark, owns the audio      ←→       loads a small served page
+   hosts the Connect endpoint                   = big remote: now playing, queue, transport
+```
+
+- The phone plays; the tablet controls. The tab is never a playback client.
+- The remote page is deliberately **old-school plain HTML/CSS** — Android 4.0's browser predates
+  ES6 and modern flexbox. No SPA framework, no build step that emits modern JS.
+- This is the primary motivating use case for the **Connect protocol** (§2.9, v2). The Connect
+  layer is designed from day one to expose this: transport, queue, now-playing, presence.
+- **Open item:** get the tab's exact Android version over ADB. If it turns out to be **5.0+**
+  (API 21), a stripped-down second app instance becomes possible and this decision gets
+  superseded (with a date, not deleted).
+
+---
+
+## 4b. Asset & identity policy (legal safety by default)
+
+Design knowledge from Lark is used freely; Lark's *literal assets and identity* are not shipped.
+Rationale: functional/utilitarian layout, structure, navigation and motion patterns are ideas and
+methods — safe. Literal assets, logo, and name are protected expression/trademark — not safe.
+
+| Layer | Source | Ship? |
+|---|---|---|
+| Layout structure, screen inventory, navigation, motion curves, interaction patterns, colour *system* (tonal ramps) | Lark spec | ✅ **Yes** — this is the point of the project |
+| Icons, logo, artwork, fonts (`tiltwarp`, `roboto_medium_numbers`), Lottie JSONs, APK raster assets | Lark APK | ❌ **No — placeholders only.** Use Material Symbols / Google Fonts / own art |
+| App name "Lark Player", its wordmark, unique copy strings | Lark | ❌ **No.** App is *Spotilark* |
+| Existing Lark-derived files under `C:\src\LarkPlayer-Rebuild\assets\` | extracted | ⚠️ **Reference only — never copied into `spotilark/assets/`** |
+
+**Rule:** every Lark-derived *asset* in the build is a clearly-marked placeholder the user owns.
+Then publishing later = swap assets + name, with **no rewrite**.
+Differentiation levers when wanted: **accent colour + icon set + name**.
+
 ---
 
 ## 5. Build order — milestones
@@ -249,6 +294,22 @@ Each milestone is **demoable on your phone**. Watch them land one by one.
 
 **Rule for reuse:** read the old code for *what it did*, never copy *how it did it*. Lark's spec is
 the design source of truth; the old Spotilark is the feature-memory source of truth.
+
+---
+
+## 6b. Known risks & gotchas (recorded so nothing is forgotten)
+
+| # | Risk | Mitigation / status |
+|---|---|---|
+| 1 | **Battery optimization kills background audio** — Android aggressively kills background apps; Lark ships a whole "Prevent music stop" screen for this | Must-have in **M8**: `FOREGROUND_SERVICE` + mediaPlayback type, `IGNORE_BATTERY_OPTIMIZATION` prompt (the equivalent of Lark's `bg_opt` / `playback_protect` screen), and a settings toggle explaining it |
+| 2 | **Scoped storage** — `/sdcard/Music` is no longer freely readable | Scanner uses MediaStore first (`READ_MEDIA_AUDIO` on 13+, `READ_EXTERNAL_STORAGE` ≤32), falls back to `MANAGE_EXTERNAL_STORAGE` only if user opts into "all folders" mode |
+| 3 | **Desktop EQ is a gap** — v1 EQ is Android-only | Documented honestly in UI ("EQ unavailable on this platform"), never a decorative slider. Desktop path designed (libmpv `--af`) for v2 |
+| 4 | **Secrets already leaked** — old repo committed `.env` + `.env.backup` (Supabase keys, Genius token) and they sit in git history | **User must rotate them.** New repo's `.gitignore` excludes `.env*`. Rotation not yet confirmed — open item |
+| 5 | **Big libraries** (5,000+ tracks) hang naive implementations | `ListView.builder` everywhere (§3.3), incremental scan with progress, SQLite indexes + FTS5 for search |
+| 6 | **Android 13+ notification permission** (`POST_NOTIFICATIONS`) or media controls vanish | Requested at first-play time in M8, with graceful degradation (playback still works, notification doesn't) |
+| 7 | **Two notification controllers** (`audio_service` vs `just_audio_background`) | `just_audio_background` banned (§2.9 / PROGRESS decision 6) |
+| 8 | **Per-track palette extraction** (old app's GPU→CPU readback on main isolate) | Banned outright. Static palette map or `Isolate.run` if ever needed |
+| 9 | **Lark-derived assets slipping into the build** | Enforced by §4b asset policy |
 
 ---
 
