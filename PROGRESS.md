@@ -340,3 +340,31 @@ hidden folders behind an opt-in toggle.
 tap a song → it plays (the M0/M1 `onTap: () => {}` stubs get wired).
 
 ---
+
+## 2026-10-17 — Session 8: ✅ M1 COMPLETE — real music on screen
+
+**Status:** **M1 — Library is DONE.** User confirmed: music found, real tracks render in a
+scrolling list with title / artist / duration / cover placeholder. Dark theme active.
+
+**Decisions:** none new — M1 accepted as built.
+
+**Learned:**
+- MediaStore scan works end to end on the real device: Kotlin background-thread query → platform
+  channel → drift upsert → live `StreamProvider` → `ListView.builder`. No manual refresh needed.
+- The song rows look right against Lark's `item_media` layout (cover + title + artist + duration),
+  confirming the extracted layout trees were a faithful source.
+- Duration renders as `m:ss` (3:14, 3:06, 4:04 visible in screenshot) — helper verified visually.
+- Cover art is a music-note placeholder on an accent-tinted rounded square — as designed for M1;
+  real album art via `albumId` content URI lands in M4.
+
+**Blocked on:** nothing.
+
+**Next:** **M2 — Playback** — tap a song → it plays.
+1. Add `just_audio` + `audio_service` + `audio_session` to `pubspec.yaml`.
+2. `AudioEngine` interface (`core/audio/`) + `JustAudioEngine` implementation + `audio_service`
+   background handler (lock-screen / notification controls).
+3. PlaybackService-style single source of truth provider (queue, current index, position as a
+   `StreamProvider` — NOT `notifyListeners()` at 4Hz).
+4. Wire `SongTile.onTap` → play. Minibar arrives M3, so M2 is audio-only + a now-playing line.
+
+---
