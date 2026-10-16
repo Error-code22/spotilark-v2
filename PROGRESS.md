@@ -190,3 +190,57 @@ go_router + theme + SQLite (drift) skeleton, boot a placeholder screen on the ph
 then wire Riverpod + go_router + theme + drift skeleton and boot a placeholder on the phone.
 
 ---
+
+## 2026-10-17 — Session 5: M0 Foundation code-complete
+
+**Built (all in `C:\src\spotilark`):**
+- `flutter create` scaffolding (android + windows), **identity fixed to `com.spotilark.app` /
+  "Spotilark"** (flutter had auto-generated `com.spotilark.spotilark` + lowercase label).
+- `pubspec.yaml` — Riverpod 3.4.3 + go_router + drift stack. **Deliberately NO audio/video
+  engines yet** (those land M2/M7) so the first build stays small and fast.
+- `lib/main.dart` — ProviderScope + MaterialApp.router, runtime theme mode.
+- `lib/core/theme/app_theme.dart` — `SpotilarkPalette` ThemeExtension (accent is a runtime value,
+  default `#FFCD22`, light/dark).
+- `lib/core/theme/theme_controller.dart` — Riverpod `Notifier<ThemeMode>` (NOT ChangeNotifier).
+- `lib/core/router/app_router.dart` — go_router table (/library, /settings, errorBuilder).
+- `lib/core/db/app_database.dart` + `.g.dart` (drift codegen) + `database_provider.dart`.
+- `lib/features/library/presentation/library_screen.dart` — M0 placeholder proving all three:
+  scoped-rebuild counter, real drift row-count, router nav.
+- `lib/features/settings/presentation/settings_screen.dart` — M0 placeholder + theme mode picker.
+- `android\app\build.gradle.kts` — namespace + applicationId `com.spotilark.app`, **minSdk pinned 24**.
+- `android\...\AndroidManifest.xml` — real permissions (READ_MEDIA_AUDIO/VIDEO, FOREGROUND_SERVICE,
+  POST_NOTIFICATIONS, WAKE_LOCK, INTERNET) + `@string/app_name`.
+- `test\widget_test.dart` — smoke test (in-memory drift DB override).
+
+**Verified:**
+| Check | Result |
+|---|---|
+| `flutter analyze` | **No issues found** (fixed 4 real bugs found on first pass) |
+| `flutter test` | **All tests passed** |
+| drift codegen | 20 outputs written |
+
+**Decisions:**
+| # | Decision | Reason |
+|---|---|---|
+| 24 | **App ID `com.spotilark.app`, display "Spotilark"** | User instruction: old project used the ugly auto-generated `com.spotilark.spotilark_app`, so this project takes the clean ID. Distinct ⇒ installs beside the old app on the phone. |
+| 25 | **Audio/video engines deferred to M2/M7** | Keeps the first build small/fast; avoids pulling libmpv + ExoPlayer before they're needed. |
+| 26 | **User runs `flutter run` themselves for hot reload** | Better feedback loop than me rebuilding APKs. **I avoid concurrent Gradle/build commands** — a second daemon is exactly the RAM-spike risk the user asked to avoid. |
+| 27 | **Debug signing for v1** (user-confirmed) | Release keystore at M9; nothing lost by deferring. |
+
+**Learned:**
+- `flutter create` overwrote neither `.gitignore` nor `PLAN.md`/`README.md`/`docs` — safe to run in
+  place over an existing repo (it only adds missing files).
+- It DID auto-pick `com.spotilark.spotilark` + lowercase `spotilark` label, so **always re-check
+  identity after `flutter create`** — it doesn't honor a pre-existing choice.
+- First `flutter analyze` on the skeleton caught 4 genuine bugs (missing material import in router,
+  ThemeMode vs Brightness comparison, invalid `const` on a runtime colour, unused import). Analyzer
+  is doing its job — keep it in the loop every session.
+- `build_runner` for drift took ~118s on this machine (AOT builder compile). Fine, but note it for
+  iteration speed — schema changes re-run it.
+
+**Blocked on:** nothing.
+
+**Next:** User confirms the app boots on the phone (M0 done). Then **M1 — Library**: MediaStore
+scan → drift schema (real tracks table) → populate the library list from the device.
+
+---

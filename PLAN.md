@@ -112,8 +112,11 @@ Matches Lark's URI scheme (`larkplayer://...`) so deep links map 1:1. Route tabl
 | | |
 |---|---|
 | Language | **Dart 3** (null-safe, records, patterns) |
-| Framework | **Flutter ≥ 3.38** |
+| Framework | **Flutter ≥ 3.38** (installed: **3.44.0** stable, Dart 3.12) |
+| **App ID (permanent)** | **`com.spotilark.app`** — decided 2026-10-17. Old project used `com.spotilark.spotilark_app` (auto-generated junk), so this project takes the clean ID. Distinct from the old app ⇒ both install side-by-side on the phone. |
+| **Display name** | **Spotilark** |
 | Min Android | **API 24 (Android 7.0)** — this is Flutter 3.38's hard engine floor, not a choice |
+| Signing (v1) | **Debug keys** for now. Release keystore created at M9 — nothing is lost by deferring. |
 
 > **Android 4.x is impossible with Flutter.** The 3.38 engine's minimum is API 24; older Flutters
 > bottom out at API 21. There is no `build.gradle` workaround — the engine binary has no code for
