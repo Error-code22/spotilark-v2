@@ -142,3 +142,51 @@ go_router + theme + SQLite (drift) skeleton, boot a placeholder screen on the ph
 2. Confirm whether to also delete `larkplayer-broken-up\` (138 MB) — safe, superseded by our teardown.
 
 ---
+
+## 2026-10-17 — Session 4: Toolchain verified, backend probed, ready for M0
+
+**Built:**
+- Verified the build toolchain end-to-end (nothing installed, nothing missing).
+- Probed the live Supabase backend with the public anon key → **real security finding**, written
+  into `PLAN.md` §6b risk **2b**.
+
+**Verified (no blockers found):**
+| Thing | Result |
+|---|---|
+| Flutter | **3.44.0** stable (exceeds plan's ≥3.38) · Dart 3.12.0 · DevTools 2.57.0 |
+| Java | **24.0.2** (plan wanted ≥17 — satisfied) |
+| Android SDK | present at `C:\Android` — `build-tools`, `platforms`, `ndk`, `cmake`, `platform-tools` |
+| `ANDROID_HOME` / `ANDROID_SDK_ROOT` | both set to `C:\Android` ✓ |
+| Supabase CLI | **2.113.0**, signed in |
+| Supabase projects | `spotilark-v1` = **`zmvnvhbbejmsiglcueim`** (eu-west-1, ACTIVE_HEALTHY) + `Notescache` = `wgxsumbvhzwljxyozdsd` |
+| adb | phone `SM-A207F` attached ✓ |
+| Disk | C: has **20.5 GB free** (after Session 3 cleanup) |
+
+**Decisions:**
+| # | Decision | Reason |
+|---|---|---|
+| 21 | **Defer export/restore to the online (v2) phase** | User's call — will be dealt with alongside cloud sync, not in the offline v1. Risk #10 stays flagged so it isn't forgotten. |
+| 22 | **Tablet remote-control work is deferred** | Explicitly "the tablet can also wait." §4.4 design stays recorded for when we return to it. |
+| 23 | **Backend probed now, fixed later** | v1 never calls Supabase, so the exposed `profiles`/`feedback` tables aren't urgent — but the finding is logged (risk 2b) to be fixed before any v2 online work. |
+
+**Learned:**
+- **Security finding (verified, not guessed):** as a signed-out stranger with only the public anon
+  key, **`profiles` (6 rows) and `feedback` (7 rows) are readable**, and **`feedback` accepts
+  anon INSERTs** (empty-object POST returned 400 constraint-violation, not 403 permission-block —
+  meaning it cleared RLS). The other 7 tables are protected or empty. `connect_secrets` +
+  `liked_songs` returned HTTP 000 (unresponsive) — needs re-verification.
+- The anon key really is 208 chars and lives in `.env` alongside the **`GENIUS_*` secrets** —
+  the Supabase key is fine (public by design), the **Genius ones are real server secrets** and
+  still need rotating.
+- PowerShell `Invoke-WebRequest` **fails in NonInteractive mode** ("Read and Prompt functionality
+  is not available") — use `curl.exe` for scripted HTTP in this environment. Noted for all future
+  ADB/backend scripting.
+- `supabase projects list` works only from a linked dir or with a ref; it also prints a stray
+  "Cannot find project ref" line from the npm shim — cosmetic, ignore.
+
+**Blocked on:** nothing.
+
+**Next:** `M0 — Foundation`. First command will be `flutter create` (org + package id TBD),
+then wire Riverpod + go_router + theme + drift skeleton and boot a placeholder on the phone.
+
+---
