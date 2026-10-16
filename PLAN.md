@@ -242,6 +242,13 @@ good LRC exists anywhere.
 **Why it matters for v1:** synced lyrics for rare/local tracks are otherwise *unobtainable* —
 LRCLIB/Genius only cover published songs. This is the one feature with no equivalent in Lark Player.
 
+**Constraints to carry forward:**
+- It is **the one v1 feature that needs the network + a key** — everything else must work offline.
+  Mark it clearly in the UI as an optional online enhancement.
+- **25 MB Groq cap** ⇒ long tracks (DJ mixes, live recordings) can't be transcribed. Say so in the
+  error, don't fail silently.
+- Groq retires models often ⇒ query `/v1/models` live, pin a default, don't hard-depend.
+
 ---
 ### 4.2 v2 — "Connected"
 Cloud sync (Supabase) · auth + profiles · uploads · YouTube (Railway proxy) · **Connect protocol (to be designed)** · friends/badges (only if they become real)
@@ -266,7 +273,13 @@ Therefore the tablet does **not** run Spotilark. It runs a **remote-control web 
 - The phone plays; the tablet controls. The tab is never a playback client.
 - The remote page is deliberately **old-school plain HTML/CSS + ES5** — Android 4.4's WebView is
   Chromium 30: handles CSS transitions and flexbox, but **no ES6**. So: no SPA framework, no
-  build step that emits modern JS.
+  build step that emits modern JS. Use `XMLHttpRequest`, not `fetch`.
+- **Networking constraint (found 2026-10-16):** Android 4.4 supports TLS 1.1/1.2 but they are
+  **not enabled by default**, and modern servers (cloud hosts, Supabase) require TLS 1.2+ — so an
+  **HTTPS** link to the phone will likely fail the handshake. **Serve the remote over plain HTTP on
+  the local LAN** (phone hosts `http://<phone-ip>:<port>`), which sidesteps TLS entirely and is
+  more private than sending audio control to the internet anyway. WebSocket **is** supported on
+  Chromium 30, so a WS control channel is fine over that HTTP origin.
 - This is the primary motivating use case for the **Connect protocol** (§2.9, v2). The Connect
   layer is designed from day one to expose this: transport, queue, now-playing, presence.
 - **Superseded path (kept for the record):** if the tab were ever **5.0+** (API 21), a stripped
@@ -345,6 +358,7 @@ the design source of truth; the old Spotilark is the feature-memory source of tr
 | 7 | **Two notification controllers** (`audio_service` vs `just_audio_background`) | `just_audio_background` banned (§2.9 / PROGRESS decision 6) |
 | 8 | **Per-track palette extraction** (old app's GPU→CPU readback on main isolate) | Banned outright. Static palette map or `Isolate.run` if ever needed |
 | 9 | **Lark-derived assets slipping into the build** | Enforced by §4b asset policy |
+| 10 | **Local-first = your library lives on ONE phone.** Lose/break it and you lose playlists, likes, play counts, liked songs and the AI-generated LRC cache — years of data | Promote **export/restore** from v3 to the roadmap as a real v1/v2 item. Minimum: export playlists + play history to a portable file (JSON/M3U) + import back. Supabase sync (v2) is the elegant version, but a manual local backup must exist before then |
 
 ---
 
