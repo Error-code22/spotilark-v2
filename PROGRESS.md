@@ -490,3 +490,69 @@ controls (M6 EQ / M8 polish), remember each one = controls entry **plus** handle
 sufficient, no rebuild. **Blocked on:** user confirming prev/next on device → **M2 closed**.
 
 ---
+
+## 2026-10-17 — Session 10: M2 confirmed on device → closed; M3 Player built (code-complete)
+
+**M2 CLOSED** — user confirmed on device (SM-A207F): notification prev/next advance tracks,
+⏮ on the first track no-ops, natural end-of-track auto-advances. All M2 commits
+(`fa5902b` … `bbaabc2`) are final. README M2 row flipped to ✅.
+
+**M3 — the Lark motion.** Built to `docs/M3-player-design.md`, sourced from Screen-Spec §4
+(minibar) / §5 (full player) / §5.1 (animation graph) + `analysis/player_behaviour.md`.
+
+*Architecture:* one `PlayerShell` in `MaterialApp.builder` — above the router, exactly how Lark
+hosts the player fragment in the activity — driving ONE `AnimationController` t
+(0 = minibar, 1 = full player), the mapping the spec itself prescribes for Flutter.
+Stack layers: app content (static +64dp bottom inset while a track exists — deliberately NOT
+animated, so no per-frame router rebuilds) → player background → minibar strip → **shared
+morph layer** (ONE cover/title/artist set, rects lerped by t) → full controls → drag surface →
+drag-down handle → queue panel.
+
+*Motion (decoded values):* expand **600 ms `Cubic(0.56, 1.25, 0.6, 1)`** — y>1 is the
+overshoot spring, and `Rect.lerp` extrapolating past full size IS the bounce; queue panel
+**400 ms `Cubic(0.2, 0, 0.4, 1)`**; cover **0.90↔1.00 on play/pause, 300 ms**; button press
+**0.80, 150 ms** (`PressScale`). Collapse uses a plain ease instead — an undershooting
+collapse reads as a glitch, not a spring (deliberate, commented deviation). Drag mapping:
+−dy/screenHeight serves both directions; release snaps by midpoint ± 300 px/s fling.
+
+*Back chain (Lark `onBackPressed`):* queue open → close queue; expanded → collapse; else →
+router. `PopScope` sits INSIDE the animation scope so `canPop` tracks t every frame (outside
+it, canPop went stale and back would pop the route while expanded).
+
+*Behaviour from the decompile:* mode cycle **shuffle → all → single → shuffle** with a pill
+snackbar (radius 1000) anchored above the mini-mode button; the full player's mode icon is a
+**display-only badge overlapping the queue button** (`action_mode_small` is
+`setClickable(false)` — tapping that area opens the queue, it never cycles); cover is **not**
+tappable; no long-press handlers anywhere (CONFIRMED absence).
+
+*Files:* `player_shell.dart` (shell + `_MorphLayer` + the two ticker-leaf consumers), widgets
+`mini_controls` / `full_controls` / `player_seek_bar` / `progress_ring` / `press_scale` /
+`queue_panel`, shared `core/utils/format.dart` (`SongTile.formatDuration` now delegates),
+`docs/M3-player-design.md`. Wiring: `main.dart` builder, library ListView bottom inset.
+
+**API learnings (read from source, not guessed):**
+
+| Trap | Truth |
+|---|---|
+| Shuffle setter on the handler | `BaseAudioHandler.setShuffleMode(AudioServiceShuffleMode)` — **not** `setShuffleModeEnabled(bool)` (that one is just_audio's). Analyzer `override_on_non_overriding_member` caught the draft. |
+| `AudioServiceRepeatMode.off` | **Does not exist** — enum is `none/one/all/group`. The `const` map failed `non_constant_map_key` because the key was undefined. |
+| `animateTo(..., reverseCurve:)` | **No such param** — one curve maps progress current→target for both directions. |
+| `ref.watch` in an `AnimatedBuilder` closure | Violates the build-only pattern (the closure runs in the child's build pass). Watches moved to `build()`, values captured by the closure. |
+| `Opacity(0)` still **hit-tests** | Every faded layer needs an `IgnorePointer` pair. Without it: invisible minibar buttons ghost-tap under the expanded player, and the faded background swallows the entire screen at t=0. Both fixed in the shell rewrite. |
+| Relative-import depth in `lib/` | Resolves against `package:` URIs and dot-segments **clamp at the package root** — which is why 4-up paths from `features/X/data/` happen to work. 3-up is correct under *both* package and filesystem models; all new files use canonical depth. |
+
+**Process note:** the first `player_shell.dart` draft shipped broken (missing `_MorphLayer`,
+two wrong import depths, a dead helper class, ring pinned at 0) — the analyze+test gate caught
+every one of it before a device ever saw it. Gate stays mandatory for every M-milestone.
+
+**Deferred (documented in `docs/M3-player-design.md`):** like heart (needs favorites schema),
+EQ badge (M6), lyrics tab (M5), more-sheet / speed / 3-cover carousel (M8), album art
+(placeholder icon until M4), empty-queue minibar (M8 — minibar hides while nothing loaded).
+
+**Verified:** `flutter analyze` clean · `flutter test` **5/5** (2 new: no-track state;
+expand → queue open → collapse round-trip). **Blocked on:** user pressing `r` — Dart-only
+change (no Kotlin/manifest/gradle touched), hot reload suffices — then confirming on device:
+minibar tap/drag expand (600 ms overshoot), drag-down + back collapse, seek scrub, queue row
+jump, mode pill → **M3 closed**.
+
+---
