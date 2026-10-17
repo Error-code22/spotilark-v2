@@ -114,6 +114,33 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   @override
   Future<void> seek(Duration position) => _player.seek(position);
 
+  // ── Queue navigation ─────────────────────────────────────────────────────
+  // BaseAudioHandler ships EMPTY no-op bodies for these three (0.18.19:
+  // `Future<void> skipToNext() async {}`), and QueueHandler only re-routes
+  // them into skipToQueueItem() — whose doc says it "should be overridden to
+  // actually move the player". Overriding all three here is what makes the
+  // notification's prev/next buttons do anything at all.
+  //
+  // just_audio is the source of truth for position-in-playlist, so delegate
+  // straight to it. NO super calls: QueueHandler's chain would re-dispatch
+  // back into these overrides and double-advance.
+  // After each seek, just_audio emits a playback event → _broadcastState
+  // refreshes queueIndex/position, and currentIndexStream announces the new
+  // MediaItem — so no manual announcement is needed here.
+
+  @override
+  Future<void> skipToNext() => _player.seekToNext(); // no-op when !hasNext
+
+  @override
+  Future<void> skipToPrevious() => _player.seekToPrevious(); // when !hasPrevious
+
+  /// Used by Android Auto / queue taps (and the future queue screen, M6).
+  @override
+  Future<void> skipToQueueItem(int index) async {
+    if (index < 0 || index >= queue.value.length) return;
+    await _player.seek(Duration.zero, index: index);
+  }
+
   @override
   Future<void> stop() async {
     await _player.stop();
