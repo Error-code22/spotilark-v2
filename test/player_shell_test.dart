@@ -20,8 +20,13 @@ List<Override> _stubs({MediaItem? item}) => [
       mediaItemProvider.overrideWith((ref) => Stream<MediaItem?>.value(item)),
       playbackStateProvider
           .overrideWith((ref) => Stream<PlaybackState>.value(PlaybackState())),
-      queueProvider
-          .overrideWith((ref) => Stream<List<MediaItem>>.value(const [])),
+      // Non-empty on purpose: an empty queue skips the ListTile branch, and
+      // that hiding is exactly how the missing-Material bug survived M3's
+      // tests and only appeared on device (session 11).
+      queueProvider.overrideWith((ref) => Stream<List<MediaItem>>.value(const [
+            MediaItem(id: 'q1', title: 'Queue One'),
+            MediaItem(id: 'q2', title: 'Queue Two'),
+          ])),
       // Single emission (not the real 250 ms periodic stream): pumpAndSettle
       // must be able to settle.
       positionTickerProvider
@@ -105,9 +110,49 @@ void main() {
       reason: 'panel slides up over the lower player face',
     );
     expect(find.text('Playing queue'), findsOneWidget);
+    // Real rows render (a ListTile needs the shell's transparent Material —
+    // regression guard for the device bug).
+    expect(find.text('Queue One'), findsOneWidget);
 
     // Drag-down handle collapses back to the minibar (and closes the queue).
     await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+    await tester.pumpAndSettle();
+    expect(_fullControlsOpacity(tester), lessThan(0.1));
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('system back closes the queue first, then collapses the player',
+      (tester) async {
+    final item = MediaItem(id: 'test-1', title: 'Test Song');
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: _stubs(item: item),
+        child: const MaterialApp(
+          home: PlayerShell(child: Scaffold(body: Text('LIBRARY CONTENT'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Expand, then open the queue.
+    final size = tester.getSize(find.byType(PlayerShell));
+    await tester.tapAt(Offset(20, size.height - 32));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.queue_music));
+    await tester.pumpAndSettle();
+
+    // Back press #1 → queue closes, player stays expanded. (handlePopRoute is
+    // the framework entry point for Android's popRoute; the shell's
+    // WidgetsBindingObserver.didPopRoute intercepts it above the routes.)
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pumpAndSettle();
+    expect(_fullControlsOpacity(tester), greaterThan(0.9),
+        reason: 'first back must only close the queue page');
+
+    // Back press #2 → player collapses to the minibar.
+    expect(await tester.binding.handlePopRoute(), isTrue);
     await tester.pumpAndSettle();
     expect(_fullControlsOpacity(tester), lessThan(0.1));
 

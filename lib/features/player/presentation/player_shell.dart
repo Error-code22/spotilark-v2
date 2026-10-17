@@ -40,7 +40,7 @@ class PlayerShell extends ConsumerStatefulWidget {
 }
 
 class _PlayerShellState extends ConsumerState<PlayerShell>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   /// The morph controller. 0 = minibar, 1 = full player.
   late final AnimationController _t = AnimationController(
     vsync: this,
@@ -65,10 +65,41 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
   bool get _queueOpen => _queue.value > 0.5;
 
   @override
+  void initState() {
+    super.initState();
+    // Back is intercepted at the BINDING level: this shell lives above the
+    // Navigator (MaterialApp.builder), outside every route — and PopScope
+    // registers via ModalRoute.of(context), which is null up here, making a
+    // shell-level PopScope a silent no-op (device-proven, session 11).
+    // didPopRoute runs in observer REGISTRATION order: WidgetsApp's router
+    // dispatch registers first (nested routes get first chance to close),
+    // then this shell (queue → collapse), and only when EVERY observer
+    // returns false does the framework exit via SystemNavigator.pop.
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _t.dispose();
     _queue.dispose();
     super.dispose();
+  }
+
+  /// System back — Lark's `onBackPressed` chain: close the queue page, then
+  /// collapse to the minibar; returning false hands the press onward (route
+  /// pop under the player, or app exit when nothing else wants it).
+  @override
+  Future<bool> didPopRoute() async {
+    if (_queueOpen) {
+      _queue.reverse();
+      return true;
+    }
+    if (_expanded) {
+      _setExpanded(false);
+      return true;
+    }
+    return false;
   }
 
   // ── gestures ─────────────────────────────────────────────────────────────
@@ -103,20 +134,6 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
 
   void _toggleQueue() {
     _queueOpen ? _queue.reverse() : _queue.forward();
-  }
-
-  /// Back handling (Lark `onBackPressed`): close the queue page first, then
-  /// collapse to the minibar, only then let the router see the pop.
-  bool _onBack() {
-    if (_queueOpen) {
-      _queue.reverse();
-      return true;
-    }
-    if (_expanded) {
-      _setExpanded(false);
-      return true;
-    }
-    return false;
   }
 
   Future<void> _togglePlayPause() async {
@@ -169,18 +186,17 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
       animation: Listenable.merge([_t, _queue]),
       builder: (context, _) {
         final t = _t.value;
-        final queueT = _queue.value;
         final screen = mq.size;
         final item = mediaItem;
 
-        // PopScope sits INSIDE the animation scope so canPop tracks t and the
-        // queue state every frame — otherwise back would pop the route while
-        // the player is expanded.
-        return PopScope(
-          canPop: t < 0.5 && queueT < 0.5,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) _onBack();
-          },
+        // Back is NOT handled here: PopScope registers with
+        // ModalRoute.of(context), which is null above the Navigator — a
+        // shell-level PopScope is a silent no-op (proven on device, session
+        // 11). See didPopRoute in this State instead. The Material below is
+        // required for the same reason: the queue's ListTiles need a Material
+        // ancestor and no route provides one this far up the tree.
+        return Material(
+          type: MaterialType.transparency,
           child: Stack(
             fit: StackFit.expand,
             children: [

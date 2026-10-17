@@ -32,15 +32,22 @@ class QueuePanel extends ConsumerWidget {
     final queueAsync = ref.watch(queueProvider);
     final queue = queueAsync.value ?? const <MediaItem>[];
 
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+    // The panel surface IS the rows' Material (paints the colour, clips the
+    // rounded corners): a DecoratedBox/Container background sitting between
+    // ListTiles and their Material ancestor hides ink splashes and
+    // selectedTileColor — Flutter debug-asserts it, and rightly so.
+    return Material(
+      color: theme.colorScheme.surface,
+      elevation: 10,
+      shadowColor: Colors.black.withValues(alpha: 0.35),
+      clipBehavior: Clip.antiAlias,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       child: Column(
         children: [
           // Grab handle: tap or drag down to close (back key does the same
-          // one level up via PopScope).
+          // one level up via the shell's didPopRoute).
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onDismiss,
