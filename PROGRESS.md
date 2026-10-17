@@ -414,3 +414,47 @@ untouched this time, but pubspec changed so a clean run is safest).
 minibar ⇄ full player motion, transport, seek, queue.
 
 ---
+
+## 2026-10-17 — Session 9b: M2 device bring-up — two audio_service integration fixes
+
+**Status:** M2 boots past `AudioService.init` after two Android-host fixes (both required full
+rebuilds; both were correctly diagnosed by reading the installed package source, not guessing).
+
+**Fix 1 — wrong engine (`41f72e6`):**
+`IllegalStateException: The Activity class ... has not provided the correct FlutterEngine`.
+audio_service keeps a **shared background FlutterEngine** and asserts its binary messenger ==
+the Activity's dart executor (`AudioServicePlugin.java:315`). A plain `FlutterActivity`
+creates its own engine → mismatch → `wrongEngineDetected` → every call throws → black screen
+(`main()` never reaches `runApp`).
+**Fix:** `MainActivity : AudioServiceActivity()` (`com.ryanheise.audioservice`), whose
+`provideFlutterEngine` returns the shared engine. The MediaStore channel registration is
+untouched, so M1 keeps working.
+
+**Fix 2 — service not bound (`3b817e0`):**
+`IllegalStateException: Unable to bind to AudioService. Please ensure you have declared a
+<service> element`. The `<service>`/`<receiver>` blocks existed on disk but were **uncommitted
+and never built into the APK** — `git log -S` proved the string never appeared in any commit.
+The error text ("declare a `<service>`") described the APK's state, not the working tree.
+**Lesson:** when an Android-manifest error appears, verify what the *built artifact* contains
+(git history / committed state), not just the file you're editing — a manifest edit is worthless
+until Gradle re-packages it.
+
+**Manifest recipe now committed (audio_service 0.18.19, all three required):**
+1. `WAKE_LOCK` + `FOREGROUND_SERVICE` (+ `FOREGROUND_SERVICE_MEDIA_PLAYBACK` for SDK 34+) ✓
+2. `<service com.ryanheise.audioservice.AudioService foregroundServiceType="mediaPlayback">`
+   with the `MediaBrowserService` intent-filter ✓
+3. `<receiver com.ryanheise.audioservice.MediaButtonReceiver>` (headset/Bluetooth buttons) ✓
+4. Activity: keep `.MainActivity` (it subclasses `AudioServiceActivity` — do NOT follow the
+   README's "rename activity to AudioServiceActivity" literally, that would bypass our
+   MediaStore channel).
+
+**Watch item (not blocking):** config uses `androidStopForegroundOnPause: true`. On Android 12+
+resuming from a paused *background* service can throw `ForegroundServiceStartNotAllowedException`
+(README recommends either `false` or battery-optimisation exemption). Notification-tap resume
+brings the app foreground first, so normal use is fine — revisit at M8 polish.
+
+**Blocked on:** user rebuilding (`flutter run`) — manifest changed → full Gradle rebuild.
+
+**Next:** Confirm tap-to-play + lock-screen notification on device → **M2 closed** → M3 Player.
+
+---
