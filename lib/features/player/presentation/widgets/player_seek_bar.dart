@@ -17,6 +17,7 @@ class PlayerSeekBar extends StatefulWidget {
     required this.buffered,
     required this.onSeek,
     required this.accent,
+    this.showLabels = true,
   });
 
   final Duration position;
@@ -24,6 +25,11 @@ class PlayerSeekBar extends StatefulWidget {
   final Duration buffered;
   final ValueChanged<Duration> onSeek;
   final Color accent;
+
+  /// `pgs_current` / `pgs_total` time labels — the header `progress_top` of
+  /// the sub-page states has none (dump `12_player_lyrics`), only the main
+  /// `#progress` does.
+  final bool showLabels;
 
   @override
   State<PlayerSeekBar> createState() => _PlayerSeekBarState();
@@ -130,25 +136,27 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
             );
           },
         ),
-        const SizedBox(height: 2),
-        // pgs_current ............ pgs_total
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              formatDuration(_shown),
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
+        if (widget.showLabels) ...[
+          const SizedBox(height: 2),
+          // pgs_current ............ pgs_total
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                formatDuration(_shown),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
-            ),
-            Text(
-              formatDuration(widget.duration),
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
+              Text(
+                formatDuration(widget.duration),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ],
     );
   }

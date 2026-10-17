@@ -91,6 +91,27 @@ bands. Reverb presets (§6.3 small_room…): **deferred** — not in PLAN's EQ r
 - Dump's exact px grid → our dp ratios (device heights differ: dump 813dp vs
   test phone 891dp; ratios transfer, absolute margins verified on device).
 
+Implementation-time decisions (M6b/c):
+
+- `iv_back` (drag-down) fades out while a page is open — the sub-page dumps
+  show the compact header at top, not the handle; the panel's own `iv_drag`
+  dismisses the page (back-key chain unchanged: page → collapse).
+- The header seek spans to `right: 6` per the dump; its right end sits under
+  `action_play_top`'s 64dp box in z-order (the dump bounds overlap too —
+  play wins the tap there, as on the dump).
+- The strip's right cluster (queue+mode) is an approximation: the dump's
+  `action_list` and `action_mode_container` bounds overlap ambiguously.
+  Shown as [eq @left 16] [lyrics centred exactly] [queue, mode @right 8].
+- M3's "queue inside the transport row" deviation is corrected: the dump's
+  transport is `[prev] [play] [next]` only; queue lives in the strip.
+- The lyrics page's M5 bottom transport is removed — corrected per dump
+  (`progress_top`/`action_play_top` belong to the header, all pages share it).
+- §6.3's `input_gain` (preamp master) switch is **not** in the device dump —
+  the preamp ships as a plain strength row instead. Deferred with the other
+  per-device extras.
+- Preset tiles use the generic `Icons.tune` placeholder (§4b asset policy —
+  Lark's preset icons are literal assets, not shipped).
+
 ## 6. Test plan
 
 - `eq_controller_test`: channel mocked (`spotilark/equalizer`), attach →

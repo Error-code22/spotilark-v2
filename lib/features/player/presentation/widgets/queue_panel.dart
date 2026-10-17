@@ -8,7 +8,9 @@ import '../../../playback/data/playback_providers.dart';
 /// The play queue page — Lark's `MotionPlayingListFragment` /
 /// `play_queue_root_container` (Screen-Spec §6.2). Slides up over the full
 /// player on a 400 ms `Cubic(0.2, 0, 0.4, 1)` (the `show_playing_list`
-/// transition). The cover stays visible above it, per the ConstraintSet.
+/// transition). M6b: fills 84.4% of the view (dump `13_player_queue`) — the
+/// header above it carries `progress_top`/`action_play_top`, so this panel
+/// ends with the §6.2 `menu_layout` (direct mode picks) where Lark puts it.
 class QueuePanel extends ConsumerWidget {
   const QueuePanel({
     super.key,
@@ -49,6 +51,7 @@ class QueuePanel extends ConsumerWidget {
           // Grab handle: tap or drag down to close (back key does the same
           // one level up via the shell's didPopRoute).
           GestureDetector(
+            key: const ValueKey('queue-handle'),
             behavior: HitTestBehavior.opaque,
             onTap: onDismiss,
             onVerticalDragEnd: (d) {
@@ -139,8 +142,54 @@ class QueuePanel extends ConsumerWidget {
                     },
                   ),
           ),
+
+          // ── §6.2 `menu_layout`: direct mode picks (action_shuffle /
+          // action_loop / action_loop_one) — the main transport is behind
+          // the panel now, so mode control lives here.
+          const Divider(height: 1),
+          Padding(
+            padding: EdgeInsets.only(
+              left: 8,
+              right: 8,
+              bottom: MediaQuery.viewPaddingOf(context).bottom + 4,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _ModeButton(mode: PlayMode.shuffle, icon: Icons.shuffle),
+                _ModeButton(mode: PlayMode.all, icon: Icons.repeat),
+                _ModeButton(mode: PlayMode.single, icon: Icons.repeat_one),
+              ],
+            ),
+          ),
         ],
       ),
+    );
+  }
+}
+
+/// One §6.2 menu_layout mode button; accent-tinted while its mode is active.
+class _ModeButton extends ConsumerWidget {
+  const _ModeButton({required this.mode, required this.icon});
+
+  final PlayMode mode;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final current = ref.watch(playModeProvider);
+    final active = current == mode;
+
+    return IconButton(
+      onPressed: () => ref.read(playModeProvider.notifier).set(mode),
+      icon: Icon(
+        icon,
+        color: active
+            ? theme.colorScheme.primary
+            : theme.colorScheme.onSurface.withValues(alpha: 0.6),
+      ),
+      tooltip: mode.label,
     );
   }
 }

@@ -10,8 +10,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:spotilark/features/equalizer/data/eq_controller.dart';
 import 'package:spotilark/features/lyrics/lyrics_providers.dart';
 import 'package:spotilark/features/player/presentation/player_shell.dart';
+import 'package:spotilark/features/player/presentation/widgets/eq_panel.dart';
 import 'package:spotilark/features/player/presentation/widgets/full_controls.dart';
 import 'package:spotilark/features/player/presentation/widgets/lyrics_page.dart';
 import 'package:spotilark/features/player/presentation/widgets/mini_controls.dart';
@@ -36,6 +38,10 @@ List<Override> _stubs({MediaItem? item}) => [
       // M5: no DB / path_provider in this harness — an empty document is
       // enough to exercise the page's shell wiring (open/close/back).
       lyricsForTrackProvider.overrideWith((ref, itemId) async => null),
+      // M6: the always-mounted EQ panel watches the session stream — stub a
+      // null session so the real handler stays unconstructed here too (the
+      // controller then renders its "start playing" state).
+      eqSessionIdProvider.overrideWith((ref) => Stream<int?>.value(null)),
     ];
 
 /// Opacity of the full-player control block (the Opacity ancestor of
@@ -119,7 +125,18 @@ void main() {
     // regression guard for the device bug).
     expect(find.text('Queue One'), findsOneWidget);
 
-    // Drag-down handle collapses back to the minibar (and closes the queue).
+    // While a page is open the compact header replaces iv_back (dump
+    // sub-page states) — close the queue via its own drag handle first.
+    // (Panels stay in the tree — assert geometry, never findsNothing.)
+    await tester.tap(find.byKey(const ValueKey('queue-handle')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byType(QueuePanel)).dy,
+      greaterThanOrEqualTo(size.height - 1),
+      reason: 'queue slid back below the screen',
+    );
+
+    // Then the drag-down handle collapses back to the minibar.
     await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
     await tester.pumpAndSettle();
     expect(_fullControlsOpacity(tester), lessThan(0.1));
@@ -214,6 +231,81 @@ void main() {
         reason: 'first back must only close the queue page');
 
     // Back press #2 → player collapses to the minibar.
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pumpAndSettle();
+    expect(_fullControlsOpacity(tester), lessThan(0.1));
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'M6b: eq tab opens the compact-header page; back restores the strip',
+      (tester) async {
+    final item = MediaItem(id: 'test-1', title: 'Test Song');
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: _stubs(item: item),
+        child: const MaterialApp(
+          home: PlayerShell(child: Scaffold(body: Text('LIBRARY CONTENT'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final size = tester.getSize(find.byType(PlayerShell));
+    await tester.tapAt(Offset(20, size.height - 32)); // expand
+    await tester.pumpAndSettle();
+
+    // Sub-page closed: no compact header (p≈0 → not in tree), no session →
+    // the EQ page waits below the screen.
+    expect(find.byKey(const ValueKey('play-top')), findsNothing);
+    expect(
+      tester.getTopLeft(find.byType(EqPanel)).dy,
+      greaterThanOrEqualTo(size.height - 1),
+      reason: 'EQ page starts off-screen',
+    );
+
+    await tester.tap(find.byKey(const ValueKey('eq-tab')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byType(EqPanel)).dy,
+      lessThan(size.height * 0.5),
+      reason: 'EQ page slides in at 15.6%h (dump geometry)',
+    );
+    // Stubbed null session → the panel's empty state.
+    expect(find.text('Start playing to use the equalizer'), findsOneWidget);
+    // The compact header transport fades in with the page.
+    expect(find.byKey(const ValueKey('play-top')), findsOneWidget);
+
+    // Back #1 → EQ page closes (header fades out with it), player stays
+    // expanded — the panel covered the strip while open, same as on device.
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byType(EqPanel)).dy,
+      greaterThanOrEqualTo(size.height - 1),
+      reason: 'EQ page must be back off-screen',
+    );
+    expect(find.byKey(const ValueKey('play-top')), findsNothing);
+    expect(_fullControlsOpacity(tester), greaterThan(0.9));
+
+    // The strip is reachable again — lyrics opens (sub-pages are mutually
+    // exclusive by construction: each opening reverses the others).
+    await tester.tap(find.byKey(const ValueKey('lyrics-tab')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byType(LyricsPage)).dy,
+      lessThan(size.height * 0.5),
+    );
+    expect(find.byKey(const ValueKey('play-top')), findsOneWidget);
+
+    // Back #2 → lyrics closes, player stays expanded.
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pumpAndSettle();
+    expect(_fullControlsOpacity(tester), greaterThan(0.9));
+
+    // Back #3 → collapse to the minibar.
     expect(await tester.binding.handlePopRoute(), isTrue);
     await tester.pumpAndSettle();
     expect(_fullControlsOpacity(tester), lessThan(0.1));

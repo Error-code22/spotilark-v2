@@ -733,3 +733,76 @@ offline-first (sidecar LRC is complete for it); recorded as a supersede note on 
 work-package 6b. **M6 EQ is next.**
 
 ---
+
+## Session 14 - M6: wired equalizer (audiofx) + sub-page shell fidelity
+
+Three sub-commits per `docs/M6-eq-design.md`: **M6a** audiofx core (`74140f7`),
+**M6b** shell retrofit, **M6c** EQ panel (both in this session's commit).
+
+**M6a:** `spotilark/equalizer` MethodChannel in `MainActivity.kt` (attach /
+setEnabled / setLevels / setPreset / setBassBoost / setVirtualizer / setPreamp /
+release; every mutator replies with a full `effectInfo()` re-read; guarded
+constructors - OEM effects may refuse; OPEN/CLOSE_AUDIO_EFFECT_CONTROL_SESSION
+broadcasts; release onDestroy; `MODIFY_AUDIO_SETTINGS` permission). just_audio
+exposes `androidAudioSessionId[Stream]` on `PlaybackHandler` (BehaviorSubject
+replay). Schema **v4**: `app_settings` kv table (migration restructured - the
+createAll-only branch can't double-run additive steps). `EqController`: watches
+the session stream, attaches on arrival, restores the persisted `eq_config`
+best-effort, write-through edits persist; refused mutations keep the last good
+snapshot.
+
+**M6b - the retrofit (one shell change, per user decision):** three panel
+controllers (`_queue`/`_lyrics`/`_eq`, mutually exclusive, `p = max`). Dump
+geometry (`10/11/12/13_player_*`, px/1.75 = dp, y as view-height ratios):
+panels top-anchored at **15.6%h** (0.40/0.55 bottom sheets gone), cover
+full-state top **0.16 -> 0.0985**, cover/title/artist two-stage lerp
+(t then p -> top-left 64dp thumb + 96dp-left byline), **compact header**
+(`progress_top` thin seek no-labels + `action_play_top` 64dp play/pause, fade
++ interactive only at p>0.5, above the collapse drag-surface), **bottom strip**
+[eq-tab | lyrics centred | queue-tab | mode-tab] replacing the M5 pill (queue
+moved out of `FullControls` = transport-only `[prev|play|next]`, correcting the
+M3 deviation), `iv_back` fades x(1-p) (panel handle owns dismissal while open),
+lyrics page lost its M5 bottom transport, queue gained the §6.2 `menu_layout`
+(direct shuffle/all/single picks via a new `PlayModeController.set`).
+
+**M6c - `EqPanel` (§6.3):** drag handle -> "Equalizer" + master switch -> band
+row (dB readout / **vertical** slider / freq label - band count, Hz, mB range
+all device-determined) -> 2-col preset grid (live `getPresetNames()`) ->
+bass/virtualizer/preamp strength rows. Null session -> "Start playing...",
+unsupported -> honest message. Edits apply on slider release (local drag state
++ provider as truth).
+
+**Session-14 findings:**
+
+| Trap | Truth |
+|---|---|
+| **Riverpod 3 pauses stream subscriptions when nothing listens** | A bare `read(provider.future)` does NOT count as an active listener - the element pauses the stream sub before its first event, the future never completes, and the element then dies at dispose with "disposed during loading state". Proven with a 3-case sanity matrix (plain provider + future = hang; + `listen()` = pass; listen-only = pass). Fix: containers under test hold an explicit `container.listen(...)` for their lifetime; later-session waits use a listen-completer (`.future` only ever completes for the FIRST emission). Production is unaffected (panels are always mounted -> always listening), but any future test awaiting a stream provider's `.future` needs the listener. |
+| Riverpod 3 `ProviderContainer.dispose()` | Returns **`void`**, not `Future<void>` - `await container.dispose()` fails `await_only_futures`/`use_of_void_result`. |
+| `AsyncValue.valueOrNull` | Gone in Riverpod 3 - `.value` is the API (keeps previous value through errors). |
+| Strip covered by open panel | With a page open the panel is on top of the strip - direct panel-to-panel switching via strip taps is unreachable on device AND untestable; the back key (page -> collapse) is the transition path. The "opening one closes the others" logic stays as defensive wiring. |
+| Drift API | `expression.equals(value)` (not `eqV`); generated getters (`appSettings`, `AppSettingsCompanion`) need `build_runner` after any table add - analyzer reports them as `undefined_getter`. |
+
+**Tests:** **59/59** (was 50). New: `eq_controller_test` (8 - attach on
+session arrival, release on loss, write-through + persisted `eq_config` row,
+restore round-trip onto a fresh session, refused mutation keeps snapshot +
+writes nothing, unsupported degrades, corrupt JSON -> defaults; channel
+mocked, real in-memory drift). `player_shell_test` +1 (EQ tab -> panel at
+15.6%h + "start playing" state + compact header appears; back chain x3) and
+`queue-handle` key added (the handle has no icon; panels stay in the tree -
+geometry asserts, the M5 lesson, re-learned). `_stubs` grew an
+`eqSessionIdProvider` override (null session - the always-mounted EQ panel
+must never construct the real handler in tests).
+
+**Status:** `flutter analyze` clean - `flutter test` **59/59**.
+**Kotlin changed (MainActivity equalizer channel + manifest) -> full
+`flutter run`; hot reload will NOT suffice.** On-device checklist: strip
+[EQ | Lyrics | Queue | mode] all open their page; page slides up while the
+cover shrinks to the top-left thumb and title/artist migrate to the header;
+compact header seek scrubs + play/pause toggles; EQ: master switch audibly
+on/off, band sliders change the sound, presets apply (names = OEM's own),
+bass boost + virtualizer + preamp respond, **restart the app -> all of it
+comes back**; queue mode buttons switch repeat/shuffle; back closes page ->
+collapses player; lyrics auto-follow still works (transport moved to header).
+**Next:** M7 - video (media_kit).
+
+---

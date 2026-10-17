@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../playback/data/playback_providers.dart';
 import '../../../lyrics/lrc_parser.dart';
 import '../../../lyrics/lyrics_providers.dart';
-import 'player_seek_bar.dart';
 
 /// The lyrics page — Lark's `MotionLyricsFragment` / `lyrics_root_container`
 /// (Screen-Spec §6.1). Slides up over the lower full player on the same
@@ -13,8 +12,9 @@ import 'player_seek_bar.dart';
 ///
 /// Layout per §6.1: drag handle → header ("Lyrics" + auto-scroll toggle
 /// `iv_scroll`) → synced list (`LpLyricsDetailView`: active line highlighted,
-/// auto-follow centres it, tap seeks) → slim bottom transport, because the
-/// panel covers the main controls in the `audio_lyrics_state`.
+/// auto-follow centres it, tap seeks). Transport lives in the shell's compact
+/// header (`progress_top` + `action_play_top`, M6b — dump `12_player_lyrics`
+/// puts it ABOVE the panel, not inside it).
 ///
 /// Plain (untimed) documents render as a static list — no highlight, no
 /// seek — mirroring Lark's non-synced `view_txt_lyrics` fallback.
@@ -87,8 +87,6 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
     final doc = docAsync.value;
     final position =
         ref.watch(positionTickerProvider).value ?? Duration.zero;
-    final isPlaying = ref.watch(isPlayingProvider);
-    final item = ref.watch(mediaItemProvider).value;
 
     final active = _activeIndex(doc, position);
     if (active != _lastActive) {
@@ -226,44 +224,6 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
                       },
                     ),
                   ),
-          ),
-
-          // ── slim bottom transport (progress_top + action_play_top) ──────
-          Container(
-            padding: EdgeInsets.only(
-              left: 16,
-              right: 16,
-              bottom: MediaQuery.viewPaddingOf(context).bottom + 8,
-            ),
-            child: Row(
-              children: [
-                IconButton(
-                  iconSize: 32,
-                  icon: Icon(
-                    isPlaying ? Icons.pause : Icons.play_arrow,
-                  ),
-                  onPressed: () {
-                    final handler = ref.read(audioHandlerProvider);
-                    if (isPlaying) {
-                      handler.pause();
-                    } else {
-                      handler.play();
-                    }
-                  },
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: PlayerSeekBar(
-                    position: position,
-                    duration: item?.duration ?? Duration.zero,
-                    buffered: Duration.zero,
-                    accent: theme.colorScheme.primary,
-                    onSeek: (target) =>
-                        ref.read(audioHandlerProvider).seek(target),
-                  ),
-                ),
-              ],
-            ),
           ),
         ],
       ),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../playback/data/playback_providers.dart';
+import 'widgets/eq_panel.dart';
 import 'widgets/full_controls.dart';
 import 'widgets/inline_lyric.dart';
 import 'widgets/lyrics_page.dart';
@@ -65,6 +66,14 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     reverseDuration: const Duration(milliseconds: 400),
   );
 
+  /// Equalizer page slide (M6) — identical panel motion; the three panels
+  /// are mutually exclusive (Lark's detail state hosts ONE sub-page).
+  late final AnimationController _eq = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 400),
+    reverseDuration: const Duration(milliseconds: 400),
+  );
+
   /// Lark's expand curve — the overshoot spring (y peak 1.25).
   static const _expandCurve = Cubic(0.56, 1.25, 0.6, 1);
 
@@ -74,6 +83,17 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
   bool get _expanded => _t.value > 0.5;
   bool get _queueOpen => _queue.value > 0.5;
   bool get _lyricsOpen => _lyrics.value > 0.5;
+  bool get _eqOpen => _eq.value > 0.5;
+
+  /// Sub-page progress 0..1. Panels are mutually exclusive, so the max IS
+  /// the open panel's progress — it drives the compact-header morph and the
+  /// header/strip fades (dump: cover → top-left thumb while a page is open).
+  double get _p {
+    final v = _queue.value;
+    return _lyrics.value > v
+        ? (_eq.value > _lyrics.value ? _eq.value : _lyrics.value)
+        : (_eq.value > v ? _eq.value : v);
+  }
 
   @override
   void initState() {
@@ -95,17 +115,22 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     _t.dispose();
     _queue.dispose();
     _lyrics.dispose();
+    _eq.dispose();
     super.dispose();
   }
 
   /// System back — Lark's `onBackPressed` chain: close the topmost page
-  /// (lyrics, then queue), then collapse to the minibar; returning false
-  /// hands the press onward (route pop under the player, or app exit when
-  /// nothing else wants it).
+  /// (lyrics → equalizer → queue), then collapse to the minibar; returning
+  /// false hands the press onward (route pop under the player, or app exit
+  /// when nothing else wants it).
   @override
   Future<bool> didPopRoute() async {
     if (_lyricsOpen) {
       _lyrics.reverse();
+      return true;
+    }
+    if (_eqOpen) {
+      _eq.reverse();
       return true;
     }
     if (_queueOpen) {
@@ -141,6 +166,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     if (!expand) {
       _queue.reverse();
       _lyrics.reverse();
+      _eq.reverse();
     }
     _t.animateTo(
       expand ? 1.0 : 0.0,
@@ -153,12 +179,13 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
   }
 
   /// Panels are mutually exclusive (Lark's detail state hosts ONE page):
-  /// opening one closes the other first.
+  /// opening one closes the others first.
   void _toggleQueue() {
     if (_queueOpen) {
       _queue.reverse();
     } else {
       _lyrics.reverse();
+      _eq.reverse();
       _queue.forward();
     }
   }
@@ -166,7 +193,18 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
   void _openLyrics() {
     if (_lyricsOpen) return;
     _queue.reverse();
+    _eq.reverse();
     _lyrics.forward();
+  }
+
+  void _toggleEq() {
+    if (_eqOpen) {
+      _eq.reverse();
+    } else {
+      _queue.reverse();
+      _lyrics.reverse();
+      _eq.forward();
+    }
   }
 
   Future<void> _togglePlayPause() async {
@@ -180,7 +218,35 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
 
   // ── geometry (the morph) ─────────────────────────────────────────────────
 
-  Rect _coverRect(Size screen, double t, double bottomInset) {
+  // Sub-page geometry from the on-device dumps (evidence/dumps/10_detail,
+  // 11_eq, 12_lyrics, 13_queue): px ÷ 1.75 = dp on the 720-wide reference
+  // phone; y positions are ratios of the dump window (0..1422), which equals
+  // the Flutter view on that device. Verified on device at M6 hand-off.
+  static const double _panelTopRatio = 0.1561; // 222 px
+  static const double _fullTopRatio = 0.0985; // 140 px (dump: NOT 0.16!)
+  static const double _thumbTopRatio = 0.0577; // 82 px
+  static const double _titleTopRatio = 0.0605; // 86 px
+  static const double _artistTopRatio = 0.0851; // 121 px
+  static const double _seekTopRatio = 0.1097; // 156 px
+  static const double _playTopRatio = 0.0415; // 59 px
+
+  /// The compact-header cover thumb: 112 px ÷ 1.75 = 64 dp at x = 28 ÷ 1.75.
+  static const double _thumbSide = 64;
+  static const double _thumbLeft = 16;
+
+  /// The expanded-player cover in its detail state (dump `10_player_detail`:
+  /// 548 px square, 86 px margins, top 140 px).
+  Rect _fullCover(Size screen) {
+    final side = (screen.width - 96).clamp(0.0, 320.0);
+    return Rect.fromLTWH(
+      (screen.width - side) / 2,
+      screen.height * _fullTopRatio,
+      side,
+      side,
+    );
+  }
+
+  Rect _coverRect(Size screen, double t, double p, double bottomInset) {
     const inset = 16.0;
     // Mini: 48dp cover centred in the 64dp content row above the safe inset.
     final mini = Rect.fromLTWH(
@@ -191,14 +257,20 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     );
     // Full: big square, centred, upper third. Rect.lerp extrapolates for
     // t > 1 — that IS the overshoot bounce of the spring curve.
-    final side = (screen.width - 96).clamp(0.0, 320.0);
-    final full = Rect.fromLTWH(
-      (screen.width - side) / 2,
-      screen.height * 0.16,
-      side,
-      side,
-    );
-    return Rect.lerp(mini, full, t)!;
+    final stage = Rect.lerp(mini, _fullCover(screen), t)!;
+    if (p <= 0.0) return stage;
+    // Sub-page open: detail → top-left thumb, driven by the panel progress
+    // (the same frame the page slides in — one MotionLayout in Flutter).
+    return Rect.lerp(
+      stage,
+      Rect.fromLTWH(
+        _thumbLeft,
+        screen.height * _thumbTopRatio,
+        _thumbSide,
+        _thumbSide,
+      ),
+      p.clamp(0.0, 1.0),
+    )!;
   }
 
   // ── build ────────────────────────────────────────────────────────────────
@@ -216,9 +288,13 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     final bottomInset = mq.viewPadding.bottom;
 
     return AnimatedBuilder(
-      animation: Listenable.merge([_t, _queue, _lyrics]),
+      animation: Listenable.merge([_t, _queue, _lyrics, _eq]),
       builder: (context, _) {
         final t = _t.value;
+        final p = _p;
+        // Curved sub-page progress — matches the SlideTransition's curve so
+        // header fades land with the panel arrival, not before it.
+        final pc = _panelCurve.transform(p.clamp(0.0, 1.0));
         final screen = mq.size;
         final item = mediaItem;
 
@@ -305,15 +381,18 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                 ),
 
                 // ── the shared morph elements (cover/title/artist) ─────────
-                // ONE set of widgets lerped between mini and full rects —
-                // painted above the strip background, transparent to input.
+                // ONE set of widgets lerped between mini → full → thumb rects
+                // (t = expand, p = sub-page open) — painted above the strip
+                // background, transparent to input.
                 IgnorePointer(
                   child: _MorphLayer(
                     screen: screen,
                     t: t,
+                    p: pc,
                     bottomInset: bottomInset,
                     item: item,
-                    coverRect: _coverRect(screen, t, bottomInset),
+                    coverRect: _coverRect(screen, t, p, bottomInset),
+                    detailCover: _fullCover(screen),
                   ),
                 ),
 
@@ -337,13 +416,11 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                           const SizedBox(height: 24),
                           FullControls(
                             isPlaying: isPlaying,
-                            playModeIcon: _modeIcon(playMode),
                             onPlayPause: _togglePlayPause,
                             onNext: () =>
                                 ref.read(audioHandlerProvider).skipToNext(),
                             onPrevious: () =>
                                 ref.read(audioHandlerProvider).skipToPrevious(),
-                            onOpenQueue: _toggleQueue,
                           ),
                         ],
                       ),
@@ -351,57 +428,108 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                   ),
                 ),
 
-                // ── lyrics tab (Lark `lyrics_tab_container`: iv_lyrics + ──
-                // tv_lyrics_tab — a draggable/tappable handle at the player
-                // bottom that slides the lyrics page up).
+                // ── bottom tab strip (dump `10_player_detail`, y≈95.9%h): ──
+                // [action_eq] … [lyrics_tab centred] … [action_list] [mode].
+                // The queue moved here from the transport row (Lark never
+                // shows it there — M3 deviation corrected), and the full
+                // player gains its mode button (`action_mode_container`).
                 Positioned(
                   left: 0,
                   right: 0,
-                  bottom: bottomInset + 10,
+                  bottom: bottomInset,
+                  height: 44,
                   child: IgnorePointer(
                     ignoring: t < 0.5,
                     child: Opacity(
                       opacity: ((t - 0.5) / 0.3).clamp(0.0, 1.0),
-                      child: Center(
-                        child: GestureDetector(
-                          key: const ValueKey('lyrics-tab'),
-                          onTap: _openLyrics,
-                          behavior: HitTestBehavior.opaque,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 24,
-                              vertical: 8,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.lyrics,
-                                  size: 18,
+                      child: Stack(
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 16),
+                              child: _StripButton(
+                                key: const ValueKey('eq-tab'),
+                                onTap: _toggleEq,
+                                child: Icon(
+                                  Icons.equalizer,
+                                  size: 24,
                                   color: theme.colorScheme.onSurface
                                       .withValues(alpha: 0.6),
                                 ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'Lyrics',
-                                  style: theme.textTheme.labelMedium
-                                      ?.copyWith(
+                              ),
+                            ),
+                          ),
+                          // Exactly screen-centred (Stack Center, not Spacers
+                          // — the right cluster is wider than the left).
+                          Center(
+                            child: _StripButton(
+                              key: const ValueKey('lyrics-tab'),
+                              onTap: _openLyrics,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.lyrics,
+                                    size: 18,
                                     color: theme.colorScheme.onSurface
                                         .withValues(alpha: 0.6),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Lyrics',
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                      color: theme.colorScheme.onSurface
+                                          .withValues(alpha: 0.6),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _StripButton(
+                                    key: const ValueKey('queue-tab'),
+                                    onTap: _toggleQueue,
+                                    child: Icon(
+                                      Icons.queue_music,
+                                      size: 24,
+                                      color: theme.colorScheme.onSurface
+                                          .withValues(alpha: 0.6),
+                                    ),
+                                  ),
+                                  _StripButton(
+                                    key: const ValueKey('mode-tab'),
+                                    onTap: () => _cycleModeSnack(context, ref),
+                                    child: Icon(
+                                      _modeIcon(playMode),
+                                      size: 24,
+                                      color: theme.colorScheme.onSurface
+                                          .withValues(alpha: 0.6),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ),
 
                 // ── drag surface for collapse (over the whole screen) ──────
-                // Above the content and strip but below the handle/queue; a
-                // tap on the cover does nothing (decompile: no listener).
+                // Above the content and strip but below the header transport,
+                // handle and panels; a tap on the cover does nothing
+                // (decompile: no listener). With a panel open, only the
+                // compact-header strip above the panel falls through to this.
                 Positioned.fill(
                   child: IgnorePointer(
                     ignoring: t < 0.02,
@@ -413,15 +541,60 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                   ),
                 ),
 
+                // ── compact sub-page header transport ───────────────────────
+                // Dump `progress_top` (thin seek, no time labels) +
+                // `action_play_top` (64dp play/pause, top-right): the ONLY
+                // transport while a page covers the main controls. Fades with
+                // the panel curve; interactive only once the panel is
+                // essentially open.
+                if (pc > 0.001) ...[
+                  Positioned(
+                    left: 82,
+                    right: 6,
+                    top: screen.height * _seekTopRatio,
+                    child: IgnorePointer(
+                      ignoring: p < 0.5,
+                      child: Opacity(
+                        opacity: pc,
+                        child: const _HeaderSeek(),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: 0,
+                    top: screen.height * _playTopRatio,
+                    width: 64,
+                    height: 64,
+                    child: IgnorePointer(
+                      ignoring: p < 0.5,
+                      child: Opacity(
+                        opacity: pc,
+                        child: IconButton(
+                          key: const ValueKey('play-top'),
+                          iconSize: 44,
+                          onPressed: _togglePlayPause,
+                          icon: Icon(
+                            isPlaying ? Icons.pause : Icons.play_arrow,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+
                 // ── drag-down handle (Lark `iv_back`, src = drag_down) ─────
+                // Fades out with the sub-page: while a page is open its own
+                // `iv_drag` row owns closing (the back key still collapses
+                // the player through didPopRoute).
                 Positioned(
                   top: mq.viewPadding.top,
                   left: 0,
                   right: 0,
                   child: IgnorePointer(
-                    ignoring: t < 0.5,
+                    ignoring: t < 0.5 || pc > 0.5,
                     child: Opacity(
-                      opacity: ((t - 0.5) / 0.3).clamp(0.0, 1.0),
+                      opacity: ((t - 0.5) / 0.3).clamp(0.0, 1.0) * (1 - pc),
                       child: Center(
                         child: GestureDetector(
                           onTap: () => _setExpanded(false),
@@ -442,14 +615,15 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                   ),
                 ),
 
-                // ── queue panel (slides over the lower player face) ────────
+                // ── queue panel (top-anchored sub-page) ─────────────────────
+                // Fills 84.4% of the view from 15.6%h down — dump
+                // `13_player_queue`; the compact header above it carries
+                // title/seek/play.
                 Positioned(
                   left: 0,
                   right: 0,
+                  top: screen.height * _panelTopRatio,
                   bottom: 0,
-                  // Stops just below the artist line so cover+title stay
-                  // visible, per the show_playing_list constraint set.
-                  height: screen.height * 0.40,
                   child: SlideTransition(
                     position: Tween<Offset>(
                       begin: const Offset(0, 1),
@@ -468,13 +642,12 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                   ),
                 ),
 
-                // ── lyrics page (same slide, `show_lyrics`; taller so the ──
-                // list has reading room — cover+title stay visible above).
+                // ── lyrics page (same slide + geometry, `show_lyrics`) ──────
                 Positioned(
                   left: 0,
                   right: 0,
+                  top: screen.height * _panelTopRatio,
                   bottom: 0,
-                  height: screen.height * 0.55,
                   child: SlideTransition(
                     position: Tween<Offset>(
                       begin: const Offset(0, 1),
@@ -486,6 +659,26 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                     child: LyricsPage(
                       itemId: item.id,
                       onDismiss: () => _lyrics.reverse(),
+                    ),
+                  ),
+                ),
+
+                // ── equalizer page (M6, dump `11_player_eq`) ────────────────
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: screen.height * _panelTopRatio,
+                  bottom: 0,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 1),
+                      end: Offset.zero,
+                    ).animate(CurvedAnimation(
+                      parent: _eq,
+                      curve: _panelCurve,
+                    )),
+                    child: EqPanel(
+                      onDismiss: () => _eq.reverse(),
                     ),
                   ),
                 ),
@@ -503,6 +696,72 @@ IconData _modeIcon(PlayMode mode) => switch (mode) {
       PlayMode.all => Icons.repeat,
       PlayMode.single => Icons.repeat_one,
     };
+
+/// The pill snackbar (radius 1000) shown on every mode cycle — anchored
+/// above the minibar strip. Shared by the minibar button and the bottom
+/// strip's mode entry (M6b).
+void _cycleModeSnack(BuildContext context, WidgetRef ref) {
+  final next = ref.read(playModeProvider.notifier).cycle();
+  final barHeight =
+      PlayerShell.miniBarHeight + MediaQuery.viewPaddingOf(context).bottom;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(next.label),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(milliseconds: 1200),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(1000),
+        ),
+        margin: EdgeInsets.fromLTRB(16, 0, 16, barHeight + 12),
+      ),
+    );
+}
+
+/// Bottom-strip hit target (dump `action_eq`/`action_list` boxes ≈40dp).
+class _StripButton extends StatelessWidget {
+  const _StripButton({super.key, required this.onTap, required this.child});
+
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// The compact header's `progress_top` — a thin seek with NO time labels
+/// (dump `12_player_lyrics`), and the shell's last 4 Hz leaf alongside the
+/// minibar block (PLAN §2.4: the ticker never reaches the shell itself).
+class _HeaderSeek extends ConsumerWidget {
+  const _HeaderSeek();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final position = ref.watch(positionTickerProvider).value ?? Duration.zero;
+    final state = ref.watch(playbackStateProvider).value;
+    final item = ref.watch(mediaItemProvider).value;
+
+    return PlayerSeekBar(
+      position: position,
+      duration: item?.duration ?? Duration.zero,
+      buffered: state?.bufferedPosition ?? Duration.zero,
+      accent: theme.colorScheme.primary,
+      showLabels: false,
+      onSeek: (target) => ref.read(audioHandlerProvider).seek(target),
+    );
+  }
+}
 
 /// Mini-bar button cluster: the second and last consumer of the position
 /// ticker (its progress ring). Kept a leaf so the 4 Hz tick never reaches
@@ -537,33 +796,13 @@ class _MiniBarButtons extends ConsumerWidget {
       },
       onNext: () => ref.read(audioHandlerProvider).skipToNext(),
       onPrevious: () => ref.read(audioHandlerProvider).skipToPrevious(),
-      onCycleMode: () => _cycleMode(context, ref),
+      onCycleMode: () => _cycleModeSnack(context, ref),
     );
-  }
-
-  /// Lark shows a pill snackbar (radius 1000) anchored above the mini-mode
-  /// button on every cycle: shuffle → all → single → shuffle.
-  void _cycleMode(BuildContext context, WidgetRef ref) {
-    final next = ref.read(playModeProvider.notifier).cycle();
-    final barHeight = PlayerShell.miniBarHeight +
-        MediaQuery.viewPaddingOf(context).bottom;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(next.label),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(milliseconds: 1200),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(1000),
-          ),
-          margin: EdgeInsets.fromLTRB(16, 0, 16, barHeight + 12),
-        ),
-      );
   }
 }
 
-/// The cover/title/artist morph — one instance, rects lerped by t.
+/// The cover/title/artist morph — one instance, rects lerped by t (expand)
+/// then p (sub-page open → top-left thumb + header byline, dump states).
 ///
 /// Also owns the play/pause cover scale (0.90 ↔ 1.00, 300 ms, the scene's
 /// `pause_anim`/`play_anim`), so it watches isPlaying itself.
@@ -571,16 +810,26 @@ class _MorphLayer extends ConsumerWidget {
   const _MorphLayer({
     required this.screen,
     required this.t,
+    required this.p,
     required this.bottomInset,
     required this.item,
     required this.coverRect,
+    required this.detailCover,
   });
 
   final Size screen;
   final double t;
+
+  /// Curved sub-page progress 0..1 (already curve-transformed by the shell).
+  final double p;
   final double bottomInset;
   final MediaItem item;
   final Rect coverRect;
+
+  /// The fixed detail-state cover — title/artist anchors derive from THIS,
+  /// not from the live [coverRect] (which is shrinking toward the thumb
+  /// while p runs; anchoring to it would double-move the text).
+  final Rect detailCover;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -588,27 +837,75 @@ class _MorphLayer extends ConsumerWidget {
     final playing = ref.watch(isPlayingProvider);
     // Text follows the morph without extrapolating (only the cover bounces).
     final tc = t.clamp(0.0, 1.0);
+    final pc = p.clamp(0.0, 1.0);
     final barTop =
         screen.height - bottomInset - PlayerShell.miniBarHeight;
 
     final miniTextLeft = 76.0;
     final miniTextWidth = (screen.width - miniTextLeft - 176).clamp(0.0, 999.0);
 
+    // Detail byline (under the big cover) → compact header byline (right of
+    // the thumb; dump tv_title x=96dp, left-aligned, 72dp reserved for the
+    // top-right play button).
+    final headerLeft = 96.0;
+    final headerWidth = (screen.width - headerLeft - 72).clamp(0.0, 999.0);
+    final detailTitleRect =
+        Rect.fromLTWH(24, detailCover.bottom + 24, screen.width - 48, 26);
+    final headerTitleRect = Rect.fromLTWH(
+      headerLeft,
+      screen.height * _PlayerShellState._titleTopRatio,
+      headerWidth,
+      20,
+    );
+    final detailArtistRect =
+        Rect.fromLTWH(24, detailCover.bottom + 54, screen.width - 48, 18);
+    final headerArtistRect = Rect.fromLTWH(
+      headerLeft,
+      screen.height * _PlayerShellState._artistTopRatio,
+      headerWidth,
+      13,
+    );
+
     final titleRect = Rect.lerp(
-      Rect.fromLTWH(miniTextLeft, barTop + 12, miniTextWidth, 22),
-      Rect.fromLTWH(24, coverRect.bottom + 24, screen.width - 48, 26),
-      tc,
+      Rect.lerp(
+        Rect.fromLTWH(miniTextLeft, barTop + 12, miniTextWidth, 22),
+        detailTitleRect,
+        tc,
+      )!,
+      headerTitleRect,
+      pc,
     )!;
     final artistRect = Rect.lerp(
-      Rect.fromLTWH(miniTextLeft, barTop + 34, miniTextWidth, 16),
-      Rect.fromLTWH(24, coverRect.bottom + 54, screen.width - 48, 18),
-      tc,
+      Rect.lerp(
+        Rect.fromLTWH(miniTextLeft, barTop + 34, miniTextWidth, 16),
+        detailArtistRect,
+        tc,
+      )!,
+      headerArtistRect,
+      pc,
     )!;
+
+    // mini left → detail centred → header left (no enum-index jumps).
+    final baseAlignment = Alignment.lerp(
+          Alignment.centerLeft,
+          Alignment.center,
+          tc,
+        ) ??
+        Alignment.center;
+    final alignment =
+        Alignment.lerp(baseAlignment, Alignment.centerLeft, pc) ??
+            Alignment.centerLeft;
 
     final side = coverRect.width;
     final radius = BorderRadius.circular(
       Tween<double>(begin: 8, end: 16).transform(tc),
     );
+
+    // Font morph: mini → detail → header (dump tv_title ≈16dp, tv_artist ≈13).
+    final titleFontBase = Tween<double>(begin: 14, end: 20).transform(tc);
+    final titleFont = titleFontBase + (16.0 - titleFontBase) * pc;
+    final artistFontBase = Tween<double>(begin: 12, end: 14).transform(tc);
+    final artistFont = artistFontBase + (13.0 - artistFontBase) * pc;
 
     return Stack(
       clipBehavior: Clip.none,
@@ -641,23 +938,18 @@ class _MorphLayer extends ConsumerWidget {
           ),
         ),
 
-        // Title: single morphing text — alignment lerps (left → centre) via
-        // Align so there is never an enum-index jump mid-flight.
+        // Title: single morphing text — alignment lerps via Align so there
+        // is never an enum-index jump mid-flight.
         Positioned.fromRect(
           rect: titleRect,
           child: Align(
-            alignment: Alignment.lerp(
-                  Alignment.centerLeft,
-                  Alignment.center,
-                  tc,
-                ) ??
-                Alignment.center,
+            alignment: alignment,
             child: Text(
               item.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleMedium?.copyWith(
-                fontSize: Tween<double>(begin: 14, end: 20).transform(tc),
+                fontSize: titleFont,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -668,33 +960,29 @@ class _MorphLayer extends ConsumerWidget {
         Positioned.fromRect(
           rect: artistRect,
           child: Align(
-            alignment: Alignment.lerp(
-                  Alignment.centerLeft,
-                  Alignment.center,
-                  tc,
-                ) ??
-                Alignment.center,
+            alignment: alignment,
             child: Text(
               item.artist ?? '',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: Tween<double>(begin: 12, end: 14).transform(tc),
+                fontSize: artistFont,
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
               ),
             ),
           ),
         ),
 
-        // M5 — the inline synced lyric (`tv_lyrics_content`): fades in with
-        // the rest of the byline, only on the full player.
+        // M5 — the inline synced lyric (`tv_lyrics_content`): part of the
+        // DETAIL byline — fades out as the page opens (the compact header
+        // has no room for it).
         Positioned(
           left: 24,
           right: 24,
           top: artistRect.bottom + 6,
           child: IgnorePointer(
             child: Opacity(
-              opacity: ((tc - 0.5) / 0.3).clamp(0.0, 1.0),
+              opacity: (((tc - 0.5) / 0.3).clamp(0.0, 1.0)) * (1 - pc),
               child: InlineLyricLine(
                 itemId: item.id,
                 width: screen.width - 48,

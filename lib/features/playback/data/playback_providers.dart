@@ -88,6 +88,16 @@ class PlayModeController extends Notifier<PlayMode> {
     return next;
   }
 
+  /// Direct set — the queue page's §6.2 menu_layout buttons pick a mode
+  /// instead of cycling (same engine path as [cycle]).
+  PlayMode set(PlayMode mode) {
+    if (mode != state) {
+      state = mode;
+      _apply(mode);
+    }
+    return mode;
+  }
+
   void _apply(PlayMode mode) {
     final handler = ref.read(audioHandlerProvider);
     // Lark maps: shuffle → shuffled all-repeat; all → plain repeat-all;
