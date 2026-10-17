@@ -1,0 +1,198 @@
+// M4 test — the six-tab host: default Music tab, chip switching, the
+// back-returns-to-Music behaviour, and the sort sheet. Uses a real in-memory
+// drift DB; audio providers are stubbed (no AudioService in widget tests).
+//
+// The MediaStore channel is MOCKED: under fakeAsync, unmocked platform
+// messages never resolve, so the rescan would sit in `scanning` forever and
+// album art would never settle (verified experimentally, session 12).
+import 'package:audio_service/audio_service.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:spotilark/core/db/app_database.dart';
+import 'package:spotilark/core/db/database_provider.dart';
+import 'package:spotilark/features/library/presentation/main_screen.dart';
+import 'package:spotilark/features/playback/data/playback_providers.dart';
+
+List<Override> _stubs(AppDatabase db) => [
+      databaseProvider.overrideWithValue(db),
+      mediaItemProvider.overrideWith((ref) => Stream<MediaItem?>.value(null)),
+      playbackStateProvider
+          .overrideWith((ref) => Stream<PlaybackState>.value(PlaybackState())),
+    ];
+
+/// One MediaStore audio row as the Kotlin scanner would report it.
+Map<String, Object?> _row(int id, String title, String artist, String album,
+    int albumId, int durationMs) {
+  return {
+    'id': id,
+    'title': title,
+    'artist': artist,
+    'album': album,
+    'albumId': albumId,
+    'durationMs': durationMs,
+    'dateAddedSec': 0,
+    'folderPath': '/music',
+    'fileName': '$title.mp3',
+    'isHidden': false,
+  };
+}
+
+void _mockMediaStore(WidgetTester tester) {
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    const MethodChannel('spotilark/media_store'),
+    (call) async {
+      switch (call.method) {
+        case 'hasAudioPermission':
+        case 'requestAudioPermission':
+          return true;
+        case 'hasVideoPermission':
+        case 'requestVideoPermission':
+          return false;
+        case 'scanAudio':
+          return [
+            _row(1, 'Bohemian Rhapsody', 'Queen', 'Jazz', 11, 354000),
+            _row(2, 'Dancing Queen', 'ABBA', 'Gold', 22, 230000),
+          ];
+        case 'scanVideo':
+          return <Object?>[];
+        case 'albumArt':
+        case 'videoThumb':
+          return null;
+      }
+      return null;
+    },
+  );
+}
+
+Future<AppDatabase> _seededDb() async {
+  final db = AppDatabase.forTesting(NativeDatabase.memory());
+  await db.applyScan([
+    TracksCompanion.insert(
+      id: const Value(1),
+      title: 'Bohemian Rhapsody',
+      artist: const Value('Queen'),
+      album: const Value('Jazz'),
+      albumId: const Value(11),
+      durationMs: const Value(354000),
+    ),
+    TracksCompanion.insert(
+      id: const Value(2),
+      title: 'Dancing Queen',
+      artist: const Value('ABBA'),
+      album: const Value('Gold'),
+      albumId: const Value(22),
+      durationMs: const Value(230000),
+    ),
+  ]);
+  return db;
+}
+
+Future<void> _pumpHost(WidgetTester tester, AppDatabase db) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: _stubs(db),
+      child: const MaterialApp(home: MainScreen()),
+    ),
+  );
+  // initState's post-frame rescan completes against the mocked channel and
+  // re-writes the seeded rows (same values — idempotent).
+  await tester.pumpAndSettle();
+}
+
+/// Unmount, then close with fake time advanced.
+///
+/// drift's `StreamQueryStore.close()` waits on `Timer.run` completers for
+/// cancelled stream queries (stream_queries.dart — "Drift uses timers
+/// internally so that after you stopped listening to a stream, it can keep
+/// its cache just a bit longer"). Under fakeAsync those timers only fire
+/// when virtual time advances, so a bare `await db.close()` deadlocks.
+Future<void> _closeDb(WidgetTester tester, AppDatabase db) async {
+  await tester.pumpWidget(const SizedBox()); // unmount → cancel listeners
+  final closing = db.close();
+  await tester.pump(const Duration(milliseconds: 10));
+  await closing;
+}
+
+void main() {
+  testWidgets('defaults to the Music tab and lists audio tracks',
+      (tester) async {
+    _mockMediaStore(tester);
+    final db = await _seededDb();
+    await _pumpHost(tester, db);
+
+    expect(find.text('Bohemian Rhapsody'), findsOneWidget);
+    expect(find.text('Dancing Queen'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await _closeDb(tester, db);
+  });
+
+  testWidgets('tapping the Artists chip shows grouped artists', (tester) async {
+    _mockMediaStore(tester);
+    final db = await _seededDb();
+    await _pumpHost(tester, db);
+
+    await tester.tap(find.text('Artists'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ABBA'), findsOneWidget);
+    expect(find.text('Queen'), findsOneWidget);
+    expect(find.textContaining('1 song'), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    await _closeDb(tester, db);
+  });
+
+  testWidgets('back at a non-Music tab returns to Music first', (tester) async {
+    _mockMediaStore(tester);
+    final db = await _seededDb();
+    await _pumpHost(tester, db);
+
+    await tester.tap(find.text('Albums'));
+    await tester.pumpAndSettle();
+    expect(find.text('Gold'), findsOneWidget);
+
+    // The system back press is intercepted by MainScreen's PopScope (it
+    // lives INSIDE a route, unlike the player shell) and jumps to Music
+    // instead of leaving the app.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bohemian Rhapsody'), findsOneWidget,
+        reason: 'back must land on the default Music tab');
+    expect(tester.takeException(), isNull);
+
+    await _closeDb(tester, db);
+  });
+
+  testWidgets('sort sheet opens with the per-tab options and applies',
+      (tester) async {
+    _mockMediaStore(tester);
+    final db = await _seededDb();
+    await _pumpHost(tester, db);
+
+    await tester.tap(find.byIcon(Icons.sort));
+    await tester.pumpAndSettle();
+
+    // Music-tab options per Lark's sheet (§3.7); "Most count" is NOT for
+    // songs — it belongs to folders/artists/albums only.
+    expect(find.text('Sort by'), findsOneWidget);
+    expect(find.text('A to Z'), findsOneWidget);
+    expect(find.text('Artist'), findsOneWidget);
+    expect(find.text('Longest duration'), findsOneWidget);
+    expect(find.text('Most count'), findsNothing);
+
+    await tester.tap(find.text('Newest'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sort by'), findsNothing, reason: 'sheet closes');
+    expect(find.text('Bohemian Rhapsody'), findsOneWidget);
+
+    await _closeDb(tester, db);
+  });
+}

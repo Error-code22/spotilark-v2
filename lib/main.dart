@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/audio/audio_handler.dart';
+import 'core/db/app_database.dart';
+import 'core/db/database_provider.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
@@ -11,15 +13,22 @@ import 'features/playback/data/playback_providers.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // One DB instance, created before the handler so play counting (M4) can
+  // land in drift without the audio layer knowing about the database.
+  final db = createDatabase();
+
   // Boot the media session before the first frame so the notification and
   // lock-screen controls are ready the moment the first song plays
   // (PLAN.md §2.3 — audio_service owns the session; just_audio_background
   // is banned).
-  final handler = await initAudioService();
+  final handler = await initAudioService(onTrackStarted: db.recordPlay);
 
   runApp(
     ProviderScope(
-      overrides: [audioHandlerProvider.overrideWithValue(handler)],
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        audioHandlerProvider.overrideWithValue(handler),
+      ],
       child: const SpotilarkApp(),
     ),
   );

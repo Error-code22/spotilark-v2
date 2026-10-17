@@ -11,11 +11,18 @@ import 'package:just_audio/just_audio.dart';
 /// Position is exposed through the [playbackState] stream (never a 4Hz
 /// notifyListeners), per PLAN.md §2.4.
 class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
-  PlaybackHandler() {
+  PlaybackHandler({this._onTrackStarted}) {
     _bindPlayerToSession();
   }
 
   final AudioPlayer _player = AudioPlayer();
+
+  /// Called each time playback moves to a NEW queue index (M4 play counting).
+  /// Fires on track advance/auto-advance, not on pause/resume.
+  final void Function(int trackId)? _onTrackStarted;
+
+  /// Index-change guard so the same emission can't double-count.
+  int? _lastCountedIndex;
 
   /// MediaStore content URI built by the caller from a track id. This is what
   /// just_audio actually plays, and it doubles as the MediaItem.id.
@@ -65,6 +72,17 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       final items = queue.value;
       if (index != null && index >= 0 && index < items.length) {
         mediaItem.add(items[index]);
+
+        // Play counting: a NEW index means a track actually started (advance
+        // or auto-advance). Replays of the same track don't recount — a
+        // deliberate v1 simplification vs Lark's counter (M4 design §2).
+        if (index != _lastCountedIndex) {
+          _lastCountedIndex = index;
+          // MediaItem.id is the MediaStore content URI — the path segment is
+          // the track id our DB uses as primary key.
+          final id = int.tryParse(Uri.parse(items[index].id).pathSegments.last);
+          if (id != null) _onTrackStarted?.call(id);
+        }
       }
     });
   }
@@ -181,10 +199,13 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Future<void> disposePlayer() => _player.dispose();
 }
 
-/// Init point, called once from `main()` before `runApp`.
-Future<PlaybackHandler> initAudioService() {
+/// Init point, called once from `main()` before `runApp`. [onTrackStarted]
+/// wires play counting into drift (M4) without the handler knowing about the
+/// database.
+Future<PlaybackHandler> initAudioService(
+    {void Function(int trackId)? onTrackStarted}) {
   return AudioService.init(
-    builder: PlaybackHandler.new,
+    builder: () => PlaybackHandler(onTrackStarted: onTrackStarted),
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'com.spotilark.app.audio',
       androidNotificationChannelName: 'Music playback',

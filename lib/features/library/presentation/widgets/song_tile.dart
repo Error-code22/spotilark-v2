@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/db/app_database.dart';
+import '../../../../core/db/library_sort.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/format.dart';
+import 'album_art.dart';
 
 /// One row in a song list: cover + title + artist.
 ///
@@ -10,16 +12,17 @@ import '../../../../core/utils/format.dart';
 /// lines 300–301): a rounded `iv_cover` on the left, `tv_title` (one line,
 /// ellipsized) above `tv_artist` (one line, ellipsized, weaker colour).
 ///
-/// Cover art: Lark reads album art via a content URI keyed on `albumId`. M1
-/// shows a music-note placeholder; the real art fetch lands in M4. Art is
-/// fetched on demand and cached to disk — never generated per-track on the
-/// main isolate (PLAN.md §2.4, the banned `palette_generator` pattern).
+/// Cover art (M4): real album covers via `albumId`, fetched through the
+/// Kotlin channel and memoized in [ArtCache] — the placeholder shows until
+/// bytes arrive, and a miss caches so it never refetches.
 class SongTile extends StatelessWidget {
   const SongTile({
     super.key,
     required this.title,
     required this.artist,
     required this.durationMs,
+    this.albumId,
+    this.density = ListDensity.medium,
     this.onTap,
     this.trailing,
     this.isPlaying = false,
@@ -28,6 +31,8 @@ class SongTile extends StatelessWidget {
   final String title;
   final String artist;
   final int durationMs;
+  final int? albumId;
+  final ListDensity density;
   final VoidCallback? onTap;
   final Widget? trailing;
 
@@ -39,11 +44,14 @@ class SongTile extends StatelessWidget {
     Track track, {
     VoidCallback? onTap,
     bool isPlaying = false,
+    ListDensity density = ListDensity.medium,
   }) {
     return SongTile(
       title: track.title,
       artist: track.artist,
       durationMs: track.durationMs,
+      albumId: track.albumId,
+      density: density,
       onTap: onTap,
       isPlaying: isPlaying,
     );
@@ -58,24 +66,35 @@ class SongTile extends StatelessWidget {
     final palette = Theme.of(context).extension<SpotilarkPalette>();
     final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
     final duration = formatDuration(durationMs);
+    final artSize = density.artSize;
 
     // Active row: title in the accent colour, cover shows an equalizer glyph
-    // (Lark tints the playing row with the brand accent).
+    // over the art (Lark tints the playing row with the brand accent).
     final titleColor = isPlaying ? accent : null;
 
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: density == ListDensity.small ? 0 : 2,
+      ),
       onTap: onTap,
-      leading: Container(
-        width: 48,
-        height: 48,
-        decoration: BoxDecoration(
-          color: accent.withValues(alpha: isPlaying ? 0.30 : 0.15),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Icon(
-          isPlaying ? Icons.graphic_eq : Icons.music_note,
-          color: accent,
+      leading: SizedBox(
+        width: artSize,
+        height: artSize,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            AlbumArt(albumId: albumId, size: artSize),
+            if (isPlaying)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.graphic_eq, size: artSize * 0.5,
+                    color: accent),
+              ),
+          ],
         ),
       ),
       title: Text(

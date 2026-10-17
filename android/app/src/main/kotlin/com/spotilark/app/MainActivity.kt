@@ -1,31 +1,36 @@
 ﻿package com.spotilark.app
 
 import android.Manifest
+import android.content.ContentUris
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Size
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 
 /**
- * MediaStore access for the library scanner (M1).
+ * MediaStore access for the library (M1 audio scan; M4 video scan + art).
  *
  * All Android-specific scanning lives here, not in Dart (PLAN.md §2.7:
  * platform code only where unavoidable — a MediaStore scan cannot be done in
  * Dart). Dart talks to this through `spotilark/media_store`.
- *
- * M1 scans AUDIO ONLY. Video joins in M4/M7.
  */
 class MainActivity : AudioServiceActivity() {
 
     private val channelName = "spotilark/media_store"
     private val reqAudioPermission = 4242
+    private val reqVideoPermission = 4243
 
     /** Held while a permission dialog is on screen, resolved in the callback. */
-    private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingAudioResult: MethodChannel.Result? = null
+    private var pendingVideoResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -36,6 +41,11 @@ class MainActivity : AudioServiceActivity() {
                     "hasAudioPermission" -> result.success(hasAudioPermission())
                     "requestAudioPermission" -> requestAudioPermission(result)
                     "scanAudio" -> scanAudio(result)
+                    "hasVideoPermission" -> result.success(hasVideoPermission())
+                    "requestVideoPermission" -> requestVideoPermission(result)
+                    "scanVideo" -> scanVideo(result)
+                    "albumArt" -> albumArt(result, (call.arguments as Number).toLong())
+                    "videoThumb" -> videoThumb(result, (call.arguments as Number).toLong())
                     else -> result.notImplemented()
                 }
             }
@@ -49,8 +59,19 @@ class MainActivity : AudioServiceActivity() {
         else
             Manifest.permission.READ_EXTERNAL_STORAGE
 
+    /** Videos are a separate permission on 13+; the same storage grant below 13. */
+    private fun videoPermission(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+            Manifest.permission.READ_MEDIA_VIDEO
+        else
+            Manifest.permission.READ_EXTERNAL_STORAGE
+
     private fun hasAudioPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, audioPermission()) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun hasVideoPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, videoPermission()) ==
             PackageManager.PERMISSION_GRANTED
 
     private fun requestAudioPermission(result: MethodChannel.Result) {
@@ -59,12 +80,25 @@ class MainActivity : AudioServiceActivity() {
             return
         }
         // Only one permission request can be in flight at a time.
-        if (pendingPermissionResult != null) {
+        if (pendingAudioResult != null) {
             result.error("BUSY", "A permission request is already in progress.", null)
             return
         }
-        pendingPermissionResult = result
+        pendingAudioResult = result
         ActivityCompat.requestPermissions(this, arrayOf(audioPermission()), reqAudioPermission)
+    }
+
+    private fun requestVideoPermission(result: MethodChannel.Result) {
+        if (hasVideoPermission()) {
+            result.success(true)
+            return
+        }
+        if (pendingVideoResult != null) {
+            result.error("BUSY", "A permission request is already in progress.", null)
+            return
+        }
+        pendingVideoResult = result
+        ActivityCompat.requestPermissions(this, arrayOf(videoPermission()), reqVideoPermission)
     }
 
     override fun onRequestPermissionsResult(
@@ -72,12 +106,19 @@ class MainActivity : AudioServiceActivity() {
         permissions: Array<out String>,
         grantResults: IntArray
     ) {
-        if (requestCode == reqAudioPermission) {
-            val granted = grantResults.isNotEmpty() &&
-                grantResults.all { it == PackageManager.PERMISSION_GRANTED }
-            pendingPermissionResult?.success(granted)
-            pendingPermissionResult = null
-            return
+        val granted = grantResults.isNotEmpty() &&
+            grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+        when (requestCode) {
+            reqAudioPermission -> {
+                pendingAudioResult?.success(granted)
+                pendingAudioResult = null
+                return
+            }
+            reqVideoPermission -> {
+                pendingVideoResult?.success(granted)
+                pendingVideoResult = null
+                return
+            }
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
@@ -174,6 +215,129 @@ class MainActivity : AudioServiceActivity() {
                 runOnUiThread {
                     result.error("SCAN", e.message ?: "MediaStore scan failed.", null)
                 }
+            }
+        }.start()
+    }
+
+    // ── Video scan (M4) ────────────────────────────────────────────────────
+
+    /**
+     * Same shape as [scanAudio] but for MediaStore video. Called only when the
+     * video permission is already granted (the Dart repository checks first).
+     */
+    private fun scanVideo(result: MethodChannel.Result) {
+        if (!hasVideoPermission()) {
+            result.error("PERMISSION", "Video permission not granted.", null)
+            return
+        }
+
+        Thread {
+            try {
+                val rows = ArrayList<HashMap<String, Any?>>()
+
+                val projection = arrayOf(
+                    MediaStore.Video.Media._ID,
+                    MediaStore.Video.Media.TITLE,
+                    MediaStore.Video.Media.DURATION,
+                    MediaStore.Video.Media.SIZE,
+                    MediaStore.Video.Media.DATE_ADDED,
+                    MediaStore.Video.Media.DATE_MODIFIED,
+                    MediaStore.Video.Media.MIME_TYPE,
+                    MediaStore.Video.Media.DATA
+                )
+
+                contentResolver.query(
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                    projection,
+                    null,
+                    null,
+                    "${MediaStore.Video.Media.DATE_ADDED} DESC"
+                )?.use { cursor ->
+                    val idxId = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                    val idxTitle = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
+                    val idxDuration = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+                    val idxSize = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
+                    val idxAdded = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
+                    val idxModified = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_MODIFIED)
+                    val idxMime = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
+                    val idxPath = cursor.getColumnIndex(MediaStore.Video.Media.DATA)
+
+                    while (cursor.moveToNext()) {
+                        val path = if (idxPath >= 0 && !cursor.isNull(idxPath))
+                            cursor.getString(idxPath) else null
+
+                        val row = HashMap<String, Any?>()
+                        row["id"] = cursor.getLong(idxId)
+                        row["title"] = stringOrNull(cursor, idxTitle)
+                        row["durationMs"] = longOrNull(cursor, idxDuration)
+                        row["sizeBytes"] = longOrNull(cursor, idxSize)
+                        row["dateAddedSec"] = longOrNull(cursor, idxAdded)
+                        row["dateModifiedSec"] = longOrNull(cursor, idxModified)
+                        row["mimeType"] = stringOrNull(cursor, idxMime)
+                        row["folderPath"] = path?.let { dirOf(it) }
+                        row["fileName"] = path?.let { nameOf(it) }
+                        row["isHidden"] = isHiddenPath(path)
+                        rows.add(row)
+                    }
+                }
+
+                runOnUiThread { result.success(rows) }
+
+            } catch (e: Exception) {
+                runOnUiThread {
+                    result.error("SCAN", e.message ?: "Video scan failed.", null)
+                }
+            }
+        }.start()
+    }
+
+    // ── Art (M4) ───────────────────────────────────────────────────────────
+
+    /**
+     * Album cover bytes for `content://media/external/audio/albumart/{id}`.
+     * A missing cover is NORMAL (no embedded art / no album row) — returns
+     * null rather than an error, so the Dart side caches the miss.
+     */
+    private fun albumArt(result: MethodChannel.Result, albumId: Long) {
+        Thread {
+            try {
+                val uri = ContentUris.withAppendedId(
+                    Uri.parse("content://media/external/audio/albumart"),
+                    albumId
+                )
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                runOnUiThread { result.success(bytes) }
+            } catch (_: Exception) {
+                runOnUiThread { result.success(null) }
+            }
+        }.start()
+    }
+
+    /**
+     * Video thumbnail bytes. `getThumbnail` is the pre-Q API (still fine on Q+);
+     * `loadThumbnail` is the Q+ replacement for when it returns null.
+     */
+    private fun videoThumb(result: MethodChannel.Result, videoId: Long) {
+        Thread {
+            try {
+                var bitmap = MediaStore.Video.Thumbnails.getThumbnail(
+                    contentResolver,
+                    videoId,
+                    MediaStore.Video.Thumbnails.MINI_KIND,
+                    null
+                )
+                if (bitmap == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val uri = ContentUris.withAppendedId(
+                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                        videoId
+                    )
+                    bitmap = contentResolver.loadThumbnail(uri, Size(320, 180), null)
+                }
+                val stream = ByteArrayOutputStream()
+                bitmap?.compress(Bitmap.CompressFormat.JPEG, 75, stream)
+                runOnUiThread { result.success(stream.toByteArray()) }
+            } catch (_: Exception) {
+                runOnUiThread { result.success(null) }
             }
         }.start()
     }

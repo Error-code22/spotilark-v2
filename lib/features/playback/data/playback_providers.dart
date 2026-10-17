@@ -104,15 +104,23 @@ class PlayModeController extends Notifier<PlayMode> {
 
 /// Converts visible library tracks into [MediaItem]s and starts playback
 /// from [startIndex]. This is the one entry point the UI calls on tap.
+///
+/// [shuffle] engages just_audio's shuffle BEFORE the sources load, so the
+/// initial index already sits in shuffled order (M4 detail screens' shuffle
+/// action).
 Future<void> playTracks(WidgetRef ref, List<Track> tracks,
-    {int startIndex = 0}) async {
+    {int startIndex = 0, bool shuffle = false}) async {
   if (tracks.isEmpty) return;
+
+  final handler = ref.read(audioHandlerProvider);
+  await handler.setShuffleMode(shuffle
+      ? AudioServiceShuffleMode.all
+      : AudioServiceShuffleMode.none);
 
   final db = ref.read(databaseProvider);
   final items = tracks.map((t) => _toMediaItem(t, db)).toList();
 
-  await ref.read(audioHandlerProvider).setQueueAndPlay(items,
-      startIndex: startIndex);
+  await handler.setQueueAndPlay(items, startIndex: startIndex);
 }
 
 /// Builds a [MediaItem] from a track row.

@@ -89,4 +89,77 @@ class MediaStoreChannel {
         .map(ScannedTrack.fromPlatform)
         .toList();
   }
+
+  // ── M4: video + art ──────────────────────────────────────────────────────
+
+  Future<bool> hasVideoPermission() async {
+    return await _channel.invokeMethod<bool>('hasVideoPermission') ?? false;
+  }
+
+  Future<bool> requestVideoPermission() async {
+    return await _channel.invokeMethod<bool>('requestVideoPermission') ?? false;
+  }
+
+  /// MediaStore video scan — same off-main-thread path as [scanAudio].
+  Future<List<ScannedVideo>> scanVideo() async {
+    final raw = await _channel.invokeMethod<List<Object?>>('scanVideo');
+    if (raw == null) return const [];
+    return raw
+        .whereType<Map<Object?, Object?>>()
+        .map(ScannedVideo.fromPlatform)
+        .toList();
+  }
+
+  /// JPEG/PNG bytes of an album cover, or null when the album has no art
+  /// (a normal case — Kotlin returns null, never an error, for misses).
+  Future<Uint8List?> getAlbumArt(int albumId) async {
+    return await _channel.invokeMethod<Uint8List>('albumArt', albumId);
+  }
+
+  /// Thumbnail bytes for a video id, or null on miss.
+  Future<Uint8List?> getVideoThumb(int videoId) async {
+    return await _channel.invokeMethod<Uint8List>('videoThumb', videoId);
+  }
+}
+
+/// One video row from [MediaStoreChannel.scanVideo].
+class ScannedVideo {
+  const ScannedVideo({
+    required this.id,
+    this.title,
+    this.durationMs,
+    this.sizeBytes,
+    this.dateAddedSec,
+    this.dateModifiedSec,
+    this.mimeType,
+    this.folderPath,
+    this.fileName,
+    this.isHidden,
+  });
+
+  final int id;
+  final String? title;
+  final int? durationMs;
+  final int? sizeBytes;
+  final int? dateAddedSec;
+  final int? dateModifiedSec;
+  final String? mimeType;
+  final String? folderPath;
+  final String? fileName;
+  final bool? isHidden;
+
+  factory ScannedVideo.fromPlatform(Map<Object?, Object?> m) {
+    return ScannedVideo(
+      id: m['id'] as int,
+      title: m['title'] as String?,
+      durationMs: m['durationMs'] as int?,
+      sizeBytes: m['sizeBytes'] as int?,
+      dateAddedSec: m['dateAddedSec'] as int?,
+      dateModifiedSec: m['dateModifiedSec'] as int?,
+      mimeType: m['mimeType'] as String?,
+      folderPath: m['folderPath'] as String?,
+      fileName: m['fileName'] as String?,
+      isHidden: m['isHidden'] as bool?,
+    );
+  }
 }

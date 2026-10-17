@@ -609,3 +609,65 @@ if the builder didn't attach). M3 device confirmation now folds into the M4 hand
 **Next:** M4 — six tabs (Videos / Folders / Artists / Albums + sort + density) + album art.
 
 ---
+
+## 2026-10-17 — Session 12: M4 — six tabs, sort, density, album art
+
+Built to `docs/M4-tabs-design.md` (Screen-Spec §2.4/§2.5/§3/§3.7 +
+`analysis/tabs_settings_behaviour.md` Q1–Q3/Q5).
+
+**Structure (1:1):** `MainScreen` at `/library` — `MainHeadView` (logo · sort · search ·
+settings), scrollable chip strip (Video · Music · Playlists · Folder · Artists · Albums;
+Video-only icon; no bottom nav anywhere), `PageView(neverScrollable)`. Music is the default
+tab; `PopScope` **inside the route** (this one registers — contrast with the session-11 shell)
+sends back at any other tab to Music first. `LibraryScreen` was split into `SongsTab` (body
+logic, no Scaffold) + the host; the library FAB left for the head (theme toggle already lives
+in Settings).
+
+**Data:** schema **v3** (`playCount`, additive `addColumn` migration — scanned library
+survives); video scan joins the same rescan pass (`isVideo` rows, one soft-delete sweep);
+video permission is its own grant on Android 13+ (`READ_MEDIA_VIDEO`), with Lark's
+`NoStoragePermissionView` equivalent + grant button in the Videos tab. Group queries are
+drift `customSelect`s (`GROUP BY artist/album/folder_path` with `COUNT/MAX/SUM` + sample
+`album_id` for row art); detail screens share one `GroupTracksScreen` +
+`groupTracksProvider(family GroupQuery)`. Play counting: handler fires `onTrackStarted`
+(index-change guarded — advance counts, pause/resume doesn't) → `UPDATE … play_count + 1`;
+wired in `main()` via a pre-created DB instance (`databaseProvider` override).
+
+**UI:** real cover art everywhere — Kotlin `albumArt`/`videoThumb` → `ArtCache`
+(memoized futures, misses cached, 300-entry cap) → `AlbumArt`/`VideoThumb` widgets with the
+accent-tinted placeholder. Density (Lark's view style small/medium/big) scales row art 40/48/56
+and the video grid 3/2/1; sort sheet carries per-tab options exactly as decompiled (ids 1/2/3/5/
+8/9; "Most count" folder-only, "Manual arrange" out) + the view-style segment at the bottom.
+Both are in-memory for v1 (M8 persists). Video tap = honest "arrives in M7" pill; search = M8
+pill; Playlists tab = honest placeholder (needs favorites schema).
+
+**Deviation (documented):** selected chip text is black on the yellow accent, not Lark's white
+on brand_main — white on `#FFCD22` is unreadable.
+
+**Session-12 test-harness findings (each one burned real time — recorded verbatim):**
+
+| Trap | Truth |
+|---|---|
+| Unmocked platform channels in `flutter_test` | Futures **never resolve under fakeAsync** (the reply arrives via real-async plumbing). The rescan sat in `scanning` forever; art never settled. Fix: `setMockMethodCallHandler` — responses then complete in-zone. Old "the scan errors gracefully" test comments were **wrong** — those tests just never asserted the status. |
+| `db.close()` deadlocks in widget tests | drift's `StreamQueryStore.close()` awaits `_pendingTimers` — `Timer.run` completers parked when a stream query's last listener cancels (`stream_queries.dart` L150 literally apologizes for this). Fake-zone timers only fire when virtual time **advances**, so a bare `await db.close()` hangs forever, and `tester.pump()` (zero duration) doesn't fire them either. Working pattern: `pumpWidget(SizedBox())` → `close()` → `pump(Duration(ms:10))` → await. Plain (non-widget) tests are unaffected — real timers fire. |
+| `applyScan` un-deletes its own keep-set | The "reappeared rows" pass flips `isDeleted=false` for every id in the scan — a seeded deleted row inside a scan batch silently resurrects. Deleted rows must be inserted **outside** `applyScan`. |
+| Sort sheet overflow | `showModalBottomSheet`'s drag area gave the sheet ≤289 px in tests — a `mainAxisSize.min` Column with 5 options + view-style section overflowed. Sheet content goes in a `SingleChildScrollView`. |
+| Private named params | Dart 3.12: `PlaybackHandler({this._onTrackStarted})` is legal and satisfies both `prefer_initializing_formals` and `type_init_formals`. |
+
+**Tests:** **20/20** (was 6). New: `library_groups_test` (10 — every GROUP BY / WHERE /
+ORDER BY alias of the hand-written SQL against a real in-memory DB: grouping, exclusion of
+video/hidden/deleted, basename, mostCount/newest/longest/artist/mostPlayed orders,
+`recordPlay` increments) and `main_screen_test` (4 — default tab, chip switch → grouped
+artists, back → Music via `handlePopRoute`, sort sheet per-tab options incl. "Most count"
+absence + apply). `widget_test` updated to SongsTab + channel mock + strict empty-state assert.
+
+**Status:** `flutter analyze` clean · `flutter test` **20/20**. **Kotlin changed
+(`MainActivity.kt`: video permission/scan + art methods) → full `flutter run`, hot reload
+will NOT suffice.** On-device checklist: chip strip switches all six tabs, Artists/Albums/
+Folders group correctly and push detail screens, real cover art in rows (and the
+placeholder where a file has no art), Videos tab offers the grant on 13+, sort sheet
+re-sorts live, view style rescales rows, play a song from an album detail → lock screen →
+"Most played" ordering afterwards, back at Artists lands on Music.
+**Next:** M5 — LRC lyrics overlay (port `groq_lyrics_service.dart` from the predecessor app).
+
+---

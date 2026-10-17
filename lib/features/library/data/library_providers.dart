@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/db/app_database.dart';
 import '../../../../core/db/database_provider.dart';
+import '../../../../core/db/library_sort.dart';
 import 'library_repository.dart';
 import 'media_store_channel.dart';
 
@@ -56,4 +57,87 @@ final libraryControllerProvider =
 /// table changes — the screen just rebuilds from this, no manual refresh.
 final tracksProvider = StreamProvider<List<Track>>((ref) {
   return ref.watch(libraryRepositoryProvider).watchTracks();
+});
+
+// ── M4: the other five tabs ────────────────────────────────────────────────
+
+/// The six home tabs, in Lark's order (Screen-Spec §3.7). Music is the
+/// default; back at any other tab returns here (Q5).
+enum LibraryTab { video, music, playlists, folder, artists, albums }
+
+/// Per-tab sort choice — in-memory for v1; M8 persists it (Lark: MMKV).
+final tabSortProvider =
+    NotifierProvider<TabSortController, Map<LibraryTab, LibrarySort>>(
+        TabSortController.new);
+
+class TabSortController extends Notifier<Map<LibraryTab, LibrarySort>> {
+  @override
+  Map<LibraryTab, LibrarySort> build() => const {
+        LibraryTab.music: LibrarySort.aToZ,
+        LibraryTab.video: LibrarySort.newest,
+        LibraryTab.playlists: LibrarySort.aToZ,
+        LibraryTab.folder: LibrarySort.aToZ,
+        LibraryTab.artists: LibrarySort.aToZ,
+        LibraryTab.albums: LibrarySort.aToZ,
+      };
+
+  LibrarySort forTab(LibraryTab tab) => state[tab] ?? LibrarySort.aToZ;
+
+  void set(LibraryTab tab, LibrarySort sort) {
+    state = {...state, tab: sort};
+  }
+}
+
+/// Global row density (Lark's view style). In-memory for v1; M8 persists.
+final densityProvider =
+    NotifierProvider<DensityController, ListDensity>(DensityController.new);
+
+class DensityController extends Notifier<ListDensity> {
+  @override
+  ListDensity build() => ListDensity.medium;
+
+  void set(ListDensity density) => state = density;
+}
+
+/// Videos tab feed. Re-subscribes when the sort changes (tabSortProvider).
+final videosProvider = StreamProvider<List<Track>>((ref) {
+  final sort = ref.watch(tabSortProvider.select((s) => s[LibraryTab.video]));
+  return ref
+      .watch(libraryRepositoryProvider)
+      .watchVideos(sort: sort ?? LibrarySort.newest);
+});
+
+final artistsProvider = StreamProvider<List<ArtistGroup>>((ref) {
+  final sort = ref.watch(tabSortProvider.select((s) => s[LibraryTab.artists]));
+  return ref
+      .watch(libraryRepositoryProvider)
+      .watchArtists(sort: sort ?? LibrarySort.aToZ);
+});
+
+final albumsProvider = StreamProvider<List<AlbumGroup>>((ref) {
+  final sort = ref.watch(tabSortProvider.select((s) => s[LibraryTab.albums]));
+  return ref
+      .watch(libraryRepositoryProvider)
+      .watchAlbums(sort: sort ?? LibrarySort.aToZ);
+});
+
+final foldersProvider = StreamProvider<List<FolderGroup>>((ref) {
+  final sort = ref.watch(tabSortProvider.select((s) => s[LibraryTab.folder]));
+  return ref
+      .watch(libraryRepositoryProvider)
+      .watchFolders(sort: sort ?? LibrarySort.aToZ);
+});
+
+/// Detail-screen feed: songs inside one artist/album/folder group.
+/// autoDispose — the query only matters while its screen is on top.
+final groupTracksProvider =
+    StreamProvider.autoDispose.family<List<Track>, GroupQuery>((ref, query) {
+  return ref.watch(libraryRepositoryProvider).watchGroupTracks(query);
+});
+
+/// Whether the Videos tab may query MediaStore video (Android 13+ needs its
+/// own grant). The tab calls `ref.invalidate(videoPermissionProvider)` after
+/// a grant request.
+final videoPermissionProvider = FutureProvider<bool>((ref) async {
+  return ref.watch(libraryRepositoryProvider).hasVideoPermission();
 });

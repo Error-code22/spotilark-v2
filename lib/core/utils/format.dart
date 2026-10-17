@@ -15,3 +15,12 @@ String formatDuration(Duration duration) {
 
 /// Convenience overload for millisecond sources (drift's `durationMs`).
 String formatDurationMs(int millis) => formatDuration(Duration(milliseconds: millis));
+
+/// Human total for group subtitles: "45 min" / "1 h 12 min" / "2 h".
+String formatTotalDurationMs(int millis) {
+  final minutes = (millis / 60000).round();
+  if (minutes < 60) return '$minutes min';
+  final hours = minutes ~/ 60;
+  final rest = minutes % 60;
+  return rest == 0 ? '$hours h' : '$hours h $rest min';
+}

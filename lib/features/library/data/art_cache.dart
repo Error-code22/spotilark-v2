@@ -1,0 +1,65 @@
+import 'dart:collection';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'library_providers.dart';
+import 'media_store_channel.dart';
+
+/// In-memory cache of album art / video thumbnails (M4).
+///
+/// Memoizes the FUTURE, not just the bytes: repeated rows with the same
+/// albumId share one platform-channel call, and misses (null) are cached too
+/// so a library of art-less tracks doesn't hammer the channel on every
+/// rebuild. Deliberately simple insertion-order eviction — art is small
+/// (thumbnails are a few KB) and the cap only exists to bound a very long
+/// scroll session.
+class ArtCache {
+  ArtCache(this._channel, {this.maxEntries = 300});
+
+  final MediaStoreChannel _channel;
+  final int maxEntries;
+
+  final LinkedHashMap<int, Future<Uint8List?>> _album = LinkedHashMap();
+  final LinkedHashMap<int, Future<Uint8List?>> _video = LinkedHashMap();
+
+  Future<Uint8List?> albumArt(int albumId) =>
+      _memo(_album, albumId, () => _channel.getAlbumArt(albumId));
+
+  Future<Uint8List?> videoThumb(int videoId) =>
+      _memo(_video, videoId, () => _channel.getVideoThumb(videoId));
+
+  Future<Uint8List?> _memo(
+    LinkedHashMap<int, Future<Uint8List?>> cache,
+    int key,
+    Future<Uint8List?> Function() load,
+  ) {
+    return cache.putIfAbsent(key, () {
+      final future = load();
+      // Drop the entry when the cap is exceeded (oldest first). The already
+      // awaited value stays in any widget that displayed it.
+      if (cache.length > maxEntries) {
+        cache.remove(cache.keys.first);
+      }
+      return future;
+    });
+  }
+}
+
+/// App-lifetime cache (non-autoDispose: eviction is the cap's job, not the
+/// widget tree's).
+final artCacheProvider = Provider<ArtCache>((ref) {
+  return ArtCache(ref.watch(mediaStoreChannelProvider));
+});
+
+/// Album cover bytes for [albumId]; null = no art (cached miss).
+final albumArtProvider =
+    FutureProvider.autoDispose.family<Uint8List?, int>((ref, albumId) {
+  return ref.watch(artCacheProvider).albumArt(albumId);
+});
+
+/// Thumbnail bytes for a video id; null = no thumb (cached miss).
+final videoThumbProvider =
+    FutureProvider.autoDispose.family<Uint8List?, int>((ref, videoId) {
+  return ref.watch(artCacheProvider).videoThumb(videoId);
+});

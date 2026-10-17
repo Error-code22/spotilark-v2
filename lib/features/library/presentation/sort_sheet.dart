@@ -1,0 +1,102 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/db/library_sort.dart';
+import '../../../core/theme/app_theme.dart';
+import '../data/library_providers.dart';
+
+/// Lark's `SortBottomSheetFragment` (Screen-Spec §3.7): per-tab options with
+/// the current choice checked, plus the separate "view style" (density)
+/// switch at the bottom.
+///
+/// Writes straight into [tabSortProvider] / [densityProvider] and closes —
+/// no result plumbing; the tab streams re-subscribe on change.
+void showSortSheet(BuildContext context, LibraryTab tab) {
+  showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (_) => Consumer(builder: (context, ref, _) {
+      final controller = ref.read(tabSortProvider.notifier);
+      final current = controller.forTab(tab);
+      final density = ref.watch(densityProvider);
+
+      return SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text('Sort by',
+                  style: Theme.of(context).textTheme.titleMedium),
+            ),
+            for (final option in _optionsFor(tab))
+              ListTile(
+                dense: true,
+                title: Text(option.label),
+                trailing: option == current
+                    ? Icon(Icons.check,
+                        color:
+                            Theme.of(context).extension<SpotilarkPalette>()?.accent)
+                    : null,
+                onTap: () {
+                  controller.set(tab, option);
+                  Navigator.of(context).pop();
+                },
+              ),
+            const Divider(height: 24),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
+              child: Text('View style',
+                  style: Theme.of(context).textTheme.titleMedium),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              child: SegmentedButton<ListDensity>(
+                segments: [
+                  for (final d in ListDensity.values)
+                    ButtonSegment(value: d, label: Text(d.label)),
+                ],
+                selected: {density},
+                onSelectionChanged: (selection) =>
+                    ref.read(densityProvider.notifier).set(selection.first),
+              ),
+            ),
+          ],
+          ),
+        ),
+      );
+    }),
+  );
+}
+
+/// Per-tab applicability, exactly Lark's sheet (§3.7). "Manual arrange" is
+/// playlists-only and out of scope; "Most played" needs the play counter,
+/// which M4 adds.
+List<LibrarySort> _optionsFor(LibraryTab tab) => switch (tab) {
+      LibraryTab.music => const [
+          LibrarySort.newest,
+          LibrarySort.mostPlayed,
+          LibrarySort.aToZ,
+          LibrarySort.artist,
+          LibrarySort.longestDuration,
+        ],
+      LibraryTab.video => const [
+          LibrarySort.newest,
+          LibrarySort.mostPlayed,
+          LibrarySort.aToZ,
+          LibrarySort.longestDuration,
+        ],
+      LibraryTab.folder ||
+      LibraryTab.artists ||
+      LibraryTab.albums =>
+        const [
+          LibrarySort.newest,
+          LibrarySort.mostPlayed,
+          LibrarySort.aToZ,
+          LibrarySort.mostCount,
+        ],
+      // Playlists tab is a placeholder — no sort yet.
+      LibraryTab.playlists => const [LibrarySort.aToZ],
+    };

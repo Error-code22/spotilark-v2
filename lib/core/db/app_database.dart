@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
+import 'library_sort.dart';
+
 part 'app_database.g.dart';
 
 /// The local source of truth (PLAN.md §2.1).
@@ -51,6 +53,11 @@ class Tracks extends Table {
   /// scanned but not shown unless the user opts in.
   BoolColumn get isHidden => boolean().withDefault(const Constant(false))();
 
+  /// Incremented by the playback handler each time a track starts (M4) —
+  /// powers the "Most played" sort. Survives rescans: `applyScan` upserts
+  /// only the scanned columns it receives, and companions leave this one out.
+  IntColumn get playCount => integer().withDefault(const Constant(0))();
+
   /// Soft-delete: a file that vanished from the device keeps its row (and its
   /// playlist membership) but disappears from the library. A rescan flips it
   /// back if the file returns.
@@ -67,9 +74,9 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   /// v1 shipped only the M0 placeholder on the developer's own phone.
-  /// v2 is the real schema.
+  /// v2 is the real schema; v3 adds playCount (M4 "Most played").
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -80,6 +87,10 @@ class AppDatabase extends _$AppDatabase {
             await m.deleteTable('library_items');
             await m.createAll();
           }
+          if (from < 3) {
+            // Additive: the scanned library survives.
+            await m.addColumn(tracks, tracks.playCount);
+          }
         },
       );
 
@@ -87,11 +98,12 @@ class AppDatabase extends _$AppDatabase {
 
   // ── Reads ────────────────────────────────────────────────────────────────
 
-  /// Live library feed. Re-emits whenever any visible row changes, so the UI
-  /// updates itself after a rescan without manual refresh calls.
+  /// Live library feed for the UI to watch. Audio only — videos live in the
+  /// same table but belong to the Videos tab (Lark's split).
   Stream<List<Track>> watchTracks({bool includeHidden = false}) {
     final query = select(tracks)
-      ..where((t) => t.isDeleted.equals(false));
+      ..where((t) =>
+          t.isDeleted.equals(false) & t.isVideo.equals(false));
 
     if (!includeHidden) {
       query.where((t) => t.isHidden.equals(false));
@@ -104,6 +116,23 @@ class AppDatabase extends _$AppDatabase {
     return query.watch();
   }
 
+  /// Same as [watchTracks] but honouring the tab's LibrarySort choice.
+  Stream<List<Track>> watchSortedTracks(LibrarySort sort,
+      {bool includeHidden = false}) {
+    final query = select(tracks)
+      ..where((t) =>
+          t.isDeleted.equals(false) & t.isVideo.equals(false));
+
+    if (!includeHidden) {
+      query.where((t) => t.isHidden.equals(false));
+    }
+
+    query.orderBy([
+      (t) => _orderBy(sort, t),
+    ]);
+    return query.watch();
+  }
+
   Future<int> countVisible() async {
     final c = countAll();
     final q = selectOnly(tracks)
@@ -111,6 +140,157 @@ class AppDatabase extends _$AppDatabase {
       ..where(tracks.isDeleted.equals(false) & tracks.isHidden.equals(false));
     final row = await q.getSingle();
     return row.read(c) ?? 0;
+  }
+
+  // ── M4: videos + groups ──────────────────────────────────────────────────
+
+  /// Videos tab: every visible video row, sorted. (Same table as songs,
+  /// split by `isVideo` — Lark's six-tab split.)
+  Stream<List<Track>> watchVideos({required LibrarySort sort}) {
+    final query = select(tracks)
+      ..where((t) =>
+          t.isVideo.equals(true) &
+          t.isDeleted.equals(false) &
+          t.isHidden.equals(false));
+    query.orderBy([
+      (t) => _orderBy(sort, t),
+    ]);
+    return query.watch();
+  }
+
+  /// One ORDER BY term shared by the per-track lists. Group lists build their
+  /// own SQL (they order by aggregates).
+  OrderingTerm _orderBy(LibrarySort sort, Tracks t) => switch (sort) {
+        LibrarySort.aToZ =>
+          OrderingTerm(expression: t.title.collate(Collate.noCase)),
+        LibrarySort.newest => OrderingTerm(
+            expression: t.dateAddedSec, mode: OrderingMode.desc),
+        LibrarySort.longestDuration => OrderingTerm(
+            expression: t.durationMs, mode: OrderingMode.desc),
+        LibrarySort.mostPlayed =>
+          OrderingTerm(expression: t.playCount, mode: OrderingMode.desc),
+        // Artist sort = artist, then title.
+        LibrarySort.artist => OrderingTerm(
+            expression: t.artist.collate(Collate.noCase)),
+        // Aggregates don't exist on a single row — fall back to title.
+        LibrarySort.mostCount =>
+          OrderingTerm(expression: t.title.collate(Collate.noCase)),
+      };
+
+  /// ORDER BY for aggregate columns, per sort (see Lark's per-source sheets).
+  /// [newest] / [plays] / [cnt] / [totalMs] are the aliased select outputs.
+  static String _groupOrder(LibrarySort sort) => switch (sort) {
+        LibrarySort.aToZ => 'name COLLATE NOCASE ASC',
+        LibrarySort.newest => 'newest DESC',
+        LibrarySort.mostPlayed => 'plays DESC',
+        LibrarySort.mostCount => 'cnt DESC',
+        LibrarySort.longestDuration => 'total_ms DESC',
+        LibrarySort.artist => 'name COLLATE NOCASE ASC',
+      };
+
+  static const _groupWhere =
+      'is_deleted = 0 AND is_hidden = 0 AND is_video = 0';
+
+  /// Artists tab: GROUP BY artist with count / newest / plays and a sample
+  /// albumId for the row art. Empty `artist` groups as "Unknown artist" in
+  /// the UI (MediaStore often leaves artist blank).
+  Stream<List<ArtistGroup>> watchArtists({required LibrarySort sort}) {
+    return customSelect(
+      'SELECT artist AS name, COUNT(*) AS cnt, MAX(date_added_sec) AS newest, '
+      'SUM(duration_ms) AS total_ms, SUM(play_count) AS plays, '
+      'MAX(album_id) AS album_id FROM tracks '
+      'WHERE $_groupWhere GROUP BY artist '
+      'ORDER BY ${_groupOrder(sort)}',
+      readsFrom: {tracks},
+    ).watch().map((rows) => rows.map(_readArtistGroup).toList());
+  }
+
+  /// Albums tab: GROUP BY album (Lark keys albums by name for grouping).
+  Stream<List<AlbumGroup>> watchAlbums({required LibrarySort sort}) {
+    return customSelect(
+      'SELECT album AS name, COUNT(*) AS cnt, MAX(date_added_sec) AS newest, '
+      'SUM(duration_ms) AS total_ms, SUM(play_count) AS plays, '
+      'MAX(album_id) AS album_id FROM tracks '
+      'WHERE $_groupWhere GROUP BY album '
+      'ORDER BY ${_groupOrder(sort)}',
+      readsFrom: {tracks},
+    ).watch().map((rows) => rows.map(_readAlbumGroup).toList());
+  }
+
+  /// Folder tab: GROUP BY folder_path; `name` is the path, the UI shows the
+  /// basename. `artist` carries a sample track's artist for the subtitle.
+  Stream<List<FolderGroup>> watchFolders({required LibrarySort sort}) {
+    return customSelect(
+      'SELECT folder_path AS name, COUNT(*) AS cnt, '
+      'MAX(date_added_sec) AS newest, SUM(duration_ms) AS total_ms, '
+      'SUM(play_count) AS plays, MAX(album_id) AS album_id, '
+      "MAX(title) AS sample_title FROM tracks "
+      'WHERE $_groupWhere GROUP BY folder_path '
+      'ORDER BY ${_groupOrder(sort)}',
+      readsFrom: {tracks},
+    ).watch().map((rows) => rows.map(_readFolderGroup).toList());
+  }
+
+  static ArtistGroup _readArtistGroup(QueryRow row) => ArtistGroup(
+        artist: row.read<String>('name'),
+        count: row.read<int>('cnt'),
+        newestSec: row.read<int>('newest'),
+        totalMs: row.read<int>('total_ms'),
+        plays: row.read<int>('plays'),
+        albumId: row.readNullable<int>('album_id'),
+      );
+
+  static AlbumGroup _readAlbumGroup(QueryRow row) => AlbumGroup(
+        album: row.read<String>('name'),
+        count: row.read<int>('cnt'),
+        newestSec: row.read<int>('newest'),
+        totalMs: row.read<int>('total_ms'),
+        plays: row.read<int>('plays'),
+        albumId: row.readNullable<int>('album_id'),
+      );
+
+  static FolderGroup _readFolderGroup(QueryRow row) => FolderGroup(
+        path: row.read<String>('name'),
+        count: row.read<int>('cnt'),
+        newestSec: row.read<int>('newest'),
+        totalMs: row.read<int>('total_ms'),
+        plays: row.read<int>('plays'),
+        albumId: row.readNullable<int>('album_id'),
+        sampleTitle: row.read<String>('sample_title'),
+      );
+
+  /// Live tracks inside one group (detail screens), audio only.
+  Stream<List<Track>> watchGroupTracks(GroupQuery query) {
+    final inner = select(tracks)
+      ..where((t) =>
+          t.isDeleted.equals(false) &
+          t.isHidden.equals(false) &
+          t.isVideo.equals(false));
+    switch (query) {
+      case FolderTracks(:final path):
+        inner.where((t) => t.folderPath.equals(path));
+        inner.orderBy([(t) => OrderingTerm(expression: t.title.collate(Collate.noCase))]);
+      case ArtistTracks(:final name):
+        inner.where((t) => t.artist.equals(name));
+        inner.orderBy([(t) => OrderingTerm(expression: t.title.collate(Collate.noCase))]);
+      case AlbumTracks(:final name):
+        inner.where((t) => t.album.equals(name));
+        inner.orderBy([
+          (t) => OrderingTerm(expression: t.trackNumber),
+          (t) => OrderingTerm(expression: t.title.collate(Collate.noCase)),
+        ]);
+    }
+    return inner.watch();
+  }
+
+  /// Called by the playback handler when a track starts (M4 play counting).
+  Future<void> recordPlay(int trackId) {
+    return customUpdate(
+      'UPDATE tracks SET play_count = play_count + 1 WHERE id = ?',
+      variables: [Variable.withInt(trackId)],
+      updates: {tracks},
+      updateKind: UpdateKind.update,
+    );
   }
 
   // ── Writes ───────────────────────────────────────────────────────────────
@@ -144,3 +324,92 @@ class AppDatabase extends _$AppDatabase {
 }
 
 AppDatabase createDatabase() => AppDatabase();
+
+// ── M4 group models ───────────────────────────────────────────────────────
+
+/// One row of the Artists tab.
+class ArtistGroup {
+  const ArtistGroup({
+    required this.artist,
+    required this.count,
+    required this.newestSec,
+    required this.totalMs,
+    required this.plays,
+    required this.albumId,
+  });
+
+  final String artist;
+  final int count;
+  final int newestSec;
+  final int totalMs;
+  final int plays;
+
+  /// Any albumId from the group — used to fetch representative row art.
+  final int? albumId;
+}
+
+/// One row of the Albums tab.
+class AlbumGroup {
+  const AlbumGroup({
+    required this.album,
+    required this.count,
+    required this.newestSec,
+    required this.totalMs,
+    required this.plays,
+    required this.albumId,
+  });
+
+  final String album;
+  final int count;
+  final int newestSec;
+  final int totalMs;
+  final int plays;
+  final int? albumId;
+}
+
+/// One row of the Folder tab.
+class FolderGroup {
+  const FolderGroup({
+    required this.path,
+    required this.count,
+    required this.newestSec,
+    required this.totalMs,
+    required this.plays,
+    required this.albumId,
+    required this.sampleTitle,
+  });
+
+  final String path;
+  final int count;
+  final int newestSec;
+  final int totalMs;
+  final int plays;
+  final int? albumId;
+  final String sampleTitle;
+
+  /// "/storage/emulated/0/Music/Album" → "Album" (Lark shows the folder name).
+  String get name {
+    final i = path.lastIndexOf('/');
+    return i >= 0 && i < path.length - 1 ? path.substring(i + 1) : path;
+  }
+}
+
+/// Identifies which group a detail screen lists.
+sealed class GroupQuery {
+  const GroupQuery();
+}
+
+class FolderTracks extends GroupQuery {
+  const FolderTracks(this.path);
+  final String path;
+}
+
+class ArtistTracks extends GroupQuery {
+  const ArtistTracks(this.name);
+  final String name;
+}
+
+class AlbumTracks extends GroupQuery {
+  const AlbumTracks(this.name);
+  final String name;
+}
