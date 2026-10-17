@@ -150,8 +150,9 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
                 ),
                 const Spacer(),
                 IconButton(
-                  tooltip:
-                      _following ? 'Auto-scroll: on' : 'Auto-scroll: off',
+                  // No Material tooltip: the shell lives above the Navigator
+                  // (no Overlay ancestor until the M6b shell Overlay) and
+                  // Lark shows none either.
                   icon: Icon(
                     _following
                         ? Icons.vertical_align_center

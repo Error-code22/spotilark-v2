@@ -277,9 +277,38 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
 
   @override
   Widget build(BuildContext context) {
+    // The shell sits ABOVE the Navigator (MaterialApp.builder): the app's
+    // Overlay is NOT an ancestor here. Session 15 proved the consequence on
+    // device — Slider wraps its value indicator in OverlayPortal, and an
+    // IconButton with a tooltip resolves RawTooltip; both HARD-CRASH with
+    // "No Overlay widget found" anywhere in this subtree. The local Overlay
+    // below hosts them. The entry rebuilds through a Consumer on purpose:
+    // an OverlayEntry ignores later `initialEntries` (an inline entry would
+    // freeze the FIRST build's closures — stale MediaQuery/item forever),
+    // while provider watches and MediaQuery reads inside the Consumer stay
+    // live. The transparency Material (session 11 — ListTiles need one) now
+    // wraps the whole thing, Overlay included.
+    return Material(
+      type: MaterialType.transparency,
+      child: Overlay(
+        initialEntries: [
+          OverlayEntry(
+            builder: (context) => Consumer(
+              builder: (context, ref, _) => _buildPlayer(context, ref),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The player subtree — the former [build] body. Runs inside the overlay
+  /// entry's Consumer so every `ref.watch`/`MediaQuery.of` registers with a
+  /// live element (rotation and provider changes rebuild it).
+  Widget _buildPlayer(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final mq = MediaQuery.of(context);
-    // All provider watches live HERE, in build() — never inside the
+    // All provider watches live HERE, in build context — never inside the
     // AnimatedBuilder closure (documented Riverpod pattern; the closure runs
     // during the child's build pass, not this widget's).
     final mediaItem = ref.watch(mediaItemProvider).value;

@@ -189,7 +189,6 @@ class _ModeButton extends ConsumerWidget {
             ? theme.colorScheme.primary
             : theme.colorScheme.onSurface.withValues(alpha: 0.6),
       ),
-      tooltip: mode.label,
     );
   }
 }

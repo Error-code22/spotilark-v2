@@ -806,3 +806,60 @@ collapses player; lyrics auto-follow still works (transport moved to header).
 **Next:** M7 - video (media_kit).
 
 ---
+
+## Session 15 - device feedback on M6: two "No Overlay" crashes + unit bugs
+
+User's M6 device run (`flutter run` on SM-A207F) surfaced four bugs, all now
+fixed and regression-tested.
+
+**Bug 1 - "No Overlay widget found" (red screen on the queue page + every
+EQ slider).** Two widgets, one root cause: the shell lives ABOVE the Navigator
+(`MaterialApp.builder`), where **the app's Overlay is not an ancestor** - the
+sibling of session 11's findings (no Material / dead PopScope). Flutter 3.44
+evidence: `Slider` wraps its value indicator in `OverlayPortal` *unconditionally*
+(slider.dart L1009) and `IconButton(tooltip:)` resolves `RawTooltip`; both
+hard-crash without an Overlay. (The lyrics auto-scroll toggle had a tooltip
+too - it would have crashed M5's page on its first on-device open; tooltips
+are gone now, Lark shows none.) **Fix:** `_PlayerShellState.build` returns
+`Material(transparency) > Overlay > entry > Consumer > _buildPlayer(...)`
+(the former build body). The Consumer is load-bearing: an `OverlayEntry`
+ignores later `initialEntries`, so an inline entry would freeze the first
+build's closures (stale MediaQuery/item forever) - via the Consumer every
+`ref.watch`/`MediaQuery.of` registers with a live element.
+
+**Bug 2 - freq labels read "60K / 230K / 910K / 3600K / 14000K".** Android's
+`Equalizer.getCenterFreq` returns **millihertz** (AudioEffect quirk). Kotlin
+now divides by 1000 (channel hands Dart plain Hz); `_fmtHz` renders
+dump-style: 60 -> "60", 3600 -> "3.6K", 14000 -> "14K".
+
+**Bug 3 - dB readouts 10x off ("+30.0" for 300 mB).** Band levels are
+**milliBel**: 1000 mB = 10 dB, so dB = mB / **100** (not /10). "+3.0" now.
+
+**Bug 4 (cosmetic fallout):** the giant error boxes reported "BOTTOM
+OVERFLOWED BY 99312 PIXELS" - disappears with the Overlay fix, no layout bug.
+
+**Session-15 findings:**
+
+| Trap | Truth |
+|---|---|
+| Shell above the Navigator | Everything needing an app-level service is a landmine up there: session 11 = Material + PopScope; session 15 = **Overlay** (Slider/OverlayPortal, Tooltip/RawTooltip). Future shell widgets needing Navigator-local services (showMenu, DropdownMenu, anything inserting overlay entries) now have the shell Overlay to rely on - but only ABOVE the shell Stack's own layers. |
+| `Overlay.initialEntries` | First-mount only. A new entry per build is silently ignored -> stale closures. Entry content must rebuild itself (Consumer inside, as shipped) or the state must call `markNeedsBuild` outside the build phase. |
+| `OverlayPortal` in Slider | Unconditional in Flutter 3.44 (slider.dart L1009) - even with no divisions and never-dragged sliders. Any Slider without an Overlay ancestor crashes at first build. |
+| Android audiofx units | `getCenterFreq` = **mHz**, band levels/strengths = **mB** (1000 mB = 10 dB). dB display = mB/100. The M6 mock had used "10 mB per dB" and slipped through - the device screenshot is what caught it. |
+| Riverpod 3 `overrideWith` on AsyncNotifierProvider | Wants the CONCRETE notifier type (`EqController Function()`), not a bare `AsyncNotifier<T>` subclass - the fake must `extends EqController`. |
+
+**Tests:** **62/62** (was 59). New: `eq_panel_test` (3 - device-like 5-band
+snapshot: "+3.0"/"-1.0" readouts, "60"/"3.6K"/"14K" labels, sections incl.
+skipped unsupported Virtualizer; null-session and unsupported states) - the
+unit-conversion bugs would have been caught here before the device run.
+
+**Status:** `flutter analyze` clean - `flutter test` **62/62**. **Kotlin
+touched again (centerFreqs /1000) -> full `flutter run`.** Device checklist:
+queue page opens WITHOUT the red screen and mode buttons switch repeat/
+shuffle; every EQ slider drags (value indicator renders, no crash); lyrics
+page's auto-scroll toggle survives opening; freq labels read 60/230/910/3.6K/
+14K; readouts in real dB (+3.0, not +30.0); then the full M6 checklist
+(audible bands/presets, restart persistence).
+**Next:** M7 - video (media_kit).
+
+---

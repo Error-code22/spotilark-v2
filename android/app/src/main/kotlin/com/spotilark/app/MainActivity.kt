@@ -478,7 +478,9 @@ class MainActivity : AudioServiceActivity() {
                 eq!!.bandLevelRange.map { it.toInt() }
             }.getOrDefault(listOf(0, 0)),
             "centerFreqs" to runCatching {
-                (0 until bandCount).map { eq!!.getCenterFreq(it.toShort()) }
+                // getCenterFreq is millihertz (Android AudioEffect quirk) —
+                // hand the Dart side plain Hz.
+                (0 until bandCount).map { eq!!.getCenterFreq(it.toShort()) / 1000 }
             }.getOrDefault(emptyList()),
             "levels" to runCatching {
                 (0 until bandCount).map { eq!!.getBandLevel(it.toShort()).toInt() }

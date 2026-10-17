@@ -36,13 +36,18 @@ class _EqPanelState extends ConsumerState<EqPanel> {
   static const int _preampMin = -1000;
   static const int _preampMax = 1000;
 
+  /// mB → dB display: Android band levels are milliBel (1000 mB = 10 dB),
+  /// so one decimal of dB is `mb / 100`.
   static String _fmtBand(int mb) {
-    final dB = mb / 10.0;
+    final dB = mb / 100.0;
     final sign = dB > 0 ? '+' : '';
     return '$sign${dB.toStringAsFixed(1)}';
   }
 
-  static String _fmtHz(int hz) => hz < 1000 ? '$hz' : '${hz ~/ 1000}K';
+  /// Hz → dump-style label: 60 → "60", 3600 → "3.6K", 14000 → "14K".
+  static String _fmtHz(int hz) => hz < 1000
+      ? '$hz'
+      : '${(hz / 1000).toStringAsFixed(hz % 1000 == 0 ? 0 : 1)}K';
 
   @override
   Widget build(BuildContext context) {
