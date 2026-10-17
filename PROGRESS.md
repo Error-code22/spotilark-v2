@@ -556,3 +556,56 @@ minibar tap/drag expand (600 ms overshoot), drag-down + back collapse, seek scru
 jump, mode pill → **M3 closed**.
 
 ---
+
+## 2026-10-17 — Session 11: two device bugs in M3 — the shell lives above the Navigator
+
+**User (device, screenshot):** queue panel open → red error box, "No Material widget found.
+ListTile widgets require a Material widget ancestor". Investigation of the back chain at the
+same time revealed a second, worse bug: **back interception never worked at all**.
+
+**Root cause — one shared architectural fact:** `PlayerShell` sits in `MaterialApp.builder`,
+which renders **above the Navigator and outside every route**. Two framework features silently
+do nothing up there:
+
+1. **No `Material` ancestor.** MaterialApp provides no global Material — each route's Scaffold
+   does. The queue panel's `ListTile`s had no Material within their `LookupBoundary` → hard
+   error the moment a *real* (non-empty) queue rendered. M3's tests missed it because the stub
+   queue was **empty** — the ListTile branch never executed.
+2. **`PopScope` outside a route is a silent no-op.** Its state registers via
+   `ModalRoute.of(context)` (null above the Navigator → `registerPopEntry` never called), so
+   `canPop`/`onPopInvokedWithResult` were dead code. Back while expanded would have fallen
+   through to `SystemNavigator.pop` and **exited the app instead of collapsing the player**.
+   Tests missed this too: they never simulated a back press.
+
+**Fixes (`92c9cf1`):**
+- Shell root now carries `Material(type: MaterialType.transparency)` — paints nothing, gives
+  every descendant the required ancestor (queue rows today; dropdowns/tooltips later).
+- The panel surface itself became a real `Material` (colour + `Clip.antiAlias` + top radius +
+  elevation 10 shadow). A `Container`/`DecoratedBox` *background between* ListTiles and their
+  Material hides ink splashes and `selectedTileColor` — Flutter debug-asserts that ("may be
+  invisible"), so the panel had to BE the Material, `BottomSheet`-style.
+- Back: `PopScope` deleted; `_PlayerShellState` now mixes in `WidgetsBindingObserver` and
+  implements `didPopRoute()` — queue first, then collapse, else `return false`. Observer order
+  in `WidgetsBinding.handlePopRoute` = **registration order**: WidgetsApp's router dispatch
+  registers first (nested routes close first), the shell next, and only when every observer
+  returns false does the framework exit via `SystemNavigator.pop`. Exactly the intended chain.
+- Tests: queue stub is now **non-empty** (guarding the ListTile branch), asserts row text
+  renders, and a new test drives `tester.binding.handlePopRoute()` twice (queue closes /
+  player stays expanded → collapses).
+
+**Learnings (Flutter framework, read from source — `binding.dart` L1113, `app.dart` L1607,
+`pop_scope.dart`, `material/app.dart` `_materialBuilder`):**
+
+| Trap | Truth |
+|---|---|
+| Shell-level `PopScope` | Registers with `ModalRoute.of` — **null above the Navigator → dead**. Back interception above routes = `WidgetsBindingObserver.didPopRoute`. |
+| `WidgetsApp.didPopRoute` | With a Router (go_router) it returns **false immediately** — the dispatcher chain continues through the remaining observers, so a shell observer placed later in registration order is safe. |
+| `ScaffoldMessenger` vs `builder` | `_materialBuilder` invokes `widget.builder` FIRST, then wraps the result in `ScaffoldMessenger` — so the shell's `ScaffoldMessenger.of` and pill snackbars work. |
+| `ListTile` needs Material | Within the closest `LookupBoundary`; a *backgrounded* DecoratedBox in between triggers the "ink splashes may be invisible" assert — the container must be a `Material`. |
+| Test coverage trap | A `const []` queue stub made the queue test green while the real app crashed. **Stub the branch you mean to test**, not the empty edge of it. |
+
+**Status:** `flutter analyze` clean · `flutter test` **6/6**. Dart-only → hot reload (`r`, `R`
+if the builder didn't attach). M3 device confirmation now folds into the M4 hand-off.
+**Next:** M4 — six tabs (Videos / Folders / Artists / Albums + sort + density) + album art.
+
+---
