@@ -10,8 +10,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:spotilark/features/lyrics/lyrics_providers.dart';
 import 'package:spotilark/features/player/presentation/player_shell.dart';
 import 'package:spotilark/features/player/presentation/widgets/full_controls.dart';
+import 'package:spotilark/features/player/presentation/widgets/lyrics_page.dart';
 import 'package:spotilark/features/player/presentation/widgets/mini_controls.dart';
 import 'package:spotilark/features/player/presentation/widgets/queue_panel.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
@@ -31,6 +33,9 @@ List<Override> _stubs({MediaItem? item}) => [
       // must be able to settle.
       positionTickerProvider
           .overrideWith((ref) => Stream<Duration>.value(Duration.zero)),
+      // M5: no DB / path_provider in this harness — an empty document is
+      // enough to exercise the page's shell wiring (open/close/back).
+      lyricsForTrackProvider.overrideWith((ref, itemId) async => null),
     ];
 
 /// Opacity of the full-player control block (the Opacity ancestor of
@@ -116,6 +121,63 @@ void main() {
 
     // Drag-down handle collapses back to the minibar (and closes the queue).
     await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+    await tester.pumpAndSettle();
+    expect(_fullControlsOpacity(tester), lessThan(0.1));
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('lyrics pill opens the page; back closes lyrics then the player',
+      (tester) async {
+    final item = MediaItem(id: 'content://media/external/audio/media/1',
+        title: 'Test Song');
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: _stubs(item: item),
+        child: const MaterialApp(
+          home: PlayerShell(child: Scaffold(body: Text('LIBRARY CONTENT'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final size = tester.getSize(find.byType(PlayerShell));
+    await tester.tapAt(Offset(20, size.height - 32)); // expand
+    await tester.pumpAndSettle();
+
+    // The lyrics tab handle is on the expanded face; the page starts below
+    // the screen (same geometry assertion style as the queue panel — the
+    // panel widget exists in the tree even when closed, just translated
+    // off-screen by its SlideTransition, and its header makes find.text
+    // ambiguous with the pill label, hence the key).
+    expect(
+      tester.getTopLeft(find.byType(LyricsPage)).dy,
+      greaterThanOrEqualTo(size.height),
+      reason: 'page starts off-screen',
+    );
+    await tester.tap(find.byKey(const ValueKey('lyrics-tab')));
+    await tester.pumpAndSettle();
+    expect(find.byType(LyricsPage), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byType(LyricsPage)).dy,
+      lessThan(size.height * 0.6),
+      reason: 'lyrics page slides up over the lower player face',
+    );
+    expect(find.text('No lyrics found'), findsOneWidget); // empty stub doc
+
+    // Back #1 → lyrics page closes, player stays expanded.
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pumpAndSettle();
+    expect(_fullControlsOpacity(tester), greaterThan(0.9));
+    expect(
+      tester.getTopLeft(find.byType(LyricsPage)).dy,
+      greaterThanOrEqualTo(size.height),
+      reason: 'page must be back off-screen',
+    );
+
+    // Back #2 → player collapses to the minibar.
+    expect(await tester.binding.handlePopRoute(), isTrue);
     await tester.pumpAndSettle();
     expect(_fullControlsOpacity(tester), lessThan(0.1));
 

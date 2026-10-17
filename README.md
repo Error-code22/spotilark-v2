@@ -21,9 +21,9 @@ and [`PLAN.md`](PLAN.md) for the locked foundation decisions and the milestone r
 | M0 Foundation | Boots on phone, theme + router + DB skeleton | ✅ |
 | M1 Library | Real songs in a scrolling list | ✅ |
 | M2 Playback | Tap a song → it plays | ✅ |
-| M3 Player | Minibar ⇄ full player motion, transport, queue | ⬜ |
-| M4 Tabs | Videos / Folders / Artists / Albums + sort + density | ⬜ |
-| M5 Lyrics | Synced LRC overlay, seek-on-tap | ⬜ |
+| M3 Player | Minibar ⇄ full player motion, transport, queue | ✅ |
+| M4 Tabs | Videos / Folders / Artists / Albums + sort + density | ✅ |
+| M5 Lyrics | Synced LRC overlay, seek-on-tap | ✅ |
 | M6 EQ | Real wired EQ (Android) with presets | ⬜ |
 | M7 Video | Fullscreen + landscape playback | ⬜ |
 | M8 Polish | Theme picker, sleep timer, multi-select, notification | ⬜ |

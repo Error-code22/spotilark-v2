@@ -671,3 +671,61 @@ re-sorts live, view style rescales rows, play a song from an album detail → lo
 **Next:** M5 — LRC lyrics overlay (port `groq_lyrics_service.dart` from the predecessor app).
 
 ---
+
+## Session 13 - M5 lyrics (LRC overlay)
+
+**M3 + M4 closed:** user's device run confirmed both ("looks good, proceed") - README rows
+flipped in this session.
+
+**Shipped (Dart-only):** `lib/features/lyrics/` - `lrc_parser.dart` (timestamp variants
+`[mm:ss(.x/.xx/.xxx)]`, multi-timestamp lines, `[offset:±ms]` applied as `time + offset`,
+metadata skip, sort, plain-lyrics fallback, binary-search `activeIndexFor`);
+`lyrics_providers.dart` (`lyricsForTrackProvider`: fetched cache `<docs>/lyrics/<trackId>.lrc`
+(M5b reserved) first, then the `<folder>/<basename>.lrc` sidecar, both resolved on demand -
+no scan coupling, no schema change; `lyricsCacheDirProvider` seam over path_provider).
+UI: `LyricsPage` (Section 6.1: drag handle, "Lyrics" header, auto-scroll toggle,
+itemExtent-based centering 300ms easeOut, tap-to-seek, manual drag suspends follow, plain
+doc = static unseekable list, empty state with sidecar hint, slim bottom transport);
+`InlineLyricLine` (`tv_lyrics_content` under the artist on the full face, 200ms crossfade,
+frozen line while paused). Shell: second panel controller `_lyrics` (same 400ms panel
+curve, mutually exclusive with queue), "Lyrics" pill tab at the player bottom (key
+`lyrics-tab`), back chain = lyrics -> queue -> collapse.
+
+**Deviations from Screen-Spec 6.1 (also in `docs/M5-lyrics-design.md`):** panel is 0.55
+screen height (queue 0.40 - lyrics need reading room; cover+title stay visible on the
+reference device); `iv_info`/`iv_delete`/lyrics search+edit (Sections 9.2/9.3/9.4) omitted
+(no lyric edits exist yet); the inline scrolling block over the cover ships only as the
+single current line; embedded ID3 USLT lyrics and the remote Groq/Genius fetch deferred
+(M5b decision pending with the user).
+
+**Session-13 test-harness findings:**
+
+| Trap | Truth |
+|---|---|
+| Real dart:io inside `testWidgets` | **Hangs forever.** `Directory.systemTemp.createTemp` alone never completes - real-async completions and their microtask hops never drain inside the fake-async zone (sibling of the M4 unmocked-platform-channel trap). Worse: `--timeout` timers are fake in that zone too, so a hang inside testWidgets **never times out** - the suite sits silent instead of failing. Diagnosis recipe that worked: `print` markers around each await + watching `flutter_tester` CPU (frozen = waiting on a future, not looping). Fix: split tests - resolution in PLAIN `test()` (real zone, real IO works), rendering in widget tests with `lyricsForTrackProvider` overridden (zero IO, zero DB). |
+| path_provider in tests | Platform channel; the future never resolves unmocked in widget tests. Extracted `lyricsCacheDirProvider` so tests override the VALUE instead of mocking a channel. |
+| Closed panels stay in the tree | SlideTransition only translates - `find.text('Lyrics')` matched both the pill label and the off-screen page header, failing `tester.tap`. Panel-opening controls need a `ValueKey` (pill: `lyrics-tab`), same lesson as the M3 geometry-not-type asserts. |
+| `flutter test` server socket | Intermittent `errno 10013` or silent pre-launch hang binding `127.0.0.1:0` (checked: NOT Hyper-V excluded port ranges). Not reproducible on demand; retry works - check the output file for progress before assuming a test hang. |
+
+**Tests:** **50/50** (was 20). New: `lrc_parser_test` (20 - every timestamp variant,
+multi-timestamp expansion, offset +/-, metadata skip, sort, plain fallback, active-index
+edges), `lyrics_resolution_test` (4 - sidecar resolve, cache-dir priority, missing -> null,
+unparseable id -> null; real temp files, plain tests), `lyrics_page_test` (4 - active
+highlight from the ticker, position before first line, empty state, plain doc),
+`player_shell_test` +1 (pill opens the page; back closes lyrics -> then collapse; key-based
+finder).
+
+**Status:** `flutter analyze` clean - `flutter test` **50/50**. **Dart-only change - hot
+reload (`r`/`R`) suffices; full `flutter run` only if the app is not already running.**
+On-device checklist: expanded player shows the Lyrics pill at the bottom; tap -> page
+slides up (400ms), empty state + sidecar hint; drop `<song>.lrc` next to `<song>.mp3` in
+any folder, reopen -> synced list with the current line accented and auto-centered; drag
+suspends follow, the toggle re-enables it; tap a line to seek; back closes lyrics, second
+back collapses; queue and lyrics never overlap; single current line under the artist on
+the cover face (crossfades as lines change).
+
+**Next:** M5b decision (port the predecessor's Groq/Genius fetch - needs the user's API
+keys - or defer to M8/v1.1) -> **M6 EQ** (Screen-Spec 6.3: EqualizerEffect wired for
+real, presets, preamp, per-output-device persistence).
+
+---

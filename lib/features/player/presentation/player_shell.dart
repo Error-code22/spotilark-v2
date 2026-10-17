@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../playback/data/playback_providers.dart';
 import 'widgets/full_controls.dart';
+import 'widgets/inline_lyric.dart';
+import 'widgets/lyrics_page.dart';
 import 'widgets/mini_controls.dart';
 import 'widgets/player_seek_bar.dart';
 import 'widgets/queue_panel.dart';
@@ -55,6 +57,14 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     reverseDuration: const Duration(milliseconds: 400),
   );
 
+  /// Lyrics page slide (0 = closed, 1 = open). `show_lyrics` — same motion
+  /// values as the queue (M5).
+  late final AnimationController _lyrics = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 400),
+    reverseDuration: const Duration(milliseconds: 400),
+  );
+
   /// Lark's expand curve — the overshoot spring (y peak 1.25).
   static const _expandCurve = Cubic(0.56, 1.25, 0.6, 1);
 
@@ -63,6 +73,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
 
   bool get _expanded => _t.value > 0.5;
   bool get _queueOpen => _queue.value > 0.5;
+  bool get _lyricsOpen => _lyrics.value > 0.5;
 
   @override
   void initState() {
@@ -83,14 +94,20 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     WidgetsBinding.instance.removeObserver(this);
     _t.dispose();
     _queue.dispose();
+    _lyrics.dispose();
     super.dispose();
   }
 
-  /// System back — Lark's `onBackPressed` chain: close the queue page, then
-  /// collapse to the minibar; returning false hands the press onward (route
-  /// pop under the player, or app exit when nothing else wants it).
+  /// System back — Lark's `onBackPressed` chain: close the topmost page
+  /// (lyrics, then queue), then collapse to the minibar; returning false
+  /// hands the press onward (route pop under the player, or app exit when
+  /// nothing else wants it).
   @override
   Future<bool> didPopRoute() async {
+    if (_lyricsOpen) {
+      _lyrics.reverse();
+      return true;
+    }
     if (_queueOpen) {
       _queue.reverse();
       return true;
@@ -121,7 +138,10 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
   }
 
   void _setExpanded(bool expand) {
-    if (!expand) _queue.reverse();
+    if (!expand) {
+      _queue.reverse();
+      _lyrics.reverse();
+    }
     _t.animateTo(
       expand ? 1.0 : 0.0,
       // Overshoot on the way up (spring feel); a plain ease on the way down —
@@ -132,8 +152,21 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     );
   }
 
+  /// Panels are mutually exclusive (Lark's detail state hosts ONE page):
+  /// opening one closes the other first.
   void _toggleQueue() {
-    _queueOpen ? _queue.reverse() : _queue.forward();
+    if (_queueOpen) {
+      _queue.reverse();
+    } else {
+      _lyrics.reverse();
+      _queue.forward();
+    }
+  }
+
+  void _openLyrics() {
+    if (_lyricsOpen) return;
+    _queue.reverse();
+    _lyrics.forward();
   }
 
   Future<void> _togglePlayPause() async {
@@ -183,7 +216,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     final bottomInset = mq.viewPadding.bottom;
 
     return AnimatedBuilder(
-      animation: Listenable.merge([_t, _queue]),
+      animation: Listenable.merge([_t, _queue, _lyrics]),
       builder: (context, _) {
         final t = _t.value;
         final screen = mq.size;
@@ -318,6 +351,54 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                   ),
                 ),
 
+                // ── lyrics tab (Lark `lyrics_tab_container`: iv_lyrics + ──
+                // tv_lyrics_tab — a draggable/tappable handle at the player
+                // bottom that slides the lyrics page up).
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: bottomInset + 10,
+                  child: IgnorePointer(
+                    ignoring: t < 0.5,
+                    child: Opacity(
+                      opacity: ((t - 0.5) / 0.3).clamp(0.0, 1.0),
+                      child: Center(
+                        child: GestureDetector(
+                          key: const ValueKey('lyrics-tab'),
+                          onTap: _openLyrics,
+                          behavior: HitTestBehavior.opaque,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24,
+                              vertical: 8,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.lyrics,
+                                  size: 18,
+                                  color: theme.colorScheme.onSurface
+                                      .withValues(alpha: 0.6),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Lyrics',
+                                  style: theme.textTheme.labelMedium
+                                      ?.copyWith(
+                                    color: theme.colorScheme.onSurface
+                                        .withValues(alpha: 0.6),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
                 // ── drag surface for collapse (over the whole screen) ──────
                 // Above the content and strip but below the handle/queue; a
                 // tap on the cover does nothing (decompile: no listener).
@@ -383,6 +464,28 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                           .read(audioHandlerProvider)
                           .skipToQueueItem(index),
                       onDismiss: () => _queue.reverse(),
+                    ),
+                  ),
+                ),
+
+                // ── lyrics page (same slide, `show_lyrics`; taller so the ──
+                // list has reading room — cover+title stay visible above).
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: screen.height * 0.55,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 1),
+                      end: Offset.zero,
+                    ).animate(CurvedAnimation(
+                      parent: _lyrics,
+                      curve: _panelCurve,
+                    )),
+                    child: LyricsPage(
+                      itemId: item.id,
+                      onDismiss: () => _lyrics.reverse(),
                     ),
                   ),
                 ),
@@ -578,6 +681,23 @@ class _MorphLayer extends ConsumerWidget {
               style: theme.textTheme.bodySmall?.copyWith(
                 fontSize: Tween<double>(begin: 12, end: 14).transform(tc),
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+              ),
+            ),
+          ),
+        ),
+
+        // M5 — the inline synced lyric (`tv_lyrics_content`): fades in with
+        // the rest of the byline, only on the full player.
+        Positioned(
+          left: 24,
+          right: 24,
+          top: artistRect.bottom + 6,
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: ((tc - 0.5) / 0.3).clamp(0.0, 1.0),
+              child: InlineLyricLine(
+                itemId: item.id,
+                width: screen.width - 48,
               ),
             ),
           ),
