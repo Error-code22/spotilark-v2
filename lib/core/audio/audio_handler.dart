@@ -21,6 +21,15 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// Fires on track advance/auto-advance, not on pause/resume.
   final void Function(int trackId)? _onTrackStarted;
 
+  /// Current Android audio session id — the attach point for the M6
+  /// Equalizer/BassBoost/Virtualizer effects. null until ExoPlayer reports one.
+  int? get androidAudioSessionId => _player.androidAudioSessionId;
+
+  /// Replays the current id immediately, then every change (just_audio backs
+  /// it with a BehaviorSubject, so a late listener still sees the live id).
+  Stream<int?> get androidAudioSessionIdStream =>
+      _player.androidAudioSessionIdStream;
+
   /// Index-change guard so the same emission can't double-count.
   int? _lastCountedIndex;
 

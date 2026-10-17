@@ -2,8 +2,14 @@
 
 import android.Manifest
 import android.content.ContentUris
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.media.audiofx.AudioEffect
+import android.media.audiofx.BassBoost
+import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.Virtualizer
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -16,21 +22,31 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 
 /**
- * MediaStore access for the library (M1 audio scan; M4 video scan + art).
+ * MediaStore access for the library (M1 audio scan; M4 video scan + art) and
+ * the audiofx equalizer stack (M6, `spotilark/equalizer`).
  *
  * All Android-specific scanning lives here, not in Dart (PLAN.md §2.7:
  * platform code only where unavoidable — a MediaStore scan cannot be done in
- * Dart). Dart talks to this through `spotilark/media_store`.
+ * Dart). Dart talks to this through `spotilark/media_store`; the EQ talks
+ * through `spotilark/equalizer`.
  */
 class MainActivity : AudioServiceActivity() {
 
     private val channelName = "spotilark/media_store"
+    private val eqChannelName = "spotilark/equalizer"
     private val reqAudioPermission = 4242
     private val reqVideoPermission = 4243
 
     /** Held while a permission dialog is on screen, resolved in the callback. */
     private var pendingAudioResult: MethodChannel.Result? = null
     private var pendingVideoResult: MethodChannel.Result? = null
+
+    // ── M6 audiofx stack — attached to just_audio's session id (from Dart) ──
+    private var eq: Equalizer? = null
+    private var bb: BassBoost? = null
+    private var vz: Virtualizer? = null
+    private var loudness: LoudnessEnhancer? = null
+    private var eqSessionId: Int = -1
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -47,6 +63,61 @@ class MainActivity : AudioServiceActivity() {
                     "albumArt" -> albumArt(result, (call.arguments as Number).toLong())
                     "videoThumb" -> videoThumb(result, (call.arguments as Number).toLong())
                     else -> result.notImplemented()
+                }
+            }
+
+        // M6 — audio effects. Every mutating call returns the FULL info map,
+        // so Dart re-syncs from one authoritative read instead of replaying
+        // its own optimistic state.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, eqChannelName)
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "attach" -> {
+                            attachEffects((call.arguments as Number).toInt())
+                            result.success(effectInfo())
+                        }
+                        "setEnabled" -> {
+                            eq?.enabled = call.arguments as Boolean
+                            result.success(effectInfo())
+                        }
+                        "setLevels" -> {
+                            val levels = (call.arguments as List<*>).map { (it as Number).toInt() }
+                            val e = eq ?: throw IllegalStateException("not attached")
+                            levels.forEachIndexed { i, mb ->
+                                e.setBandLevel(i.toShort(), mb.toShort())
+                            }
+                            result.success(effectInfo())
+                        }
+                        "setPreset" -> {
+                            val index = (call.arguments as Number).toInt()
+                            val e = eq ?: throw IllegalStateException("not attached")
+                            e.usePreset(index.toShort())
+                            result.success(effectInfo())
+                        }
+                        "setBassBoost" -> {
+                            // No Kotlin property: the getter is getRoundedStrength.
+                            bb?.setStrength((call.arguments as Number).toInt().toShort())
+                            result.success(effectInfo())
+                        }
+                        "setVirtualizer" -> {
+                            vz?.setStrength((call.arguments as Number).toInt().toShort())
+                            result.success(effectInfo())
+                        }
+                        "setPreamp" -> {
+                            // setTargetGain(int mB) vs getTargetGain(): float —
+                            // mismatched types, so no synthetic property either.
+                            loudness?.setTargetGain((call.arguments as Number).toInt())
+                            result.success(effectInfo())
+                        }
+                        "release" -> {
+                            releaseEffects()
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (t: Throwable) {
+                    result.error("eq_error", t.message, null)
                 }
             }
     }
@@ -343,6 +414,136 @@ class MainActivity : AudioServiceActivity() {
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────
+
+    // ── M6 equalizer (audiofx) ─────────────────────────────────────────────
+
+    private var effectsAttached = false
+
+    /**
+     * (Re)creates the four effects against [sessionId]. Every constructor is
+     * guarded: OEMs legitimately refuse BassBoost/Virtualizer/Loudness on
+     * some outputs, and that must degrade the panel, not crash the app.
+     */
+    private fun attachEffects(sessionId: Int) {
+        if (effectsAttached && sessionId == eqSessionId) return
+        releaseEffects()
+        eqSessionId = sessionId
+        try {
+            eq = Equalizer(0, sessionId)
+        } catch (t: Throwable) {
+            eq = null
+        }
+        try {
+            bb = BassBoost(0, sessionId)
+        } catch (t: Throwable) {
+            bb = null
+        }
+        try {
+            vz = Virtualizer(0, sessionId)
+        } catch (t: Throwable) {
+            vz = null
+        }
+        try {
+            loudness = LoudnessEnhancer(sessionId)
+        } catch (t: Throwable) {
+            loudness = null
+        }
+        effectsAttached = true
+        // Standard session broadcast so the system EQ panel (and other apps)
+        // know a music session is effect-capable — usual player hygiene.
+        try {
+            sendBroadcast(
+                Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION)
+                    .putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
+                    .putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                    .putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+            )
+        } catch (t: Throwable) {
+            // Non-fatal: only advisory for third-party panels.
+        }
+    }
+
+    /**
+     * Authoritative snapshot of effect state — the reply shape of every
+     * mutating call. Each field is individually guarded: a broken OEM
+     * getter yields the default, never a channel error.
+     */
+    private fun effectInfo(): Map<String, Any?> {
+        val bandCount = runCatching { eq?.numberOfBands?.toInt() ?: 0 }.getOrDefault(0)
+        return mapOf(
+            "supported" to runCatching { eq != null && eq!!.hasControl() }.getOrDefault(false),
+            "enabled" to runCatching { eq?.enabled ?: false }.getOrDefault(false),
+            "bandCount" to bandCount,
+            "levelRange" to runCatching {
+                eq!!.bandLevelRange.map { it.toInt() }
+            }.getOrDefault(listOf(0, 0)),
+            "centerFreqs" to runCatching {
+                (0 until bandCount).map { eq!!.getCenterFreq(it.toShort()) }
+            }.getOrDefault(emptyList()),
+            "levels" to runCatching {
+                (0 until bandCount).map { eq!!.getBandLevel(it.toShort()).toInt() }
+            }.getOrDefault(emptyList()),
+            "presetIndex" to runCatching { eq?.currentPreset?.toInt() ?: -1 }.getOrDefault(-1),
+            "presets" to runCatching {
+                (0 until (eq?.numberOfPresets ?: 0)).mapNotNull { eq!!.getPresetName(it.toShort()) }
+            }.getOrDefault(emptyList<String>()),
+            "bbSupported" to runCatching {
+                bb != null && bb!!.hasControl() && bb!!.getStrengthSupported()
+            }.getOrDefault(false),
+            "bbStrength" to runCatching { bb?.getRoundedStrength()?.toInt() ?: 0 }.getOrDefault(0),
+            "vzSupported" to runCatching {
+                vz != null && vz!!.hasControl() && vz!!.getStrengthSupported()
+            }.getOrDefault(false),
+            "vzStrength" to runCatching { vz?.getRoundedStrength()?.toInt() ?: 0 }.getOrDefault(0),
+            // LoudnessEnhancer exposes no range getter — the client owns the
+            // preamp slider range (see design doc §3).
+            "preampSupported" to runCatching {
+                loudness != null && loudness!!.hasControl()
+            }.getOrDefault(false),
+            "preampGain" to runCatching { loudness?.getTargetGain()?.toInt() ?: 0 }.getOrDefault(0),
+        )
+    }
+
+    private fun releaseEffects() {
+        if (eqSessionId >= 0) {
+            try {
+                sendBroadcast(
+                    Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION)
+                        .putExtra(AudioEffect.EXTRA_AUDIO_SESSION, eqSessionId)
+                        .putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                )
+            } catch (t: Throwable) {
+                // Advisory only.
+            }
+        }
+        try {
+            eq?.release()
+        } catch (t: Throwable) {
+        }
+        try {
+            bb?.release()
+        } catch (t: Throwable) {
+        }
+        try {
+            vz?.release()
+        } catch (t: Throwable) {
+        }
+        try {
+            loudness?.release()
+        } catch (t: Throwable) {
+        }
+        eq = null
+        bb = null
+        vz = null
+        loudness = null
+        effectsAttached = false
+        eqSessionId = -1
+    }
+
+    override fun onDestroy() {
+        releaseEffects()
+        super.onDestroy()
+    }
 
     private fun stringOrNull(cursor: android.database.Cursor, index: Int): String? =
         if (index < 0 || cursor.isNull(index)) null else cursor.getString(index)

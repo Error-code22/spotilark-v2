@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Equalizer / BassBoost / Virtualizer / LoudnessEnhancer (M6) -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Android 13+: without this the media notification disappears -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Resume playback after reboot / headset button -->

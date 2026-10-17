@@ -67,16 +67,29 @@ class Tracks extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-@DriftDatabase(tables: [Tracks])
+/// Small key-value store for app configuration (M6 first user: the EQ config,
+/// which must survive restarts and be re-applied on every audio session).
+/// Deliberately not a JSON blob column on Tracks or shared_preferences:
+/// PLAN §2 storage is SQLite as the source of truth.
+class AppSettings extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
+@DriftDatabase(tables: [Tracks, AppSettings])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_open());
 
   AppDatabase.forTesting(super.executor);
 
   /// v1 shipped only the M0 placeholder on the developer's own phone.
-  /// v2 is the real schema; v3 adds playCount (M4 "Most played").
+  /// v2 is the real schema; v3 adds playCount (M4 "Most played");
+  /// v4 adds app_settings (M6 EQ persistence).
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -84,12 +97,18 @@ class AppDatabase extends _$AppDatabase {
         onUpgrade: (m, from, to) async {
           if (from < 2) {
             // Drop the placeholder, create the real tables + indexes.
+            // createAll() builds the CURRENT schema, so the additive steps
+            // below must not run afterwards (they'd duplicate columns/tables).
             await m.deleteTable('library_items');
             await m.createAll();
-          }
-          if (from < 3) {
-            // Additive: the scanned library survives.
-            await m.addColumn(tracks, tracks.playCount);
+          } else {
+            if (from < 3) {
+              // Additive: the scanned library survives.
+              await m.addColumn(tracks, tracks.playCount);
+            }
+            if (from < 4) {
+              await m.createTable(appSettings);
+            }
           }
         },
       );

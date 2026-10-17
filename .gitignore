@@ -22,3 +22,9 @@ windows/flutter/ephemeral/
 # Misc
 *.log
 .DS_Store
+
+# Test scratch output (flutter test redirected to file)
+test_out.txt
+eq_test.txt
+sanity.txt
+out*.txt
