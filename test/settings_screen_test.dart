@@ -1,0 +1,137 @@
+// M8a — settings hub UI (Lark §11.1): the theme sheet applies mode + accent
+// to the row live; the sleep-timer dialog arms presets/custom and the row
+// (Lark's `tv_time`) counts down.
+//
+// TRAP: never pumpAndSettle while a sleep timer is armed — each fake second
+// schedules the countdown row's frame, so settle loops until its 10-minute
+// timeout. Use fixed pumps whenever the timer is active; end every test with
+// the timer Off (belt: ProviderScope teardown also disposes the ticker).
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:spotilark/core/db/app_database.dart';
+import 'package:spotilark/core/db/database_provider.dart';
+import 'package:spotilark/features/settings/presentation/settings_screen.dart';
+
+late AppDatabase db;
+
+Future<void> pumpSettings(WidgetTester tester) async {
+  // Phone-shaped surface: the Lark §10 dialog holds 8 rows, and the default
+  // 800×600 test window is far shorter than any real device — without this
+  // the dialog overflows (and its last rows fall outside the hit area).
+  tester.view.physicalSize = const Size(400, 900);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [databaseProvider.overrideWithValue(db)],
+      child: const MaterialApp(home: SettingsScreen()),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Dialog-scoped finder: several labels (e.g. "Off") also live on the rows
+/// behind the dialog, which would make a bare tap ambiguous.
+Finder _inDialog(String text) =>
+    find.descendant(of: find.byType(AlertDialog), matching: find.text(text));
+
+void main() {
+  setUp(() => db = AppDatabase.forTesting(NativeDatabase.memory()));
+  tearDown(() async => db.close());
+
+  testWidgets('theme sheet applies mode and accent to the row', (tester) async {
+    await pumpSettings(tester);
+    expect(find.text('System · Lark Yellow'), findsOneWidget);
+
+    await tester.tap(find.text('Theme'));
+    await tester.pumpAndSettle();
+    expect(find.text('Accent'), findsOneWidget);
+
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sky'));
+    await tester.pumpAndSettle();
+
+    // Dismiss via the barrier.
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('Dark · Sky'), findsOneWidget);
+  });
+
+  testWidgets('sleep timer dialog arms a preset and the row counts down', (
+    tester,
+  ) async {
+    await pumpSettings(tester);
+    expect(find.text('Off'), findsOneWidget);
+
+    await tester.tap(find.text('Sleep timer'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    await tester.tap(_inDialog('15 min'));
+    await tester.pump(); // dialog pops — no settle: the ticker is now live
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('15:00'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('14:59'), findsOneWidget);
+
+    // Reopen while armed — fixed pumps again.
+    await tester.tap(find.text('Sleep timer'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    await tester.tap(_inDialog('Off'));
+    await tester.pump(); // cancel() runs before the pop animation
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(AlertDialog), findsNothing);
+
+    await tester.pump(const Duration(seconds: 5)); // no ghost ticks
+    expect(find.text('Off'), findsOneWidget);
+  });
+
+  testWidgets('custom sleep timer uses steppers and the Set timer button', (
+    tester,
+  ) async {
+    await pumpSettings(tester);
+
+    await tester.tap(find.text('Sleep timer'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(_inDialog('Custom'));
+    await tester.pump();
+    expect(find.text('1 h'), findsOneWidget);
+    expect(find.text('00 m'), findsOneWidget);
+    expect(find.text('Set timer'), findsOneWidget);
+
+    // Two taps on the MINUTE stepper's add (the last Icons.add in order).
+    await tester.tap(find.byIcon(Icons.add).last);
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.add).last);
+    await tester.pump();
+    expect(find.text('02 m'), findsOneWidget);
+
+    await tester.tap(find.text('Set timer'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('1:02:00'), findsOneWidget);
+
+    // Turn it off so no ticker outlives the test.
+    await tester.tap(find.text('Sleep timer'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(_inDialog('Off'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Off'), findsOneWidget);
+  });
+}

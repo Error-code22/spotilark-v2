@@ -59,25 +59,27 @@ class SpotilarkPalette extends ThemeExtension<SpotilarkPalette> {
 class AppTheme {
   AppTheme._();
 
-  static ThemeData light() => _base(
+  static ThemeData light({Color accent = SpotilarkPalette.defaultAccent}) =>
+      _base(
         brightness: Brightness.light,
-        palette: const SpotilarkPalette(
-          accent: SpotilarkPalette.defaultAccent,
-          background: Color(0xFFFFFFFF),
-          surface: Color(0xFFF5F5F5),
-          contentMain: Color(0xDE000000),
-          contentWeak: Color(0x8A000000),
+        palette: SpotilarkPalette(
+          accent: accent,
+          background: const Color(0xFFFFFFFF),
+          surface: const Color(0xFFF5F5F5),
+          contentMain: const Color(0xDE000000),
+          contentWeak: const Color(0x8A000000),
         ),
       );
 
-  static ThemeData dark() => _base(
+  static ThemeData dark({Color accent = SpotilarkPalette.defaultAccent}) =>
+      _base(
         brightness: Brightness.dark,
-        palette: const SpotilarkPalette(
-          accent: SpotilarkPalette.defaultAccent,
-          background: Color(0xFF121212),
-          surface: Color(0xFF1E1E1E),
-          contentMain: Color(0xFFFFFFFF),
-          contentWeak: Color(0xB3FFFFFF),
+        palette: SpotilarkPalette(
+          accent: accent,
+          background: const Color(0xFF121212),
+          surface: const Color(0xFF1E1E1E),
+          contentMain: const Color(0xFFFFFFFF),
+          contentWeak: const Color(0xB3FFFFFF),
         ),
       );
 

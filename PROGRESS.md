@@ -916,3 +916,42 @@ coverage, back → portrait with minibar restored).
 persistence, theme picker, sleep timer, multi-select, notification polish,
 video Rotate button + more-sheet + seek arcs (deferred list in the M7 doc).
 Then M9 signed APK.
+
+## Session 17 - M8a: settings cluster (sort/density/theme/sleep timer)
+
+M8 is phased like M6 (plan in `docs/M8-polish-design.md`: **M8a** settings
+cluster → **M8b** playlists → **M8c** multi-select + A–Z rail → **M8d**
+lyrics fetch (M5b port) → **M8e** video deferred bits). All-Dart — no
+Kotlin/Gradle changes, so M7's device run covers M8a too.
+
+**M8a shipped:** `AppSettingsStore` (thin kv helper over the v4
+`app_settings` table; reads/writes are convenience-only, never fatal).
+Per-tab sort + density + `ThemeMode` + accent now persist (key
+`settings.sort.<tab>`, `settings.density`, `settings.theme.mode`,
+`settings.theme.accent` — accent persists BY NAME, never a hex). Settings
+hub rebuilt to Lark §11.1 sections (Personalize/About, honest rows only);
+Theme row → bottom sheet (System/Light/Dark segmented + 7 accent swatches,
+Lark Yellow factory default) wired into `AppTheme.light/dark(accent:)` and
+`SpotilarkApp`. Sleep timer per Lark §10: presets Off/15/30/45/60/90 +
+Custom (hour/min steppers) + End-of-track (predecessor parity — Lark §10
+has no such row), live `tv_time` countdown on the row, kv scheme key
+`sleep.timer` `{deadlineUtcMs, endOfTrack}` restored at boot (`SpotilarkApp`
+`ref.read`s it once — activate, never watch). Expiry pauses via
+`audioHandlerProvider.pause()`. Approximation documented: end-of-track
+detects the SUCCESSOR MediaItem starting (no handler completion event), so
+a backward skip also trips it.
+
+**Tests:** **88/88** (was 74). New: `settings_persistence_test` (5),
+`sleep_timer_test` (6), `settings_screen_test` (3). `flutter analyze` clean.
+
+### Traps (session 17)
+
+| Area | Trap + fix |
+|---|---|
+| **Riverpod 3 element pause (probe-verified)** | `ref.listen(streamProvider, …)` inside a **Notifier's build** delivered **zero events** when the listening provider itself had no active listeners (`ref.read` keep-alive ≠ listened): the upstream element pauses its stream subscription before its first event — same family as the S14 `.future` trap, but it silently killed end-of-track. Fix: always-on features subscribe RAW to the source stream. Added `PlaybackHandler.mediaItemStream` (a `Stream<MediaItem?>` seam — typed wide so test fakes never need rxdart's `BehaviorSubject`); `VideoEngine`-style seam precedent. |
+| Fire-and-forget restore | The restore only starts when the provider is FIRST read — a `container()` that isn't primed before `pumpEventQueue()` reads the default at the assertion (accent test failed exactly this way). Prime with one read, then flush. |
+| `databaseProvider` un-overridden | It does NOT throw: it lazily builds a **real** drift_flutter DB → `path_provider` needs `ServicesBinding` → the error escapes `LazyDatabase`'s future chain **outside** any try/catch (plus drift's multiple-database warning). Degrade tests must `databaseProvider.overrideWith((ref) => throw …)`. |
+| Timer vs `pumpAndSettle` | With the 1s countdown ticker armed, every fake second schedules a frame → `pumpAndSettle` loops to its 10-minute timeout. Fixed pumps while armed; every test ends with `cancel()`/Off (ProviderScope teardown also disposes the ticker). |
+| Fake clock vs `DateTime.now()` | `tester.pump` fires timers **without** moving wall time, so pure wall-clock countdowns can't be driven in tests. `_tick` takes `min(deadline - now, remainingMs - 1000)`: wall clock stays the authority (device sleep/doze self-corrects) while each fire decays exactly 1s (deterministic tests, monotonic display). |
+| Dialog geometry | Lark §10 as 8 rows overflows the default 800×600 test surface (384px dialog cap) and would break short devices → `SingleChildScrollView` belt + phone-shaped test viewport (400×900, `tester.view.reset` teardown). The custom-steppers `Row` was 304px in a 272px content box (would also overflow a 360-wide phone) → `Wrap` + compact 32px buttons (an overflowing Row paints off-clip and **breaks hit-testing** — taps land on dialog background). |
+| `library_private_types_in_public_api` | A top-level `late _FakeHandler handler;` trips it — name private top-level vars with `_` (`_handler`). |

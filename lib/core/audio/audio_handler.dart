@@ -25,6 +25,13 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// Equalizer/BassBoost/Virtualizer effects. null until ExoPlayer reports one.
   int? get androidAudioSessionId => _player.androidAudioSessionId;
 
+  /// Narrow [Stream] seam over the session's `mediaItem` subject for
+  /// subscribers that must NOT be pausable by Riverpod's element-pause
+  /// semantics (M8a sleep timer — it survives even when no provider
+  /// listens). Typed as [Stream] so test fakes can implement it without
+  /// touching rxdart types.
+  Stream<MediaItem?> get mediaItemStream => mediaItem;
+
   /// Replays the current id immediately, then every change (just_audio backs
   /// it with a BehaviorSubject, so a late listener still sees the live id).
   Stream<int?> get androidAudioSessionIdStream =>
@@ -42,8 +49,10 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   ///
   /// Uses AudioPlayer.setAudioSources (the non-deprecated replacement for
   /// wrapping sources in a ConcatenatingAudioSource).
-  Future<void> setQueueAndPlay(List<MediaItem> items,
-      {int startIndex = 0}) async {
+  Future<void> setQueueAndPlay(
+    List<MediaItem> items, {
+    int startIndex = 0,
+  }) async {
     if (items.isEmpty) return;
 
     // Tell the OS what's coming (notification next/prev + queue UI).
@@ -158,17 +167,21 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   @override
   Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) =>
       // none → off; all/group → shuffled (group is unimplemented upstream).
-      _player.setShuffleModeEnabled(shuffleMode != AudioServiceShuffleMode.none);
+      _player.setShuffleModeEnabled(
+        shuffleMode != AudioServiceShuffleMode.none,
+      );
 
   @override
   Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) =>
-      _player.setLoopMode(const {
-        AudioServiceRepeatMode.none: LoopMode.off,
-        AudioServiceRepeatMode.one: LoopMode.one,
-        AudioServiceRepeatMode.all: LoopMode.all,
-        // REPEAT_MODE_GROUP is unimplemented in audio_service; map to all.
-        AudioServiceRepeatMode.group: LoopMode.all,
-      }[repeatMode]!);
+      _player.setLoopMode(
+        const {
+          AudioServiceRepeatMode.none: LoopMode.off,
+          AudioServiceRepeatMode.one: LoopMode.one,
+          AudioServiceRepeatMode.all: LoopMode.all,
+          // REPEAT_MODE_GROUP is unimplemented in audio_service; map to all.
+          AudioServiceRepeatMode.group: LoopMode.all,
+        }[repeatMode]!,
+      );
 
   // ── Queue navigation ─────────────────────────────────────────────────────
   // BaseAudioHandler ships EMPTY no-op bodies for these three (0.18.19:
@@ -211,8 +224,9 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 /// Init point, called once from `main()` before `runApp`. [onTrackStarted]
 /// wires play counting into drift (M4) without the handler knowing about the
 /// database.
-Future<PlaybackHandler> initAudioService(
-    {void Function(int trackId)? onTrackStarted}) {
+Future<PlaybackHandler> initAudioService({
+  void Function(int trackId)? onTrackStarted,
+}) {
   return AudioService.init(
     builder: () => PlaybackHandler(onTrackStarted: onTrackStarted),
     config: const AudioServiceConfig(

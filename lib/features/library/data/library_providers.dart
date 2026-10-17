@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/db/app_database.dart';
+import '../../../../core/db/app_settings_store.dart';
 import '../../../../core/db/database_provider.dart';
 import '../../../../core/db/library_sort.dart';
 import 'library_repository.dart';
@@ -65,38 +66,96 @@ final tracksProvider = StreamProvider<List<Track>>((ref) {
 /// default; back at any other tab returns here (Q5).
 enum LibraryTab { video, music, playlists, folder, artists, albums }
 
-/// Per-tab sort choice — in-memory for v1; M8 persists it (Lark: MMKV).
+/// Per-tab sort choice — persisted per-tab since M8a (Lark persists all six;
+/// key `settings.sort.<tab>`, value = enum name). Restore is fire-and-forget
+/// after build: a slow/failed read just means defaults for a moment, never a
+/// blocked list (M6 EQ pattern).
 final tabSortProvider =
     NotifierProvider<TabSortController, Map<LibraryTab, LibrarySort>>(
-        TabSortController.new);
+      TabSortController.new,
+    );
 
 class TabSortController extends Notifier<Map<LibraryTab, LibrarySort>> {
+  static const _keyPrefix = 'settings.sort.';
+
   @override
-  Map<LibraryTab, LibrarySort> build() => const {
-        LibraryTab.music: LibrarySort.aToZ,
-        LibraryTab.video: LibrarySort.newest,
-        LibraryTab.playlists: LibrarySort.aToZ,
-        LibraryTab.folder: LibrarySort.aToZ,
-        LibraryTab.artists: LibrarySort.aToZ,
-        LibraryTab.albums: LibrarySort.aToZ,
-      };
+  Map<LibraryTab, LibrarySort> build() {
+    _restore();
+    return const {
+      LibraryTab.music: LibrarySort.aToZ,
+      LibraryTab.video: LibrarySort.newest,
+      LibraryTab.playlists: LibrarySort.aToZ,
+      LibraryTab.folder: LibrarySort.aToZ,
+      LibraryTab.artists: LibrarySort.aToZ,
+      LibraryTab.albums: LibrarySort.aToZ,
+    };
+  }
+
+  Future<void> _restore() async {
+    try {
+      final store = AppSettingsStore(ref.read(databaseProvider));
+      final restored = <LibraryTab, LibrarySort>{};
+      for (final tab in LibraryTab.values) {
+        final name = await store.get('$_keyPrefix${tab.name}');
+        final sort = LibrarySort.values.asNameMap()[name];
+        if (sort != null) restored[tab] = sort;
+      }
+      if (restored.isEmpty) return;
+      state = {...state, ...restored};
+    } catch (_) {
+      // Defaults stand.
+    }
+  }
 
   LibrarySort forTab(LibraryTab tab) => state[tab] ?? LibrarySort.aToZ;
 
   void set(LibraryTab tab, LibrarySort sort) {
     state = {...state, tab: sort};
+    try {
+      AppSettingsStore(
+        ref.read(databaseProvider),
+      ).set('$_keyPrefix${tab.name}', sort.name).catchError((_) {});
+    } catch (_) {
+      // In-memory choice still applies for this session.
+    }
   }
 }
 
-/// Global row density (Lark's view style). In-memory for v1; M8 persists.
-final densityProvider =
-    NotifierProvider<DensityController, ListDensity>(DensityController.new);
+/// Global row density (Lark's view style). Persisted since M8a (key
+/// `settings.density`).
+final densityProvider = NotifierProvider<DensityController, ListDensity>(
+  DensityController.new,
+);
 
 class DensityController extends Notifier<ListDensity> {
-  @override
-  ListDensity build() => ListDensity.medium;
+  static const _key = 'settings.density';
 
-  void set(ListDensity density) => state = density;
+  @override
+  ListDensity build() {
+    _restore();
+    return ListDensity.medium;
+  }
+
+  Future<void> _restore() async {
+    try {
+      final name = await AppSettingsStore(ref.read(databaseProvider)).get(_key);
+      final density = ListDensity.values.asNameMap()[name];
+      if (density != null && density != state) state = density;
+    } catch (_) {
+      // Defaults stand.
+    }
+  }
+
+  void set(ListDensity density) {
+    state = density;
+    try {
+      AppSettingsStore(
+        ref.read(databaseProvider),
+      ).set(_key, density.name).catchError((_) {});
+    } catch (_) {
+      // In-memory choice still applies for this session.
+    }
+  }
 }
 
 /// Videos tab feed. Re-subscribes when the sort changes (tabSortProvider).
@@ -130,10 +189,10 @@ final foldersProvider = StreamProvider<List<FolderGroup>>((ref) {
 
 /// Detail-screen feed: songs inside one artist/album/folder group.
 /// autoDispose — the query only matters while its screen is on top.
-final groupTracksProvider =
-    StreamProvider.autoDispose.family<List<Track>, GroupQuery>((ref, query) {
-  return ref.watch(libraryRepositoryProvider).watchGroupTracks(query);
-});
+final groupTracksProvider = StreamProvider.autoDispose
+    .family<List<Track>, GroupQuery>((ref, query) {
+      return ref.watch(libraryRepositoryProvider).watchGroupTracks(query);
+    });
 
 /// Whether the Videos tab may query MediaStore video (Android 13+ needs its
 /// own grant). The tab calls `ref.invalidate(videoPermissionProvider)` after

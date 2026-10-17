@@ -10,6 +10,7 @@ import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
 import 'features/player/presentation/player_shell.dart';
 import 'features/playback/data/playback_providers.dart';
+import 'features/settings/data/settings_providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -51,12 +52,16 @@ class SpotilarkApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final accent = ref.watch(accentProvider).color;
+    // Activate (never watch — no per-second rebuild) so a persisted sleep
+    // timer re-arms at boot even if Settings is never opened this session.
+    ref.read(sleepTimerProvider);
 
     return MaterialApp.router(
       title: 'Spotilark',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+      theme: AppTheme.light(accent: accent),
+      darkTheme: AppTheme.dark(accent: accent),
       themeMode: themeMode,
       routerConfig: router,
       // The minibar/full-player lives ABOVE the router (app-wide, like

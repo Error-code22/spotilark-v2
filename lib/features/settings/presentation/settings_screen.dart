@@ -1,17 +1,24 @@
+// M8a — Settings hub, rebuilt to Lark §11.1 (`SettingsFragment`) structure:
+// sectioned rows, only ones backed by real features (project rule: honest
+// absence over fake rows — cloud/language/notification-guide rows are v2+).
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../data/settings_providers.dart';
 
-/// M0 placeholder for Settings. The real settings tree (theme picker, sort,
-/// density, sleep timer, EQ, lyrics — PLAN.md §4.1 row 10) lands in M8.
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(themeModeProvider);
+    final accent = ref.watch(accentProvider);
+    final timer = ref.watch(sleepTimerProvider);
+    final palette = Theme.of(context).extension<SpotilarkPalette>();
 
     return Scaffold(
       appBar: AppBar(
@@ -23,39 +30,429 @@ class SettingsScreen extends ConsumerWidget {
       ),
       body: ListView(
         children: [
-          const ListTile(
-            title: Text('Theme'),
-            subtitle: Text('M8 will add the full theme + accent picker'),
+          const _SectionHeader('Personalize'),
+          ListTile(
+            leading: Icon(Icons.palette_outlined, color: accent.color),
+            title: const Text('Theme'),
+            subtitle: Text('${_modeLabel(mode)} · ${accent.name}'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showModalBottomSheet<void>(
+              context: context,
+              builder: (_) => const _ThemeSheet(),
+            ),
           ),
-          RadioGroup<ThemeMode>(
-            groupValue: mode,
-            onChanged: (m) =>
-                ref.read(themeModeProvider.notifier).set(m ?? mode),
-            child: const Column(
-              children: [
-                RadioListTile<ThemeMode>(
-                  value: ThemeMode.system,
-                  title: Text('System'),
-                ),
-                RadioListTile<ThemeMode>(
-                  value: ThemeMode.light,
-                  title: Text('Light'),
-                ),
-                RadioListTile<ThemeMode>(
-                  value: ThemeMode.dark,
-                  title: Text('Dark'),
-                ),
-              ],
+          ListTile(
+            leading: Icon(
+              timer.active ? Icons.bedtime : Icons.bedtime_outlined,
+              color: accent.color,
+            ),
+            title: const Text('Sleep timer'),
+            subtitle: Text(timer.active ? timer.label : 'Off'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (_) => const _SleepTimerDialog(),
             ),
           ),
           const Divider(),
-          const ListTile(
-            title: Text('Spotilark'),
-            subtitle: Text('v0.0.1 (M0 — Foundation)'),
-            leading: Icon(Icons.music_note),
+          const _SectionHeader('About'),
+          ListTile(
+            leading: Icon(Icons.info_outline, color: palette?.accent),
+            title: const Text('Spotilark'),
+            subtitle: const Text('0.1.0 (M8)'),
           ),
         ],
       ),
+    );
+  }
+
+  static String _modeLabel(ThemeMode mode) => switch (mode) {
+    ThemeMode.system => 'System',
+    ThemeMode.light => 'Light',
+    ThemeMode.dark => 'Dark',
+  };
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+      child: Text(
+        title,
+        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+          color: Theme.of(context).textTheme.bodySmall?.color,
+        ),
+      ),
+    );
+  }
+}
+
+// ── Theme sheet (Lark §11.1 theme row → trimmed theme picker) ──────────────
+
+class _ThemeSheet extends ConsumerWidget {
+  const _ThemeSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(themeModeProvider);
+    final accent = ref.watch(accentProvider);
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Theme',
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<ThemeMode>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: ThemeMode.system,
+                  label: Text('System'),
+                  icon: Icon(Icons.brightness_auto),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.light,
+                  label: Text('Light'),
+                  icon: Icon(Icons.light_mode),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.dark,
+                  label: Text('Dark'),
+                  icon: Icon(Icons.dark_mode),
+                ),
+              ],
+              selected: {mode},
+              onSelectionChanged: (s) =>
+                  ref.read(themeModeProvider.notifier).set(s.first),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'Accent',
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: Theme.of(context).hintColor,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                for (final option in Accents.all)
+                  _AccentSwatch(
+                    option: option,
+                    selected: option.name == accent.name,
+                    onTap: () => ref.read(accentProvider.notifier).set(option),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AccentSwatch extends StatelessWidget {
+  const _AccentSwatch({
+    required this.option,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AccentOption option;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedBorder = Border.all(
+      color: selected
+          ? Theme.of(context).colorScheme.onSurface
+          : Colors.transparent,
+      width: 2,
+    );
+    return SizedBox(
+      width: 64,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: option.color,
+                  shape: BoxShape.circle,
+                  border: selectedBorder,
+                ),
+                child: selected
+                    ? Icon(
+                        Icons.check,
+                        color: Theme.of(context).colorScheme.surface,
+                      )
+                    : null,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                option.name,
+                style: Theme.of(context).textTheme.labelSmall,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Sleep timer dialog (Lark §10 fragment_sleep_timer as a dialog) ──────────
+
+enum _SleepChoice { off, c15, c30, c45, c60, c90, endOfTrack, custom }
+
+class _SleepTimerDialog extends ConsumerStatefulWidget {
+  const _SleepTimerDialog();
+
+  @override
+  ConsumerState<_SleepTimerDialog> createState() => _SleepTimerDialogState();
+}
+
+class _SleepTimerDialogState extends ConsumerState<_SleepTimerDialog> {
+  _SleepChoice _selection = _SleepChoice.off;
+  int _customHour = 1;
+  int _customMinute = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Preselect what's running so the current state shows as checked (Lark
+    // rows carry check state).
+    final timer = ref.read(sleepTimerProvider);
+    if (timer.endOfTrack) {
+      _selection = _SleepChoice.endOfTrack;
+    } else if (timer.deadlineUtcMs != null) {
+      final seconds = (timer.remainingMs ~/ 1000).clamp(0, 359999);
+      const presets = {
+        900: _SleepChoice.c15,
+        1800: _SleepChoice.c30,
+        2700: _SleepChoice.c45,
+        3600: _SleepChoice.c60,
+        5400: _SleepChoice.c90,
+      };
+      var matched = _SleepChoice.custom;
+      for (final entry in presets.entries) {
+        if ((seconds - entry.key).abs() < 60) matched = entry.value;
+      }
+      _selection = matched;
+      if (matched == _SleepChoice.custom) {
+        _customHour = seconds ~/ 3600;
+        _customMinute = (seconds % 3600) ~/ 60;
+      }
+    }
+  }
+
+  void _apply(_SleepChoice choice) {
+    final notifier = ref.read(sleepTimerProvider.notifier);
+    switch (choice) {
+      case _SleepChoice.off:
+        notifier.cancel();
+      case _SleepChoice.c15:
+        notifier.setDuration(const Duration(minutes: 15));
+      case _SleepChoice.c30:
+        notifier.setDuration(const Duration(minutes: 30));
+      case _SleepChoice.c45:
+        notifier.setDuration(const Duration(minutes: 45));
+      case _SleepChoice.c60:
+        notifier.setDuration(const Duration(minutes: 60));
+      case _SleepChoice.c90:
+        notifier.setDuration(const Duration(minutes: 90));
+      case _SleepChoice.endOfTrack:
+        notifier.setEndOfTrack();
+      case _SleepChoice.custom:
+        return; // waits for the Start button
+    }
+    Navigator.of(context).maybePop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Sleep timer'),
+      content: SingleChildScrollView(
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RadioGroup<_SleepChoice>(
+                groupValue: _selection,
+                onChanged: (v) {
+                  if (v == null) return;
+                  if (v == _SleepChoice.custom) {
+                    setState(() => _selection = _SleepChoice.custom);
+                  } else {
+                    _apply(v);
+                  }
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    RadioListTile<_SleepChoice>(
+                      value: _SleepChoice.off,
+                      title: const Text('Off'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    RadioListTile<_SleepChoice>(
+                      value: _SleepChoice.c15,
+                      title: const Text('15 min'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    RadioListTile<_SleepChoice>(
+                      value: _SleepChoice.c30,
+                      title: const Text('30 min'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    RadioListTile<_SleepChoice>(
+                      value: _SleepChoice.c45,
+                      title: const Text('45 min'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    RadioListTile<_SleepChoice>(
+                      value: _SleepChoice.c60,
+                      title: const Text('60 min'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    RadioListTile<_SleepChoice>(
+                      value: _SleepChoice.c90,
+                      title: const Text('90 min'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    RadioListTile<_SleepChoice>(
+                      value: _SleepChoice.endOfTrack,
+                      title: const Text('End of track'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    RadioListTile<_SleepChoice>(
+                      value: _SleepChoice.custom,
+                      title: const Text('Custom'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ],
+                ),
+              ),
+              if (_selection == _SleepChoice.custom) ...[
+                const SizedBox(height: 8),
+                // Wrap, not Row: two steppers side by side exceed the dialog
+                // width on narrow phones (400-wide test + 360-wide devices) —
+                // a Row would overflow-paint and break hit-testing.
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    _Stepper(
+                      label: '$_customHour h',
+                      onRemove: () => setState(
+                        () => _customHour = (_customHour - 1).clamp(0, 12),
+                      ),
+                      onAdd: () => setState(
+                        () => _customHour = (_customHour + 1).clamp(0, 12),
+                      ),
+                    ),
+                    _Stepper(
+                      label: '${_customMinute.toString().padLeft(2, '0')} m',
+                      onRemove: () => setState(
+                        () => _customMinute = (_customMinute - 1).clamp(0, 59),
+                      ),
+                      onAdd: () => setState(
+                        () => _customMinute = (_customMinute + 1).clamp(0, 59),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).maybePop(),
+          child: const Text('Cancel'),
+        ),
+        if (_selection == _SleepChoice.custom)
+          FilledButton(
+            onPressed: () {
+              ref
+                  .read(sleepTimerProvider.notifier)
+                  .setDuration(
+                    Duration(hours: _customHour, minutes: _customMinute),
+                  );
+              Navigator.of(context).maybePop();
+            },
+            child: const Text('Set timer'),
+          ),
+      ],
+    );
+  }
+}
+
+class _Stepper extends StatelessWidget {
+  const _Stepper({
+    required this.label,
+    required this.onRemove,
+    required this.onAdd,
+  });
+
+  final String label;
+  final VoidCallback onRemove;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    // 108px per stepper (32+44+32): two fit the 272px dialog content side by
+    // side on the narrowest phone; the parent Wrap keeps them on one line.
+    final buttonStyle = IconButton.styleFrom(minimumSize: const Size(32, 32));
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton.outlined(
+          onPressed: onRemove,
+          icon: const Icon(Icons.remove, size: 18),
+          style: buttonStyle,
+        ),
+        SizedBox(
+          width: 44,
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        IconButton.outlined(
+          onPressed: onAdd,
+          icon: const Icon(Icons.add, size: 18),
+          style: buttonStyle,
+        ),
+      ],
     );
   }
 }
