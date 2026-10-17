@@ -205,7 +205,7 @@ lib/
 | 4 | **Minibar → full player** | the Lark MotionLayout state machine, rebuilt as one `AnimationController` |
 | 5 | **Playlists** | create, add/remove, reorder (drag), smart (Liked / Recently played) |
 | 6 | **Synced lyrics (LRC)** | parse, auto-scroll, tap-to-seek, offset nudge (±) |
-| 6b | **AI lyrics sync (optional, BYOK)** | Groq Whisper transcription + word-level alignment (§4.1b). Degrades gracefully to plain LRC lookup when no key |
+| 6b | **AI lyrics sync (optional, BYOK)** | Groq Whisper transcription + word-level alignment (§4.1b). Degrades gracefully to plain LRC lookup when no key. **Superseded 2026-10-17 (user decision): port scheduled for M8 / v1.1 — M5 shipped offline LRC only; the `lyrics/<trackId>.lrc` cache path it would write already exists and is resolver-first** |
 | 7 | **EQ — wired** | Android audiofx: bands + preamp + BassBoost + Virtualizer + presets |
 | 8 | **Video playback** | inline + fullscreen + landscape, via media_kit |
 | 9 | **Local search** | across title/artist/album/folder |

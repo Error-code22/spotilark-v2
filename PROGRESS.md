@@ -728,4 +728,8 @@ the cover face (crossfades as lines change).
 keys - or defer to M8/v1.1) -> **M6 EQ** (Screen-Spec 6.3: EqualizerEffect wired for
 real, presets, preamp, per-output-device persistence).
 
+**Session 13 addendum (user decision):** M5b **deferred to M8 / v1.1** - v1 stays
+offline-first (sidecar LRC is complete for it); recorded as a supersede note on PLAN
+work-package 6b. **M6 EQ is next.**
+
 ---
