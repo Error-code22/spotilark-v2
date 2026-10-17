@@ -458,3 +458,35 @@ brings the app foreground first, so normal use is fine — revisit at M8 polish.
 **Next:** Confirm tap-to-play + lock-screen notification on device → **M2 closed** → M3 Player.
 
 ---
+
+## 2026-10-17 — Session 9c: notification prev/next were dead (missing handler overrides)
+
+**Symptom (user, device):** notification shows, play/pause works, prev/next do nothing.
+
+**Root cause — three more empty no-ops in audio_service, found by reading 0.18.19 source:**
+
+| Method | BaseAudioHandler default | Effect |
+|---|---|---|
+| `skipToNext()` | `async {}` (L3142) | button press → nothing |
+| `skipToQueueItem(int)` | `async {}` (L3154) | `QueueHandler._skip` routes here → nothing |
+
+`QueueHandler` only *re-routes* `skipToNext` → `_skip(1)` → `skipToQueueItem(index+1)`; its own
+doc comment says `skipToQueueItem` "**should be overridden** to actually move the player". M2
+overrode `play`/`pause`/`seek` but never these three — so the whole chain ended in empty bodies.
+
+**Fix (`924387a`)** — `PlaybackHandler` now overrides all three, delegating to just_audio
+(`seekToNext()` = `if (hasNext) seek(Duration.zero, index: nextIndex)`, bounds-checked by the
+player). No `super` calls: QueueHandler's chain would re-dispatch back into these overrides and
+**double-advance**. Announcement is automatic — each seek emits a playback event →
+`_broadcastState` refreshes queueIndex/position, `currentIndexStream` announces the new MediaItem.
+
+**Lesson (audio_service rule of thumb):** `BaseAudioHandler`'s *transport* methods are no-ops by
+design — **every** control you put in the notification `controls:` list needs a matching override
+in the handler, or the button is silently dead. M2 shipped `MediaControl.skipToPrevious/Next` in
+the controls list without handlers — a violation of that rule. When adding shuffle/repeat/rate
+controls (M6 EQ / M8 polish), remember each one = controls entry **plus** handler override.
+
+**Verified:** `flutter analyze` clean · `flutter test` 3/3. Dart-only change → hot reload
+sufficient, no rebuild. **Blocked on:** user confirming prev/next on device → **M2 closed**.
+
+---
