@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/db/app_database.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/format.dart';
 
 /// One row in a song list: cover + title + artist.
 ///
@@ -48,13 +49,9 @@ class SongTile extends StatelessWidget {
     );
   }
 
-  static String formatDuration(int ms) {
-    if (ms <= 0) return '';
-    final totalSeconds = ms ~/ 1000;
-    final minutes = totalSeconds ~/ 60;
-    final seconds = totalSeconds % 60;
-    return '$minutes:${seconds.toString().padLeft(2, '0')}';
-  }
+  /// [ms] → `m:ss`. Delegates to the shared formatter (core/utils/format.dart)
+  /// so library rows, seek bar and queue can never drift apart.
+  static String formatDuration(int ms) => formatDurationMs(ms);
 
   @override
   Widget build(BuildContext context) {

@@ -132,6 +132,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               ref.read(libraryControllerProvider.notifier).rescan(),
           child: ListView.builder(
             physics: const AlwaysScrollableScrollPhysics(),
+            // The shell injects +minibarHeight into bottom padding while a
+            // track is loaded (static, so no per-frame rebuilds) — honour it
+            // so the last row never hides under the minibar.
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.paddingOf(context).bottom + 16,
+            ),
             itemCount: list.length,
             itemBuilder: (context, index) {
               final track = list[index];

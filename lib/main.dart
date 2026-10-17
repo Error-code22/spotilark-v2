@@ -5,6 +5,7 @@ import 'core/audio/audio_handler.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
+import 'features/player/presentation/player_shell.dart';
 import 'features/playback/data/playback_providers.dart';
 
 Future<void> main() async {
@@ -44,6 +45,11 @@ class SpotilarkApp extends ConsumerWidget {
       darkTheme: AppTheme.dark(),
       themeMode: themeMode,
       routerConfig: router,
+      // The minibar/full-player lives ABOVE the router (app-wide, like
+      // Lark's player fragment hosted in the activity). It injects the
+      // minibar-height bottom inset into the content's MediaQuery.
+      builder: (context, child) =>
+          PlayerShell(child: child ?? const SizedBox.shrink()),
     );
   }
 }

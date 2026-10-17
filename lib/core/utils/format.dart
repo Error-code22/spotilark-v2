@@ -1,0 +1,17 @@
+/// Duration formatting shared by the library rows, minibar ring, seek bar and
+/// queue (PLAN.md §3: no per-feature duplicates of helpers).
+library;
+
+/// `m:ss` — always minutes:seconds, even past an hour (`60:00`, matching the
+/// behaviour enshrined by the SongTile tests and Lark's row format).
+/// Returns '' for zero/negative durations (empty before the first tick).
+String formatDuration(Duration duration) {
+  if (duration <= Duration.zero) return '';
+  final totalSeconds = duration.inSeconds;
+  final minutes = totalSeconds ~/ 60;
+  final seconds = totalSeconds % 60;
+  return '$minutes:${seconds.toString().padLeft(2, '0')}';
+}
+
+/// Convenience overload for millisecond sources (drift's `durationMs`).
+String formatDurationMs(int millis) => formatDuration(Duration(milliseconds: millis));

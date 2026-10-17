@@ -99,6 +99,16 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         bufferedPosition: event.bufferedPosition,
         speed: _player.speed,
         queueIndex: event.currentIndex,
+        // Mirror just_audio's modes into the session so the notification's
+        // shuffle/repeat affordances stay truthful (M3 mode cycle).
+        shuffleMode: _player.shuffleModeEnabled
+            ? AudioServiceShuffleMode.all
+            : AudioServiceShuffleMode.none,
+        repeatMode: const {
+          LoopMode.off: AudioServiceRepeatMode.none,
+          LoopMode.one: AudioServiceRepeatMode.one,
+          LoopMode.all: AudioServiceRepeatMode.all,
+        }[_player.loopMode]!,
       ),
     );
   }
@@ -113,6 +123,25 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> seek(Duration position) => _player.seek(position);
+
+  // ── Repeat / shuffle (M3 mode cycle: shuffle → all → single → shuffle) ──
+  // just_audio owns the real behaviour (LoopMode.one repeats the current
+  // source; shuffle reorders seekToNext/Previous via effectiveIndices).
+
+  @override
+  Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) =>
+      // none → off; all/group → shuffled (group is unimplemented upstream).
+      _player.setShuffleModeEnabled(shuffleMode != AudioServiceShuffleMode.none);
+
+  @override
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) =>
+      _player.setLoopMode(const {
+        AudioServiceRepeatMode.none: LoopMode.off,
+        AudioServiceRepeatMode.one: LoopMode.one,
+        AudioServiceRepeatMode.all: LoopMode.all,
+        // REPEAT_MODE_GROUP is unimplemented in audio_service; map to all.
+        AudioServiceRepeatMode.group: LoopMode.all,
+      }[repeatMode]!);
 
   // ── Queue navigation ─────────────────────────────────────────────────────
   // BaseAudioHandler ships EMPTY no-op bodies for these three (0.18.19:

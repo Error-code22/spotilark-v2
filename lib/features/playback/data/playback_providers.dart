@@ -30,10 +30,77 @@ final isPlayingProvider = Provider<bool>((ref) {
   return state.value?.playing ?? false;
 });
 
-/// The queue the session is working through.
-final queueProvider = Provider<List<MediaItem>>((ref) {
-  return ref.watch(audioHandlerProvider).queue.value;
+/// The queue the session is working through. Stream (not a value read) so the
+/// queue panel re-announces when the playlist changes (M3).
+final queueProvider = StreamProvider<List<MediaItem>>((ref) {
+  return ref.watch(audioHandlerProvider).queue;
 });
+
+/// Position ticker for the progress UI (seek bar, minibar ring).
+///
+/// 250 ms period (4 Hz) — the ONE deliberate tick in the app, scoped by
+/// autoDispose so it exists only while a progress widget is on screen (PLAN.md
+/// §2.4: screens read streams; nothing observes this except the two widgets
+/// that draw pixels from it). Reads the handler's own BehaviorSubject directly
+/// (PlaybackState.position extrapolates from updateTime + speed), so no
+/// provider is touched per tick.
+final positionTickerProvider = StreamProvider.autoDispose<Duration>((ref) {
+  final handler = ref.watch(audioHandlerProvider);
+  return Stream.periodic(
+    const Duration(milliseconds: 250),
+    (_) => handler.playbackState.value.position,
+  );
+});
+
+/// Lark's 3-state play mode cycle (`player_behaviour.md`, CONFIRMED):
+/// shuffle(0) → repeat-all(1) → repeat-single(2) → shuffle(0).
+/// Initial = repeat-all (Lark's pref default: `audio_repeating` != 1,
+/// `audio_shuffling` false).
+enum PlayMode { shuffle, all, single }
+
+/// Icon per Lark: `ic_shuffer` / `ic_loop` / `ic_loop_single`.
+extension PlayModeIcon on PlayMode {
+  String get label => switch (this) {
+        PlayMode.shuffle => 'Shuffle',
+        PlayMode.all => 'Repeat all',
+        PlayMode.single => 'Repeat one',
+      };
+}
+
+/// Holds the current [PlayMode] and applies it to the engine on cycle.
+final playModeProvider =
+    NotifierProvider<PlayModeController, PlayMode>(PlayModeController.new);
+
+class PlayModeController extends Notifier<PlayMode> {
+  @override
+  PlayMode build() => PlayMode.all;
+
+  /// Advances one step in Lark's cycle and pushes it to the engine.
+  /// Returns the new mode (the UI shows a pill snackbar with its label).
+  PlayMode cycle() {
+    final next = switch (state) {
+      PlayMode.shuffle => PlayMode.all,
+      PlayMode.all => PlayMode.single,
+      PlayMode.single => PlayMode.shuffle,
+    };
+    state = next;
+    _apply(next);
+    return next;
+  }
+
+  void _apply(PlayMode mode) {
+    final handler = ref.read(audioHandlerProvider);
+    // Lark maps: shuffle → shuffled all-repeat; all → plain repeat-all;
+    // single → repeat the current track only. (audio_service's session API
+    // takes modes, not bools — BaseAudioHandler.setShuffleMode.)
+    handler.setShuffleMode(mode == PlayMode.shuffle
+        ? AudioServiceShuffleMode.all
+        : AudioServiceShuffleMode.none);
+    handler.setRepeatMode(mode == PlayMode.single
+        ? AudioServiceRepeatMode.one
+        : AudioServiceRepeatMode.all);
+  }
+}
 
 /// Converts visible library tracks into [MediaItem]s and starts playback
 /// from [startIndex]. This is the one entry point the UI calls on tap.

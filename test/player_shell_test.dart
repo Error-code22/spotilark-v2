@@ -1,0 +1,116 @@
+// M3 test — PlayerShell motion: hidden minibar with no track, expand/collapse
+// with a track, queue panel toggle. Audio providers are stubbed (no
+// AudioService / just_audio platform exists in a widget test — and
+// PlaybackHandler must never be constructed here: its constructor creates a
+// real AudioPlayer, so audioHandlerProvider stays un-overridden and is only
+// read on user actions the tests never perform).
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:spotilark/features/player/presentation/player_shell.dart';
+import 'package:spotilark/features/player/presentation/widgets/full_controls.dart';
+import 'package:spotilark/features/player/presentation/widgets/mini_controls.dart';
+import 'package:spotilark/features/player/presentation/widgets/queue_panel.dart';
+import 'package:spotilark/features/playback/data/playback_providers.dart';
+
+List<Override> _stubs({MediaItem? item}) => [
+      mediaItemProvider.overrideWith((ref) => Stream<MediaItem?>.value(item)),
+      playbackStateProvider
+          .overrideWith((ref) => Stream<PlaybackState>.value(PlaybackState())),
+      queueProvider
+          .overrideWith((ref) => Stream<List<MediaItem>>.value(const [])),
+      // Single emission (not the real 250 ms periodic stream): pumpAndSettle
+      // must be able to settle.
+      positionTickerProvider
+          .overrideWith((ref) => Stream<Duration>.value(Duration.zero)),
+    ];
+
+/// Opacity of the full-player control block (the Opacity ancestor of
+/// [FullControls] the shell fades 0.35 → 0.75 during the expand).
+double _fullControlsOpacity(WidgetTester tester) {
+  final opacities = tester.widgetList<Opacity>(
+    find.ancestor(
+      of: find.byType(FullControls),
+      matching: find.byType(Opacity),
+    ),
+  );
+  expect(opacities, isNotEmpty, reason: 'FullControls must sit under an Opacity');
+  return opacities.first.opacity;
+}
+
+void main() {
+  testWidgets('no track: content shows, minibar and player are absent',
+      (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: _stubs(),
+        child: const MaterialApp(
+          home: PlayerShell(child: Scaffold(body: Text('LIBRARY CONTENT'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('LIBRARY CONTENT'), findsOneWidget);
+    expect(find.byType(MiniControls), findsNothing);
+    expect(find.byType(FullControls), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('with track: minibar expands to the full player and back',
+      (tester) async {
+    final item = MediaItem(
+      id: 'test-1',
+      title: 'Test Song',
+      artist: 'An Artist',
+      duration: const Duration(minutes: 3),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: _stubs(item: item),
+        child: const MaterialApp(
+          home: PlayerShell(child: Scaffold(body: Text('LIBRARY CONTENT'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Collapsed: minibar controls present, morph title visible, full player
+    // faded out.
+    expect(find.byType(MiniControls), findsOneWidget);
+    expect(find.text('Test Song'), findsOneWidget);
+    expect(_fullControlsOpacity(tester), lessThan(0.1));
+
+    final size = tester.getSize(find.byType(PlayerShell));
+
+    // Tap the empty left area of the minibar → expand (top_click_mask).
+    await tester.tapAt(Offset(20, size.height - 32));
+    await tester.pumpAndSettle();
+    expect(_fullControlsOpacity(tester), greaterThan(0.9));
+
+    // Queue button (only hit-testable while expanded) opens the panel.
+    // Assert geometry, not SlideTransition by type: the Navigator's page
+    // transitions also contain SlideTransitions.
+    expect(tester.getTopLeft(find.byType(QueuePanel)).dy,
+        greaterThanOrEqualTo(size.height), reason: 'panel starts off-screen');
+    await tester.tap(find.byIcon(Icons.queue_music));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byType(QueuePanel)).dy,
+      lessThan(size.height * 0.75),
+      reason: 'panel slides up over the lower player face',
+    );
+    expect(find.text('Playing queue'), findsOneWidget);
+
+    // Drag-down handle collapses back to the minibar (and closes the queue).
+    await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+    await tester.pumpAndSettle();
+    expect(_fullControlsOpacity(tester), lessThan(0.1));
+
+    expect(tester.takeException(), isNull);
+  });
+}
