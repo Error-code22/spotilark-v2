@@ -1,0 +1,538 @@
+// M7 — Lark's `MainProcessVideoPlayerActivity` (Screen-Spec §7.1):
+// landscape + immersive, gesture-driven, control layer from widgets/
+// video_controls.dart.
+//
+// One media_kit engine per screen, created in initState and killed in
+// dispose. The music engine is only paused before the first frame — the two
+// engines never overlap (PLAN §2.3).
+//
+// Session-architecture note: PlayerShell renders ABOVE the Navigator, so a
+// fullscreen route must flip [shellHiddenProvider] or the music minibar
+// floats over the video. initState hides it; dispose restores it.
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:screen_brightness/screen_brightness.dart';
+
+import '../../../core/db/app_database.dart';
+import '../../../core/utils/format.dart';
+import '../../playback/data/playback_providers.dart';
+import '../data/video_engine.dart';
+import 'widgets/video_controls.dart';
+
+/// Navigation arguments for the /video route: the Videos tab hands over its
+/// full sorted list + index so prev/next walks the tab's own order.
+class VideoArgs {
+  const VideoArgs({required this.videos, required this.initialIndex});
+
+  /// Defensive default for hand-typed deep links (M8 will give /video an
+  /// id-based form) — the screen renders its error state instead of
+  /// crashing on an empty list.
+  static const empty = VideoArgs(videos: [], initialIndex: 0);
+
+  final List<Track> videos;
+  final int initialIndex;
+}
+
+class VideoPlayerScreen extends ConsumerStatefulWidget {
+  const VideoPlayerScreen({super.key, required this.args});
+
+  final VideoArgs args;
+
+  @override
+  ConsumerState<VideoPlayerScreen> createState() => _VideoPlayerScreenState();
+}
+
+class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
+  late final VideoEngine _engine;
+  late int _index = widget.args.initialIndex;
+
+  // Playback state mirrored from the engine's streams.
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+  bool _isPlaying = false;
+  double _rate = 1.0;
+  String? _error;
+
+  /// First real duration seen = surface ready (Lark's loading spinner
+  /// equivalent; libmpv reports 0 until the demuxer knows the length).
+  bool _ready = false;
+
+  bool _locked = false;
+  bool _controlsVisible = true;
+
+  Timer? _hideTimer;
+  final _subs = <StreamSubscription<dynamic>>[];
+
+  /// Captured so lifecycle hooks can flip it OUTSIDE the build phase —
+  /// Riverpod 3 asserts on provider writes during build, and dispose-time
+  /// `ref` is already unmounting. A post-frame callback lands at the end of
+  /// the CURRENT frame: before paint (same-frame hide under the pushing
+  /// route, no minibar flash) and always with a live root container —
+  /// widget-test teardown pumps a clearing frame before the container's
+  /// addTearDown runs. The catch is the backstop for the reverse ordering.
+  late final ShellHiddenController _shellHidden;
+
+  void _setShellHidden(bool hidden) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      try {
+        _shellHidden.set(hidden);
+      } catch (_) {
+        // Root scope already disposed (widget-test teardown ordering) —
+        // nothing left to unhide.
+      }
+    });
+  }
+
+  // Edge-gesture bookkeeping: left edge = brightness, right edge = volume
+  // (Lark §7.1 wiring); horizontal drag anywhere = scrub.
+  int _edge = 0; // -1 brightness, +1 volume, 0 none
+  double _startBrightness = -1; // seeded async; <0 = not ready yet
+  double _startVolume = 0;
+  _GestureKind? _indicatorKind;
+  double _indicatorValue = 0;
+
+  static const _landscapeOrientations = [
+    DeviceOrientation.landscapeLeft,
+    DeviceOrientation.landscapeRight,
+  ];
+
+  Track get _current => widget.args.videos[_index];
+
+  /// MediaStore DATA → absolute path, reconstructed from the scanner's
+  /// folderPath/fileName (the DB deliberately stores no path column, M0).
+  static String _pathFor(Track t) {
+    if (t.folderPath.isEmpty || t.folderPath == '/') return '/${t.fileName}';
+    return '${t.folderPath.replaceAll(RegExp(r'/+$'), '')}/${t.fileName}';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _engine = ref.read(videoEngineFactoryProvider)();
+
+    _subs.addAll([
+      _engine.positionStream.listen((p) => setState(() => _position = p)),
+      _engine.durationStream.listen((d) {
+        if (d != Duration.zero) _ready = true;
+        setState(() => _duration = d);
+      }),
+      _engine.playingStream.listen((p) => setState(() => _isPlaying = p)),
+      _engine.completedStream.listen((c) {
+        if (c) _skip(1);
+      }),
+      // Error overlay only for real failures (nothing decoded yet) — libmpv
+      // also emits late warnings after playback started, which Lark ignores
+      // too (its error overlay is open-failure only).
+      _engine.errorStream.listen((e) {
+        if (!_ready) setState(() => _error = e);
+      }),
+    ]);
+
+    _shellHidden = ref.read(shellHiddenProvider.notifier);
+    _setShellHidden(true);
+    _enterImmersive();
+    if (widget.args.videos.isEmpty) {
+      _error = 'No video selected';
+    } else {
+      _openCurrent();
+      // Lark: opening the video player silences the music player first.
+      // Not resumed on exit — Lark behaviour (the predecessor's auto-resume
+      // was its own choice, not Lark's).
+      ref.read(audioHandlerProvider).pause();
+    }
+    _restartHideTimer();
+  }
+
+  @override
+  void dispose() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    _hideTimer?.cancel();
+    _engine.dispose();
+    _setShellHidden(false);
+    // Back to the music app's world: portrait + Flutter's default manual
+    // system-UI mode (the app sets no mode of its own — verified M7).
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    SystemChrome.setEnabledSystemUIMode(
+      SystemUiMode.manual,
+      overlays: SystemUiOverlay.values,
+    );
+    // Brightness was only ever changed by a left-edge gesture.
+    unawaited(
+      ScreenBrightness.instance
+          .resetApplicationScreenBrightness()
+          .catchError((_) {}),
+    );
+    super.dispose();
+  }
+
+  void _enterImmersive() {
+    // Unawaited on purpose: platform-channel futures never resolve in
+    // `flutter test` (documented trap) and nothing blocks on them.
+    SystemChrome.setPreferredOrientations(_landscapeOrientations);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
+
+  Future<void> _openCurrent() async {
+    setState(() {
+      _error = null;
+      _ready = false;
+      _position = Duration.zero;
+      _duration = Duration.zero;
+    });
+    await _engine.open(_pathFor(_current));
+  }
+
+  void _togglePlayPause() {
+    if (_isPlaying) {
+      _engine.pause();
+    } else {
+      _engine.play();
+    }
+    _restartHideTimer();
+  }
+
+  /// prev/next within the tab's list; auto-advance stops at the last item
+  /// (Lark queue behaviour at list end).
+  void _skip(int delta) {
+    if (widget.args.videos.isEmpty) return;
+    final next =
+        (_index + delta).clamp(0, widget.args.videos.length - 1);
+    if (next == _index) return;
+    setState(() => _index = next);
+    _openCurrent();
+  }
+
+  void _cycleRate() {
+    final i = kVideoSpeeds.indexOf(_rate);
+    final next = kVideoSpeeds[(i + 1) % kVideoSpeeds.length];
+    setState(() => _rate = next);
+    _engine.setRate(next);
+    _restartHideTimer();
+  }
+
+  void _seekTo(Duration to) {
+    final clamped = Duration(
+      milliseconds:
+          to.inMilliseconds.clamp(0, _duration.inMilliseconds),
+    );
+    _engine.seek(clamped);
+    setState(() => _position = clamped);
+  }
+
+  void _restartHideTimer() {
+    _hideTimer?.cancel();
+    _hideTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted && _isPlaying && !_locked) {
+        setState(() => _controlsVisible = false);
+      }
+    });
+  }
+
+  void _toggleControls() {
+    setState(() => _controlsVisible = !_controlsVisible);
+    if (_controlsVisible) {
+      _restartHideTimer();
+    } else {
+      _hideTimer?.cancel();
+    }
+  }
+
+  // Lark's ll_switch_orientation ("Rotate") lands in M8 polish together
+  // with iv_more (settings sheet): portrait letterboxing needs its own
+  // gesture-zone layout, and M7's scope (PLAN row M7) is landscape playback.
+
+  // ── Gestures (§7.1 wiring) ──────────────────────────────────────────────
+
+  static const _edgeZone = 0.25;
+
+  void _onVerticalDragStart(DragStartDetails d) {
+    if (_locked) return;
+    final w = MediaQuery.sizeOf(context).width;
+    final x = d.localPosition.dx / w;
+    _edge = x < _edgeZone
+        ? -1
+        : (x > 1 - _edgeZone ? 1 : 0);
+    if (_edge == -1) {
+      // Seed the brightness baseline async; drops the first few updates if
+      // the drag beats the channel (a few ms — invisible).
+      _startBrightness = -1;
+      unawaited(ScreenBrightness.instance.application
+          .then((b) {
+            if (mounted) setState(() => _startBrightness = b);
+          })
+          .catchError((_) {}));
+    } else if (_edge == 1) {
+      _startVolume = _engine.volume / 100.0;
+    }
+  }
+
+  void _onVerticalDragUpdate(DragUpdateDetails d) {
+    if (_locked || _edge == 0) return;
+    final h = MediaQuery.sizeOf(context).height;
+    final delta = -(d.primaryDelta ?? 0) / h; // drag up = more
+    if (_edge == -1) {
+      if (_startBrightness < 0) return;
+      final v = (_startBrightness + delta).clamp(0.0, 1.0);
+      unawaited(ScreenBrightness.instance
+          .setApplicationScreenBrightness(v)
+          .catchError((_) {}));
+      setState(() {
+        _indicatorKind = _GestureKind.brightness;
+        _indicatorValue = v;
+      });
+    } else {
+      final v = (_startVolume + delta).clamp(0.0, 1.0);
+      _engine.setVolume(v * 100);
+      setState(() {
+        _indicatorKind = _GestureKind.volume;
+        _indicatorValue = v;
+      });
+    }
+  }
+
+  void _onVerticalDragEnd(DragEndDetails d) {
+    _edge = 0;
+    if (mounted) setState(() => _indicatorKind = null);
+    _restartHideTimer();
+  }
+
+  void _onHorizontalDragStart(DragStartDetails d) {
+    if (_locked || _duration == Duration.zero) return;
+    setState(() {
+      _indicatorKind = _GestureKind.scrub;
+      _indicatorValue = _position.inMilliseconds /
+          _duration.inMilliseconds;
+    });
+  }
+
+  void _onHorizontalDragUpdate(DragUpdateDetails d) {
+    if (_locked || _duration == Duration.zero) return;
+    final w = MediaQuery.sizeOf(context).width;
+    final deltaMs =
+        ((d.primaryDelta ?? 0) / w * _duration.inMilliseconds).round();
+    final target = (_position.inMilliseconds + deltaMs)
+        .clamp(0, _duration.inMilliseconds);
+    final to = Duration(milliseconds: target);
+    _engine.seek(to);
+    setState(() {
+      _position = to;
+      _indicatorValue = target / _duration.inMilliseconds;
+    });
+  }
+
+  void _onHorizontalDragEnd(DragEndDetails d) {
+    if (mounted) setState(() => _indicatorKind = null);
+    _restartHideTimer();
+  }
+
+  // ── Build ───────────────────────────────────────────────────────────────
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // The surface + gesture layer. Outer detector = drags (edge
+          // brightness/volume, horizontal scrub); inner = taps (single =
+          // controls, double = play/pause). The gesture arena resolves them:
+          // movement wins drags, the double-tap timeout resolves taps.
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onVerticalDragStart: _onVerticalDragStart,
+            onVerticalDragUpdate: _onVerticalDragUpdate,
+            onVerticalDragEnd: _onVerticalDragEnd,
+            onHorizontalDragStart: _onHorizontalDragStart,
+            onHorizontalDragUpdate: _onHorizontalDragUpdate,
+            onHorizontalDragEnd: _onHorizontalDragEnd,
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              key: const ValueKey('video-surface'),
+              onTap: () {
+                if (!_locked) _toggleControls();
+              },
+              onDoubleTap: () {
+                if (!_locked) _togglePlayPause();
+              },
+              child: _error == null
+                  ? _engine.buildSurface()
+                  : const ColoredBox(color: Colors.black),
+            ),
+          ),
+          if (!_ready && _error == null)
+            const Center(
+              child: SizedBox(
+                width: 36,
+                height: 36,
+                child: CircularProgressIndicator(
+                  color: Colors.white,
+                  strokeWidth: 3,
+                ),
+              ),
+            ),
+          if (_indicatorKind != null)
+            Center(child: _GesturePill(kind: _indicatorKind!, value: _indicatorValue)),
+          if (_error != null)
+            _ErrorOverlay(
+              message: _error!,
+              onRetry: widget.args.videos.isEmpty ? null : _openCurrent,
+            ),
+          AnimatedOpacity(
+            opacity: _controlsVisible && _error == null ? 1 : 0,
+            duration: kThemeAnimationDuration,
+            child: IgnorePointer(
+              ignoring: !_controlsVisible || _error != null,
+              child: VideoControlsOverlay(
+                title: widget.args.videos.isEmpty ? 'Video' : _current.title,
+                position: _position,
+                duration: _duration,
+                isPlaying: _isPlaying,
+                rate: _rate,
+                locked: _locked,
+                canGoPrevious: _index > 0,
+                canGoNext: _index < widget.args.videos.length - 1,
+                onBack: () => Navigator.of(context).maybePop(),
+                onPlayPause: _togglePlayPause,
+                onPrevious: () => _skip(-1),
+                onNext: () => _skip(1),
+                onRateCycle: _cycleRate,
+                onLock: () => setState(() => _locked = true),
+                onUnlock: () {
+                  setState(() {
+                    _locked = false;
+                    _controlsVisible = true;
+                  });
+                  _restartHideTimer();
+                },
+                onSeekStart: _seekTo,
+                onSeekUpdate: _seekTo,
+                onSeekEnd: _seekTo,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+enum _GestureKind { brightness, volume, scrub }
+
+/// The gesture feedback pill (Lark shows arc ripples + Lottie — M8 polish
+/// upgrades; the pill carries the same information).
+class _GesturePill extends StatelessWidget {
+  const _GesturePill({required this.kind, required this.value});
+
+  final _GestureKind kind;
+  final double value;
+
+  @override
+  Widget build(BuildContext context) {
+    final IconData icon;
+    final String label;
+    switch (kind) {
+      case _GestureKind.brightness:
+        icon = Icons.brightness_high;
+        label = '${(value * 100).round()}%';
+      case _GestureKind.volume:
+        icon = Icons.volume_up;
+        label = '${(value * 100).round()}%';
+      case _GestureKind.scrub:
+        icon = Icons.fast_forward;
+        label = formatDuration(
+          Duration(milliseconds: (value * 1000).round()),
+        );
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.black54,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: Colors.white, size: 28),
+          const SizedBox(height: 8),
+          // The bar shows the level; scrub shows the fraction scrubbed.
+          SizedBox(
+            width: 4,
+            height: 72,
+            child: RotatedBox(
+              quarterTurns: 3,
+              child: LinearProgressIndicator(
+                value: value.clamp(0.0, 1.0),
+                backgroundColor: Colors.white24,
+                color: Colors.white,
+                minHeight: 4,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            label,
+            style: const TextStyle(color: Colors.white, fontSize: 13),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Lark's player_error_overlay: honest failure + retry (re-open) — local
+/// files fail on corrupt/unsupported containers, not on networks.
+class _ErrorOverlay extends StatelessWidget {
+  const _ErrorOverlay({required this.message, this.onRetry});
+
+  final String message;
+  final Future<void> Function()? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Colors.black87,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.error_outline, color: Colors.white70, size: 48),
+          const SizedBox(height: 16),
+          const Text(
+            "Can't play this video",
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white54, fontSize: 13),
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(height: 24),
+            FilledButton.icon(
+              key: const ValueKey('video-retry'),
+              onPressed: () => onRetry!(),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Try again'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

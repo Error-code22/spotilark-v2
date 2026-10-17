@@ -1,0 +1,395 @@
+// M7 — VideoPlayerScreen against a fake engine.
+//
+// A real media_kit Player loads native libmpv (absent under `flutter test`),
+// so the screen is exercised through the VideoEngine seam: the factory is
+// overridden with a fake, streams are emitted manually, and every assertion
+// is about wiring — open paths, transport routing, skip/auto-advance, the
+// error overlay, orientation + shell-hidden restore on dispose.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:spotilark/core/audio/audio_handler.dart' show PlaybackHandler;
+import 'package:spotilark/core/db/app_database.dart';
+import 'package:spotilark/features/playback/data/playback_providers.dart';
+import 'package:spotilark/features/video/data/video_engine.dart';
+import 'package:spotilark/features/video/presentation/video_player_screen.dart';
+
+Track _video(int id, String fileName) => Track(
+      id: id,
+      title: 'Vid $id',
+      artist: '',
+      album: '',
+      durationMs: 181000,
+      sizeBytes: 0,
+      dateAddedSec: 0,
+      dateModifiedSec: 0,
+      mimeType: 'video/mp4',
+      isVideo: true,
+      folderPath: '/storage/emulated/0/DCIM',
+      fileName: fileName,
+      isHidden: false,
+      playCount: 0,
+      isDeleted: false,
+    );
+
+final _videos = [
+  _video(1, 'a.mp4'),
+  _video(2, 'b.mkv'),
+  _video(3, 'c.avi'),
+];
+
+class FakeVideoEngine implements VideoEngine {
+  final opened = <String>[];
+  final calls = <String>[];
+  bool disposed = false;
+
+  // Fields satisfy the interface's state getters directly (a field is a
+  // getter); tests mutate them and emit through the manual points below.
+  @override
+  Duration position = Duration.zero;
+  @override
+  Duration duration = Duration.zero;
+  @override
+  bool playing = false;
+  @override
+  double rate = 1.0;
+  @override
+  double volume = 100;
+
+  final _positionC = StreamController<Duration>.broadcast();
+  final _durationC = StreamController<Duration>.broadcast();
+  final _playingC = StreamController<bool>.broadcast();
+  final _completedC = StreamController<bool>.broadcast();
+  final _errorC = StreamController<String>.broadcast();
+
+  // Manual emission points — open() deliberately stays quiet so tests can
+  // drive "loading", "ready" and "failed" states explicitly.
+  void emitDuration(Duration d) => _durationC.add(d);
+  void emitPosition(Duration p) => _positionC.add(p);
+  void emitPlaying(bool p) => _playingC.add(p);
+  void emitCompleted() => _completedC.add(true);
+  void fail(String message) => _errorC.add(message);
+
+  @override
+  Stream<Duration> get positionStream => _positionC.stream;
+  @override
+  Stream<Duration> get durationStream => _durationC.stream;
+  @override
+  Stream<bool> get playingStream => _playingC.stream;
+  @override
+  Stream<bool> get completedStream => _completedC.stream;
+  @override
+  Stream<String> get errorStream => _errorC.stream;
+
+  @override
+  Future<void> open(String path) async {
+    opened.add(path);
+  }
+
+  @override
+  Future<void> play() async {
+    calls.add('play');
+    playing = true;
+    _playingC.add(true);
+  }
+
+  @override
+  Future<void> pause() async {
+    calls.add('pause');
+    playing = false;
+    _playingC.add(false);
+  }
+
+  @override
+  Future<void> seek(Duration to) async {
+    calls.add('seek:${to.inMilliseconds}');
+    position = to;
+    _positionC.add(to);
+  }
+
+  @override
+  Future<void> setRate(double r) async {
+    calls.add('rate:$r');
+    rate = r;
+  }
+
+  @override
+  Future<void> setVolume(double v) async {
+    calls.add('volume:$v');
+    volume = v;
+  }
+
+  @override
+  Future<void> stop() async => calls.add('stop');
+
+  @override
+  void dispose() {
+    disposed = true;
+    _positionC.close();
+    _durationC.close();
+    _playingC.close();
+    _completedC.close();
+    _errorC.close();
+  }
+
+  @override
+  Widget buildSurface() => const ColoredBox(
+        // NB: distinct from the screen's own 'video-surface' gesture-detector
+        // key — sharing it makes finders ambiguous (two matches).
+        key: ValueKey('fake-surface'),
+        color: Colors.black,
+      );
+}
+
+class FakeAudioHandler implements PlaybackHandler {
+  final calls = <String>[];
+
+  @override
+  Future<void> pause() async => calls.add('pause');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+Future<ProviderContainer> _pumpScreen(
+  WidgetTester tester, {
+  required FakeVideoEngine engine,
+  required FakeAudioHandler handler,
+  List<Track>? videos,
+  int initialIndex = 0,
+}) async {
+  final container = ProviderContainer(
+    overrides: [
+      videoEngineFactoryProvider.overrideWithValue(() => engine),
+      audioHandlerProvider.overrideWithValue(handler),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        home: VideoPlayerScreen(
+          args: VideoArgs(videos: videos ?? _videos, initialIndex: initialIndex),
+        ),
+      ),
+    ),
+  );
+  return container;
+}
+
+void main() {
+  testWidgets(
+      'opens the tapped path, hides the shell, pauses music, goes immersive',
+      (tester) async {
+    final engine = FakeVideoEngine();
+    final handler = FakeAudioHandler();
+    final platformCalls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        platformCalls.add(call);
+        return null;
+      },
+    );
+
+    final container = await _pumpScreen(tester, engine: engine, handler: handler);
+
+    // MediaStore DATA path reconstruction (folderPath + fileName).
+    expect(engine.opened, ['/storage/emulated/0/DCIM/a.mp4']);
+    // Lark: the music engine is silenced before the video starts.
+    expect(handler.calls, contains('pause'));
+    // Shell hidden for the fullscreen route; restored on dispose.
+    expect(container.read(shellHiddenProvider), isTrue);
+    // Landscape + immersive on entry.
+    final orientations = platformCalls
+        .where((c) => c.method == 'SystemChrome.setPreferredOrientations')
+        .toList();
+    expect(orientations, isNotEmpty);
+    expect(
+      (orientations.first.arguments as List),
+      containsAllInOrder([
+        'DeviceOrientation.landscapeLeft',
+        'DeviceOrientation.landscapeRight',
+      ]),
+    );
+    expect(
+      platformCalls
+          .where((c) => c.method == 'SystemChrome.setEnabledSystemUIMode')
+          .first
+          .arguments,
+      // Non-manual modes send mode.toString() only (manual sends a map —
+      // asserted at the dispose step below).
+      'SystemUiMode.immersiveSticky',
+    );
+
+    // Loading until the first real duration; then the spinner is gone.
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    engine.emitDuration(const Duration(seconds: 10));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    // Surface + controls render the title.
+    expect(find.byKey(const ValueKey('fake-surface')), findsOneWidget);
+    expect(find.text('Vid 1'), findsOneWidget);
+
+    // Dispose: engine killed, shell restored, portrait + manual UI mode.
+    // NB: manual-mode restore arrives on the channel as the separate
+    // 'setEnabledSystemUIOverlays' call with the overlays list (probed on
+    // this Flutter version) — non-manual modes use setEnabledSystemUIMode.
+    await tester.pumpWidget(const SizedBox());
+    expect(engine.disposed, isTrue);
+    expect(container.read(shellHiddenProvider), isFalse);
+    final lastOrientation = platformCalls
+        .where((c) => c.method == 'SystemChrome.setPreferredOrientations')
+        .last
+        .arguments as List;
+    expect(lastOrientation, ['DeviceOrientation.portraitUp']);
+    expect(
+      platformCalls
+          .where(
+              (c) => c.method == 'SystemChrome.setEnabledSystemUIOverlays')
+          .last
+          .arguments,
+      ['SystemUiOverlay.top', 'SystemUiOverlay.bottom'],
+    );
+  });
+
+  testWidgets('transport routes to the engine and mirrors its state',
+      (tester) async {
+    final engine = FakeVideoEngine();
+    final handler = FakeAudioHandler();
+    await _pumpScreen(tester, engine: engine, handler: handler);
+
+    engine.emitDuration(const Duration(seconds: 10));
+    engine.emitPlaying(true);
+    await tester.pump();
+    expect(find.byIcon(Icons.pause), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('video-play')));
+    await tester.pump();
+    expect(engine.calls, contains('pause'));
+
+    await tester.tap(find.byKey(const ValueKey('video-play')));
+    await tester.pump();
+    expect(engine.calls, contains('play'));
+    expect(find.byIcon(Icons.pause), findsOneWidget);
+
+    // Speed chip cycles the ladder onto the engine.
+    await tester.tap(find.byKey(const ValueKey('video-speed')));
+    await tester.pump();
+    expect(engine.calls, contains('rate:1.25'));
+    expect(find.text('1.25×'), findsOneWidget);
+  });
+
+  testWidgets('next/prev walk the tab list; completion auto-advances then stops',
+      (tester) async {
+    final engine = FakeVideoEngine();
+    final handler = FakeAudioHandler();
+    await _pumpScreen(tester, engine: engine, handler: handler);
+
+    await tester.tap(find.byKey(const ValueKey('video-next')));
+    await tester.pump();
+    expect(engine.opened.last, '/storage/emulated/0/DCIM/b.mkv');
+
+    await tester.tap(find.byKey(const ValueKey('video-prev')));
+    await tester.pump();
+    expect(engine.opened.last, '/storage/emulated/0/DCIM/a.mp4');
+
+    // Auto-advance on completion (Lark plays the next grid item).
+    engine.emitCompleted();
+    await tester.pump();
+    expect(engine.opened.last, '/storage/emulated/0/DCIM/b.mkv');
+
+    engine.emitCompleted();
+    await tester.pump();
+    expect(engine.opened.last, '/storage/emulated/0/DCIM/c.avi');
+
+    // Last item: completion stops advancing (Lark queue at list end).
+    final opens = engine.opened.length;
+    engine.emitCompleted();
+    await tester.pump();
+    expect(engine.opened.length, opens);
+    expect(
+      tester.widget<IconButton>(find.byKey(const ValueKey('video-next'))).onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('error overlay appears for open failures and retries', 
+      (tester) async {
+    final engine = FakeVideoEngine();
+    final handler = FakeAudioHandler();
+    await _pumpScreen(tester, engine: engine, handler: handler);
+
+    // Nothing decoded yet (no duration) — a libmpv error is fatal.
+    engine.fail('Failed to open: invalid container');
+    await tester.pump();
+    expect(find.text("Can't play this video"), findsOneWidget);
+    expect(find.text('Failed to open: invalid container'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('video-retry')));
+    await tester.pump();
+    expect(
+      engine.opened,
+      ['/storage/emulated/0/DCIM/a.mp4', '/storage/emulated/0/DCIM/a.mp4'],
+    );
+
+    // Late warnings after playback started are NOT fatal (Lark shows its
+    // error overlay only for open failures).
+    engine.emitDuration(const Duration(seconds: 10));
+    await tester.pump();
+    engine.fail('ao_devices unavailable');
+    await tester.pump();
+    expect(find.text("Can't play this video"), findsNothing);
+  });
+
+  testWidgets('right-edge vertical drag scrubs volume onto the engine',
+      (tester) async {
+    final engine = FakeVideoEngine();
+    final handler = FakeAudioHandler();
+    await _pumpScreen(tester, engine: engine, handler: handler);
+
+    final size = tester.getSize(find.byKey(const ValueKey('fake-surface')));
+    // Volume starts at 100% — drag DOWN (right edge: down = quieter).
+    await tester.dragFrom(
+      Offset(size.width * 0.9, size.height / 2),
+      const Offset(0, 150),
+    );
+    await tester.pump();
+
+    expect(engine.volume, lessThan(100), reason: 'drag down = quieter');
+    expect(
+      engine.calls.where((c) => c.startsWith('volume:')),
+      isNotEmpty,
+    );
+    // Flush the auto-hide timer the drag end re-armed (and any gesture
+    // deadline) so the teardown invariant sees no pending timers.
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('empty args (deep link without extra): error state, no engine',
+      (tester) async {
+    final engine = FakeVideoEngine();
+    final handler = FakeAudioHandler();
+    await _pumpScreen(
+      tester,
+      engine: engine,
+      handler: handler,
+      videos: const [],
+    );
+
+    expect(find.text('No video selected'), findsOneWidget);
+    expect(engine.opened, isEmpty, reason: 'nothing to open');
+    expect(handler.calls, isEmpty, reason: 'music untouched');
+    expect(
+      find.byKey(const ValueKey('video-retry')),
+      findsNothing,
+      reason: 'retry cannot help an empty list',
+    );
+  });
+}

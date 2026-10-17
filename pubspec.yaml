@@ -35,6 +35,20 @@ dependencies:
   audio_service: ^0.18.18
   audio_session: ^0.1.25
 
+  # ✓✓ Video playback (PLAN §2.3 — M7): media_kit/libmpv, ONE video engine
+  #    kept fully separate from the just_audio music engine. Version
+  #    constraints are the predecessor app's proven-on-this-machine set.
+  #    media_kit_libs_video ships the native libmpv + ffmpeg .so files (no
+  #    Kotlin of ours; Gradle picks up the plugin's AAR — full `flutter run`).
+  media_kit: ^1.1.11
+  media_kit_video: ^1.2.5
+  media_kit_libs_video: ^1.0.5
+  # Lark §7.1 gestures: left-edge swipe = brightness (screen_brightness),
+  # right-edge swipe = volume (engine.setVolume, no plugin needed). Screen
+  # wakefulness during video is handled by media_kit_video itself (its Video
+  # widget holds a wakelock_plus ref while playing — no direct dep of ours).
+  screen_brightness: ^2.1.11
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

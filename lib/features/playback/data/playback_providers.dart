@@ -148,3 +148,21 @@ MediaItem _toMediaItem(Track track, AppDatabase _) {
         : null,
   );
 }
+
+/// Whether the app chrome (PlayerShell) must render nothing at all.
+///
+/// The shell lives ABOVE the Navigator by design (M3), so it floats over
+/// every route — correct for the library tabs (Lark's persistent minibar),
+/// wrong for fullscreen experiences. The M7 video player flips this true in
+/// initState and restores false in dispose; the shell early-returns
+/// [SizedBox.shrink] while set. Any future fullscreen route (M8+) does the
+/// same.
+final shellHiddenProvider =
+    NotifierProvider<ShellHiddenController, bool>(ShellHiddenController.new);
+
+class ShellHiddenController extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool hidden) => state = hidden;
+}

@@ -863,3 +863,56 @@ page's auto-scroll toggle survives opening; freq labels read 60/230/910/3.6K/
 **Next:** M7 - video (media_kit).
 
 ---
+
+## Session 16 - M7: video playback (media_kit/libmpv)
+
+PLAN row M7 shipped: fullscreen landscape player off the Videos tab.
+Design contract in `docs/M7-video-design.md` (Lark §7.1 id→widget map,
+gesture map, deferral list).
+
+**Built:** `VideoEngine` interface + `MpvVideoEngine` (Player +
+VideoController per screen; `Video` letterboxed, `NoVideoControls` — Lark's
+control layer, not media_kit's) + `videoEngineFactoryProvider` seam (tests
+fake it; libmpv doesn't exist under `flutter test`). `VideoPlayerScreen`
+(engine streams → mirrored state, auto-hide timer, auto-advance, error
+overlay gated on "nothing decoded yet"), `VideoControlsOverlay` (head bar /
+transport / pgs row / lock pill — pure widget), `VideoArgs` + `/video`
+route + real navigation from the video grid (M4's "arrives in M7" pill
+gone). Gestures: edge brightness (screen_brightness) / volume
+(engine.setVolume) / horizontal live scrub / double-tap centre play-pause.
+`MediaKit.ensureInitialized()` in main(); manifest needed no change.
+
+**The cross-cutting one:** PlayerShell renders ABOVE the Navigator, so its
+minibar would float over the fullscreen route → new
+`shellHiddenProvider` (Notifier, playback_providers.dart): the video screen
+flips it in initState/dispose, the shell early-returns `SizedBox.shrink()`.
+Any future fullscreen route (M8+) reuses the contract. +1 shell test.
+
+**Session-16 findings:**
+
+| Trap | Truth |
+|---|---|
+| Riverpod 3 + lifecycle | Writing a provider from a widget's initState/dispose **asserts** ("Tried to modify a provider while the widget tree was building"). Fix: capture the notifier in initState, write from `addPostFrameCallback` (end of the current frame = before paint, same frame), with a catch backstop for the widget-test teardown ordering where the container can die before a pending callback flushes. A captured Notifier outlives its widget (root scope). |
+| `late final AnimationController` + early return | The shell's four controllers were lazy `late final`; M7's hidden early-return skipped their first build-time read, so dispose() FIRST-CONSTRUCTED them against a deactivated element → TickerMode lookup crash. Fix: eager construction in initState (the `late` bought nothing). Caught by widget test, never reached a device. |
+| SystemChrome channel shapes (probed on 3.44) | `setEnabledSystemUIMode(non-manual)` sends the channel **plain string** `'SystemUiMode.immersiveSticky'`; the MANUAL restore sends a **different method**: `SystemChrome.setEnabledSystemUIOverlays -> [top, bottom]`. Assert accordingly (probe test pattern: mock SystemChannels.platform, dump MethodCalls). |
+| Fake-surface key collision | Giving the fake engine's `buildSurface()` box the SAME `ValueKey('video-surface')` as the screen's gesture detector made `find.byKey(...).getSize` throw "Too many elements". Distinct key per widget, always. |
+| Provider-written widget + test container | `UnmountedRefException` at test teardown when a deferred write lands after `ProviderContainer.dispose()` (addTearDown ordering vs the binding's clearing frame). The post-frame + catch pattern above neutralises it. |
+| Volume gesture test | Volume starts at 100%: drag UP clamps → no change recorded. Drag DOWN. Also flush the re-armed 4s auto-hide timer (`pump(5s)`) before teardown or the no-pending-timers invariant trips. |
+| media_kit already wakelocks | `media_kit_video`'s `Video` holds a `wakelock_plus` ref while playing (default `wakelock: true`) — no direct dependency needed; dropped ours before committing. |
+| screen_brightness 2.x | Use `setApplicationScreenBrightness` / `resetApplicationScreenBrightness` (the short names are deprecated). |
+| Riverpod 3 legacy | `StateProvider` needs the legacy import — house style is `Notifier` + `NotifierProvider` anyway (matches TabSortController etc.). |
+
+**Tests:** **74/74** (was 62). New: `video_controls_test` (5),
+`video_player_screen_test` (6, incl. the orientation channel contract and
+the shell-hidden lifecycle), +1 shell test. `flutter analyze` clean.
+
+**Status:** Dart complete. **media_kit_libs_video adds native .so via its
+Gradle AAR → full `flutter run` required.** Device checklist in
+`docs/M7-video-design.md` §7 (landscape+immersive entry, controls/auto-hide,
+gestures incl. audible volume/brightness, auto-advance, MKV/AVI codec
+coverage, back → portrait with minibar restored).
+
+**Next:** M8 polish - M5b lyrics fetch port, A-Z sidebar, playlists, sort
+persistence, theme picker, sleep timer, multi-select, notification polish,
+video Rotate button + more-sheet + seek arcs (deferred list in the M7 doc).
+Then M9 signed APK.

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/library/presentation/group_tracks_screen.dart';
 import '../../features/library/presentation/main_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
+import '../../features/video/presentation/video_player_screen.dart';
 
 import '../db/app_database.dart' show AlbumTracks, ArtistTracks, FolderTracks;
 
@@ -21,6 +22,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/library',
         name: 'library',
         builder: (_, _) => const MainScreen(),
+      ),
+      // M7 — Lark's MainProcessVideoPlayerActivity as a route. The Videos
+      // tab passes the full sorted list + index (prev/next walks the tab's
+      // order). Defensive: a hand-typed deep link has no extra — the screen
+      // renders its error state instead of crashing (M8 gives /video an
+      // id-based form).
+      GoRoute(
+        path: '/video',
+        name: 'video',
+        builder: (_, state) => VideoPlayerScreen(
+          args: state.extra as VideoArgs? ?? VideoArgs.empty,
+        ),
       ),
       GoRoute(
         path: '/artist',

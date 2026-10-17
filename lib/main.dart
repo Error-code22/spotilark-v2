@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_kit/media_kit.dart';
 
 import 'core/audio/audio_handler.dart';
 import 'core/db/app_database.dart';
@@ -12,6 +13,10 @@ import 'features/playback/data/playback_providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // M7: libmpv loader for the video engine (music stays on just_audio —
+  // PLAN §2.3 one engine per media kind).
+  MediaKit.ensureInitialized();
 
   // One DB instance, created before the handler so play counting (M4) can
   // land in drift without the audio layer knowing about the database.

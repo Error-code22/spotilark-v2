@@ -57,6 +57,13 @@ double _fullControlsOpacity(WidgetTester tester) {
   return opacities.first.opacity;
 }
 
+/// M7: fake for the fullscreen-hide contract (real one flips from the video
+/// player's lifecycle).
+class _HiddenShell extends ShellHiddenController {
+  @override
+  bool build() => true;
+}
+
 void main() {
   testWidgets('no track: content shows, minibar and player are absent',
       (tester) async {
@@ -310,6 +317,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(_fullControlsOpacity(tester), lessThan(0.1));
 
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('M7: shellHiddenProvider hides the whole shell', (tester) async {
+    // The video player (a fullscreen route) flips this — the shell renders
+    // ABOVE the Navigator, so without hiding, the minibar would float over
+    // the video surface.
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ..._stubs(item: MediaItem(id: 'x', title: 'Now Playing')),
+          shellHiddenProvider.overrideWith(() => _HiddenShell()),
+        ],
+        child: const MaterialApp(
+          home: PlayerShell(child: Scaffold(body: Text('LIBRARY CONTENT'))),
+        ),
+      ),
+    );
+
+    expect(find.text('LIBRARY CONTENT'), findsNothing);
+    expect(find.byType(MiniControls), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

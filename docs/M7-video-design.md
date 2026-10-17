@@ -1,0 +1,122 @@
+# M7 — Video playback (media_kit / libmpv)
+
+_Status: implemented (Dart + Gradle deps), pending device verification._
+Scope per PLAN.md roadmap row **M7: "Video playback, fullscreen, landscape"**.
+
+---
+
+## 1. Engine decision (PLAN §2.3)
+
+One music engine (just_audio + audio_service), one **video** engine:
+`media_kit` (libmpv) — best format coverage (MKV/AVI/codec zoo), the
+predecessor app's proven-on-this-machine set:
+
+| Package | Constraint | Resolved |
+|---|---|---|
+| `media_kit` | ^1.1.11 | 1.2.6 |
+| `media_kit_video` | ^1.2.5 | 1.3.1 |
+| `media_kit_libs_video` | ^1.0.5 | 1.0.7 (native .so AAR) |
+| `screen_brightness` | ^2.1.11 | 2.1.11 (left-edge gesture) |
+
+Notable: **no direct `wakelock_plus` dependency** — `media_kit_video`'s
+`Video` widget holds a wakelock ref while playing by default
+(`video_texture.dart`: `wakelock = true`), and brings wakelock_plus
+transitively. Manifest needed no change (INTERNET / READ_MEDIA_VIDEO /
+READ_EXTERNAL_STORAGE(maxSdk 32) all present since M0/M4).
+
+`main()` calls `MediaKit.ensureInitialized()` before `runApp`.
+
+## 2. Architecture: the engine seam
+
+```
+lib/features/video/
+  data/video_engine.dart          VideoEngine interface + MpvVideoEngine
+                                  + videoEngineFactoryProvider
+  presentation/video_player_screen.dart   the screen + VideoArgs
+  presentation/widgets/video_controls.dart  the control layer (pure)
+```
+
+`VideoEngine` (abstract interface): position/duration/playing/completed/
+error streams + imperative transport + `buildSurface()`. Production =
+`MpvVideoEngine` (one `Player` + `VideoController` per screen; `Video`
+letterboxed with `NoVideoControls` — the control layer is Lark's, not
+media_kit's). Tests inject a fake through `videoEngineFactoryProvider`
+(native libmpv does not exist under `flutter test`).
+
+## 3. Screen ↔ Lark §7.1 mapping
+
+| Lark id (`activity_video_player` / `video_player_item`) | Spotilark |
+|---|---|
+| `MainProcessVideoPlayerActivity` (landscape, immersive) | `VideoPlayerScreen` — `setPreferredOrientations(landscape*)` + `immersiveSticky` on entry; portrait + manual UI mode on dispose |
+| `iv_back` / `tv_title` | head bar back / 1-line title |
+| `iv_speed` (0.5×…2.0×) | speed chip cycling `kVideoSpeeds` = 0.5/0.75/1.0/1.25/1.5/2.0 |
+| `iv_more` (settings sheet) | **deferred → M8** (with aspect-ratio cycle) |
+| `iv_play` / `iv_play_previous` / `iv_play_next` | center transport; prev/next grey at list bounds |
+| `pgs_current` / `seekbar` / `pgs_total` | bottom row, live-scrub slider (start/update/end all seek) |
+| `ll_lock` / `ll_unlock` | lock → only the Unlock pill remains (all gestures+controls dead) |
+| `ll_switch_orientation` ("Rotate") | **deferred → M8** (portrait letterboxing needs its own gesture zones) |
+| `ll_play_as_audio` ("Listen") | **deferred** (needs media-session handoff between engines) |
+| `ll_playlist` ("Queue") | the queue IS the Videos tab's sorted order; sheet **deferred → M8** |
+| gesture overlay (edge swipes, double-tap, drag) | see §4 |
+| `player_error_overlay` | error screen: "Can't play this video" + message + Try again |
+| double-tap preview bubble / arc Lottie ripples | **deferred → M8**; feedback pills carry the same info now |
+
+## 4. Gesture map (§7.1 "Wiring" line)
+
+| Gesture | Action |
+|---|---|
+| left-edge vertical swipe | brightness (`ScreenBrightness.setApplicationScreenBrightness`; seeded async from current value) |
+| right-edge vertical swipe | volume (`engine.setVolume`, seeded sync) |
+| horizontal drag (anywhere) | live scrub — delta/duration → `engine.seek` |
+| double-tap centre | play/pause |
+| single-tap centre | toggle controls (auto-hide: 4s, only while playing, re-armed by any interaction) |
+| double-tap left/right | **deviation:** Lark does a press-hold 5s-seek with arc ripples; M7 does plain controls toggle on the halves (no accidental seeks). Seek ±10s double-tap + arc painter = M8 polish. |
+
+Layering: outer `GestureDetector` (drags) wraps an inner one (taps); the
+gesture arena resolves movement→drag, timeout→tap.
+
+## 5. Cross-cutting contracts
+
+- **Shell hidden** (`shellHiddenProvider`, playback_providers.dart): the
+  PlayerShell renders ABOVE the Navigator (M3 design), so its minibar would
+  float over the fullscreen route. The screen flips it true (initState) and
+  false (dispose); the shell early-returns `SizedBox.shrink()`. Any future
+  fullscreen route does the same.
+- **Path reconstruction**: the DB stores no path column (M0 decision);
+  playback path = `folderPath + '/' + fileName` (scanner splits MediaStore
+  `DATA`). Direct path reads are granted by READ_MEDIA_VIDEO (13+) /
+  READ_EXTERNAL_STORAGE (≤12).
+- **Music is paused, never touched otherwise**: `audioHandlerProvider.pause()`
+  before the first open. No auto-resume on exit (Lark behaviour; the
+  predecessor's auto-resume was its own choice).
+- **Auto-advance**: `completed` → next item in the tab list; stops at the
+  last (Lark queue at list end).
+- **Error policy**: `_error` only latches while `!ready` (nothing decoded
+  yet) — libmpv's late warnings after playback started are ignored, matching
+  Lark's open-failure-only overlay.
+
+## 6. Test plan (12 new tests, 62 → 74)
+
+- `video_controls_test` (5): labels/m:ss/speed formatting, enabled-state at
+  bounds, seek lifecycle callbacks, locked state, disabled slider at zero
+  duration.
+- `video_player_screen_test` (6): open-path reconstruction + shell hidden +
+  music pause + orientation channel contract (entry + dispose restore);
+  transport routing + speed ladder; prev/next + auto-advance + stop at end;
+  error overlay + retry + late-warning immunity; right-edge volume drag;
+  empty-args defensive state.
+- `player_shell_test` (+1): `shellHiddenProvider` hides everything.
+
+## 7. Device checklist (user's `flutter run` — Gradle deps changed)
+
+1. Videos tab → tap a card → player opens **landscape + immersive**, music
+   (if playing) pauses, screen stays awake.
+2. Controls: tap toggles; auto-hide after ~4s while playing; back returns to
+   the **portrait** library with the minibar restored (no video leftovers).
+3. Transport: play/pause, prev/next walk the grid order, speed chip (audible
+   at 2.0×), lock/unlock pill.
+4. Gestures: right-edge swipe changes volume (audible + pill), left-edge
+   changes brightness, horizontal drag scrubs, double-tap centre pauses.
+5. Completion auto-advances to the next grid video; stops at the last.
+6. A deliberately corrupt file (if any) → error overlay + Try again.
+7. MKV/AVI files play (libmpv codec coverage — the whole reason for media_kit).

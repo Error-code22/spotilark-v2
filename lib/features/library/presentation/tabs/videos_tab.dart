@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/db/app_database.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/format.dart';
+import '../../../video/presentation/video_player_screen.dart';
 import '../../data/library_providers.dart';
 import '../widgets/album_art.dart';
 import '../widgets/library_states.dart';
@@ -11,8 +13,7 @@ import '../widgets/library_states.dart';
 /// Video tab (Lark's `SearchBarVideoGridFragment`) — a card grid of every
 /// video on the device. Android 13+ gates video behind its own permission,
 /// so the tab carries Lark's `NoStoragePermissionView` equivalent and a
-/// grant button. Tapping a card is a pill for now: playback lands in M7
-/// (media_kit).
+/// grant button. Tapping a card opens the M7 video player (media_kit).
 class VideosTab extends ConsumerWidget {
   const VideosTab({super.key});
 
@@ -97,7 +98,14 @@ class _VideoGrid extends ConsumerWidget {
             itemCount: list.length,
             itemBuilder: (context, index) {
               final video = list[index];
-              return _VideoCard(video: video, wide: columns == 1);
+              return _VideoCard(
+                video: video,
+                wide: columns == 1,
+                // The whole sorted list: prev/next in the player walks the
+                // tab's own order (Lark's video queue = the grid).
+                videos: list,
+                index: index,
+              );
             },
           ),
         );
@@ -107,10 +115,17 @@ class _VideoGrid extends ConsumerWidget {
 }
 
 class _VideoCard extends ConsumerWidget {
-  const _VideoCard({required this.video, required this.wide});
+  const _VideoCard({
+    required this.video,
+    required this.wide,
+    required this.videos,
+    required this.index,
+  });
 
   final Track video;
   final bool wide;
+  final List<Track> videos;
+  final int index;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -149,15 +164,9 @@ class _VideoCard extends ConsumerWidget {
     );
 
     return GestureDetector(
-      // Playback is M7's media_kit work — honest placeholder pill for now.
-      onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(1000)),
-          content: const Center(child: Text('Video player arrives in M7')),
-        ),
+      onTap: () => context.pushNamed(
+        'video',
+        extra: VideoArgs(videos: videos, initialIndex: index),
       ),
       child: card,
     );

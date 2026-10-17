@@ -45,34 +45,24 @@ class PlayerShell extends ConsumerStatefulWidget {
 class _PlayerShellState extends ConsumerState<PlayerShell>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   /// The morph controller. 0 = minibar, 1 = full player.
-  late final AnimationController _t = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 600), // `show` transition
-    reverseDuration: const Duration(milliseconds: 600),
-  );
+  ///
+  /// The four controllers are created EAGERLY in initState, not lazily:
+  /// M7's hidden-shell early return (fullscreen video) can skip build's
+  /// first read, and a `late final` would then be first touched by dispose()
+  /// — constructing an AnimationController against a deactivated element
+  /// throws (found by the M7 widget test before it ever reached a device).
+  late final AnimationController _t;
 
   /// Queue panel slide (0 = closed, 1 = open). `show_playing_list`.
-  late final AnimationController _queue = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 400),
-    reverseDuration: const Duration(milliseconds: 400),
-  );
+  late final AnimationController _queue;
 
   /// Lyrics page slide (0 = closed, 1 = open). `show_lyrics` — same motion
   /// values as the queue (M5).
-  late final AnimationController _lyrics = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 400),
-    reverseDuration: const Duration(milliseconds: 400),
-  );
+  late final AnimationController _lyrics;
 
   /// Equalizer page slide (M6) — identical panel motion; the three panels
   /// are mutually exclusive (Lark's detail state hosts ONE sub-page).
-  late final AnimationController _eq = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 400),
-    reverseDuration: const Duration(milliseconds: 400),
-  );
+  late final AnimationController _eq;
 
   /// Lark's expand curve — the overshoot spring (y peak 1.25).
   static const _expandCurve = Cubic(0.56, 1.25, 0.6, 1);
@@ -98,6 +88,29 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
   @override
   void initState() {
     super.initState();
+    // Eager controller construction — see the field docs (a lazy `late
+    // final` here gets first-touched by dispose() under the M7 hidden
+    // early return and throws).
+    _t = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600), // `show` transition
+      reverseDuration: const Duration(milliseconds: 600),
+    );
+    _queue = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 400),
+      reverseDuration: const Duration(milliseconds: 400),
+    );
+    _lyrics = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 400),
+      reverseDuration: const Duration(milliseconds: 400),
+    );
+    _eq = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 400),
+      reverseDuration: const Duration(milliseconds: 400),
+    );
     // Back is intercepted at the BINDING level: this shell lives above the
     // Navigator (MaterialApp.builder), outside every route — and PopScope
     // registers via ModalRoute.of(context), which is null up here, making a
@@ -311,6 +324,13 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     // All provider watches live HERE, in build context — never inside the
     // AnimatedBuilder closure (documented Riverpod pattern; the closure runs
     // during the child's build pass, not this widget's).
+    //
+    // M7: fullscreen experiences (video player) hide the shell entirely via
+    // shellHiddenProvider — it renders ABOVE the Navigator, so its minibar
+    // would otherwise float over the video. The video screen restores it on
+    // dispose.
+    final hidden = ref.watch(shellHiddenProvider);
+    if (hidden) return const SizedBox.shrink();
     final mediaItem = ref.watch(mediaItemProvider).value;
     final isPlaying = ref.watch(isPlayingProvider);
     final playMode = ref.watch(playModeProvider);

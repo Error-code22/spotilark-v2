@@ -1,0 +1,114 @@
+// M7 — the video playback engine seam (PLAN.md §2.3: one music engine, one
+// video engine — media_kit/libmpv for video, fully separate from the
+// just_audio music engine).
+//
+// The screen talks ONLY to this interface. Widget tests inject a fake via
+// [videoEngineFactoryProvider] because a real Player loads native libmpv,
+// which does not exist under `flutter test`.
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+
+/// What the video screen needs from a playback engine: three state streams,
+/// one terminal stream, imperative transport, and a rendered surface.
+abstract interface class VideoEngine {
+  Stream<Duration> get positionStream;
+  Stream<Duration> get durationStream;
+  Stream<bool> get playingStream;
+  Stream<bool> get completedStream;
+
+  /// Playback errors. media_kit surfaces these as strings (libmpv messages).
+  Stream<String> get errorStream;
+
+  Duration get position;
+  Duration get duration;
+  bool get playing;
+  double get rate;
+  double get volume;
+
+  Future<void> open(String path);
+  Future<void> play();
+  Future<void> pause();
+  Future<void> seek(Duration to);
+  Future<void> setRate(double rate);
+  Future<void> setVolume(double volume);
+  Future<void> stop();
+  void dispose();
+
+  /// The rendered video surface. Production = media_kit's texture-backed
+  /// [Video] widget (letterboxed, no built-in controls — our control layer
+  /// is Lark's, not media_kit's). Fakes return a plain box.
+  Widget buildSurface();
+}
+
+/// libmpv-backed engine: one [Player] + [VideoController] per screen
+/// instance, created in the screen's initState, killed in dispose.
+///
+/// The [Video] widget holds a wakelock ref while playing (media_kit_video
+/// default), so the screen stays awake during playback — Lark behaviour with
+/// zero extra dependencies of ours.
+class MpvVideoEngine implements VideoEngine {
+  MpvVideoEngine() : _player = Player() {
+    _controller = VideoController(_player);
+  }
+
+  final Player _player;
+  late final VideoController _controller;
+
+  @override
+  Stream<Duration> get positionStream => _player.stream.position;
+  @override
+  Stream<Duration> get durationStream => _player.stream.duration;
+  @override
+  Stream<bool> get playingStream => _player.stream.playing;
+  @override
+  Stream<bool> get completedStream => _player.stream.completed;
+  @override
+  Stream<String> get errorStream => _player.stream.error;
+
+  @override
+  Duration get position => _player.state.position;
+  @override
+  Duration get duration => _player.state.duration;
+  @override
+  bool get playing => _player.state.playing;
+  @override
+  double get rate => _player.state.rate;
+  @override
+  double get volume => _player.state.volume;
+
+  @override
+  Future<void> open(String path) => _player.open(Media(path), play: true);
+  @override
+  Future<void> play() => _player.play();
+  @override
+  Future<void> pause() => _player.pause();
+  @override
+  Future<void> seek(Duration to) => _player.seek(to);
+  @override
+  Future<void> setRate(double rate) => _player.setRate(rate);
+  @override
+  Future<void> setVolume(double volume) => _player.setVolume(volume);
+  @override
+  Future<void> stop() => _player.stop();
+  @override
+  void dispose() {
+    _player.dispose();
+  }
+
+  @override
+  Widget buildSurface() => Video(
+        controller: _controller,
+        controls: NoVideoControls,
+        // Lark preserves the source aspect ratio — letterbox, never crop.
+        fit: BoxFit.contain,
+      );
+}
+
+/// The screen obtains its engine through this factory so tests can inject a
+/// fake (native libmpv does not exist in `flutter test`).
+final videoEngineFactoryProvider = Provider<VideoEngine Function()>((ref) {
+  return MpvVideoEngine.new;
+});
