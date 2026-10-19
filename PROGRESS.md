@@ -955,3 +955,74 @@ a backward skip also trips it.
 | Fake clock vs `DateTime.now()` | `tester.pump` fires timers **without** moving wall time, so pure wall-clock countdowns can't be driven in tests. `_tick` takes `min(deadline - now, remainingMs - 1000)`: wall clock stays the authority (device sleep/doze self-corrects) while each fire decays exactly 1s (deterministic tests, monotonic display). |
 | Dialog geometry | Lark §10 as 8 rows overflows the default 800×600 test surface (384px dialog cap) and would break short devices → `SingleChildScrollView` belt + phone-shaped test viewport (400×900, `tester.view.reset` teardown). The custom-steppers `Row` was 304px in a 272px content box (would also overflow a 360-wide phone) → `Wrap` + compact 32px buttons (an overflowing Row paints off-clip and **breaks hit-testing** — taps land on dialog background). |
 | `library_private_types_in_public_api` | A top-level `late _FakeHandler handler;` trips it — name private top-level vars with `_` (`_handler`). |
+
+## Session 18 - M8b: playlists (schema v5, tab, detail, add-songs)
+
+**M8b shipped:** drift schema **v5** — `playlists` + `playlist_tracks`
+(composite PK `{playlistId, trackId}`, `position`). **No FK constraints on
+purpose**: tracks are soft-deleted, so referential integrity is the UI's
+business, and a playlist insert must never be rejected by an id the scanner
+hasn't written yet. Migration is purely additive (`if (from < 5) createTable
+×2`); `dart run build_runner build` regenerated the `playlists` /
+`playlistTracks` getters + the `Playlist` row class. DB methods:
+`watchPlaylists({sort})` (customSelect LEFT JOIN + COUNT so empty playlists
+survive; newest/mostCount/aToZ with a NOCASE fallback — a stale persisted
+sort never offered for this tab must not break the stream),
+`watchPlaylistTracks(id)` (innerJoin, `ORDER BY position`; soft-deleted rows
+dropped, hidden kept — the user added them on purpose), create/rename/delete
+(memberships explicitly cascaded), `addPlaylistTracks` (dedupes against
+members, positions continue after the max — append-only Lark add order, one
+batch insert), `removePlaylistTrack`. Repository passthroughs +
+`PlaylistController` (plain Provider-held service; every mutation swallows
+failures — the drift streams stay the truth, a tap never red-screens).
+
+**UI:** head `+` only on the Playlists tab (§3.3) → Lark §17.2 dialog
+("New playlist", name field, Cancel/Create; Create disabled while the name
+is empty); Playlists tab rows (placeholder tile + name + "N songs",
+long-press → Rename/Delete sheet, empty-state create CTA); detail §17.1
+(header card cover+name+count + Play all/Shuffle, members as SongTiles —
+tap plays from that index, long-press → remove sheet with cover+title —
+list-end "Add songs" row, empty state, toolbar more menu Rename / Add songs
+/ Delete playlist where delete pops back to the tab); add-songs screen
+§17.1 `fragment_add_songs` (every library song + checkbox, bottom "Add N",
+re-picking a member is a dedupe no-op, missing-playlist guard, pops back on
+add). Routes `/playlist/:id` + child `/playlist/:id/add`; a bad id renders
+the not-found state instead of crashing. `SongTile` gained `onLongPress` +
+`trailing` in the factory (M8c reuses both). Playlists tab sort sheet now
+offers Newest / Most count / A to Z.
+
+**Deferrals (documented in `docs/M8-polish-design.md`):** dynamic playlist
+covers (first member art), duplicate members, manual arrange/reorder, sort
+inside the detail screen, manage/multi-select icon (§17.3 → M8c), "Recent
+played" / "Favorites (Liked)" rows (favorites needs its own column),
+device-side song delete (Kotlin → M9).
+
+**Tests:** **103/103** (was 88). New: `playlists_repository_test` (7 —
+create/count, append+dedupe positions, order + soft-delete drop, remove,
+rename, cascade delete, three sorts), `playlists_screen_test` (8 — head `+`
+playlists-only + create, empty-state create, detail play-all/shuffle/row-tap
+queue, add-songs tick+append, long-press remove, long-press rename,
+more-menu delete+pop, bad deep link). `flutter analyze` clean.
+
+### Traps (session 18)
+
+| Area | Trap + fix |
+|---|---|
+| **`await driftStream.first` inside `testWidgets`** | Hangs FOREVER and `--timeout` does not rescue it (the hang blocks the harness clock) — drift stream emissions can be timer-scheduled, and fakeAsync never fires them without pumps. Always read via `listen` + `tester.pump(10ms)` + `sub.cancel().ignore()` (helpers `_playlistMembers` / `_tabList`). The sibling rule from S12 (real dart:io in widget tests) applies to any awaited future. |
+| **`UncontrolledProviderScope` does not dispose its container on unmount** | Verified in `provider_scope.dart`: unmounting only detaches vsync. Providers stay subscribed, so `db.close()` waits on drift cancellation chains that need pumps → silent deadlock. Teardown order: `pumpWidget(SizedBox)` → `container.dispose()` → pump → `db.close()` → pump → await. (`ProviderScope` auto-disposes; that's why `main_screen_test`'s simpler pattern worked.) |
+| **`tester.tap` hits the last built element tree** | After `enterText`, the enabled-state rebuild hasn't happened — the tap lands on the still-disabled Create/Save button and silently does nothing. `pump()` between `enterText` and the tap. Cost: one false "create failed" + one hung-looking run. |
+| **Covered routes stay in the widget tree** | Pushed screens duplicate texts with the tab beneath ("3 songs" on the row AND in the detail header; "Add songs" in the list and the menu). Scope finders: `find.descendant(of: find.byType(PlaylistDetailScreen), …)` / `of: find.byType(AlertDialog)`. |
+| **Head Row overflow** | The Playlists `+` (a 4th 48dp button) overflowed the head Row by 46px at ~400dp — a REAL 393dp-phone bug the 400×900 test viewport caught (Ahem's square glyphs exaggerate the wordmark, but four buttons + text is genuinely tight). Fix: `Flexible` + ellipsis on the wordmark (buttons keep their size). |
+| **Joined query `orderBy`** | `select(...).join([...])..orderBy` takes `List<OrderingTerm>` directly — the `(t) => …` lambda form belongs to plain `Selectable` statements only (`list_element_type_not_assignable`). |
+| **Companion defaults** | Columns with defaults need `Value(...)` in `.insert` companions (`position: Value(++pos)`), not a raw int (`argument_type_not_assignable`). |
+| **Riverpod 3 `valueOrNull`** | Still gone (S14) — `.value` on `AsyncValue` (keeps previous through errors). Cost one analyze cycle when writing the add-songs existence guard. |
+| **Controller listener** | The §17.2 dialog's Create button reads `_name.text` in `build`; typing alone never rebuilds — without `_name.addListener(setState)` the button stays disabled on a real device too (not just tests). |
+| **`flutter test -n`** | Not a flutter flag — the name filter is `--plain-name` (or `--name`); `-n` aborts with usage. `--timeout 25s` IS accepted (per-test), but cannot rescue the fakeAsync hangs above. |
+
+**Status:** Dart-only (drift tables + codegen, no Kotlin/Gradle). The app on
+the phone is v4 — a **hot restart (`R`)** re-opens the DB and runs the
+v4→v5 migration (watch the log for a migration error on first open); the
+pending M7 full `flutter run` still covers it best.
+
+**Next:** M8c (multi-select §17.3 + A–Z rail) → M8d (lyrics fetch, the M5b
+port) → M8e (video Rotate/more-sheet/seek arcs) → M9 signed APK.

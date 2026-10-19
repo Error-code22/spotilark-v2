@@ -200,3 +200,85 @@ final groupTracksProvider = StreamProvider.autoDispose
 final videoPermissionProvider = FutureProvider<bool>((ref) async {
   return ref.watch(libraryRepositoryProvider).hasVideoPermission();
 });
+
+// ── M8b: playlists ────────────────────────────────────────────────────────
+
+/// Playlists tab feed: every playlist + member count, in the tab's sort
+/// order. Rename/add/remove ripple through automatically (drift watch).
+final playlistsProvider = StreamProvider<List<PlaylistWithCount>>((ref) {
+  final sort =
+      ref.watch(tabSortProvider.select((s) => s[LibraryTab.playlists])) ??
+      LibrarySort.aToZ;
+  return ref.watch(libraryRepositoryProvider).watchPlaylists(sort: sort);
+});
+
+/// Detail feed: one playlist's tracks in position order. autoDispose — only
+/// the open detail / add-songs screen cares.
+final playlistTracksProvider = StreamProvider.autoDispose
+    .family<List<Track>, int>((ref, playlistId) {
+      return ref
+          .watch(libraryRepositoryProvider)
+          .watchPlaylistTracks(playlistId);
+    });
+
+/// Playlist mutations (M8b). Held by a plain Provider — it's an action
+/// holder, not state. Every method swallows failures: the drift streams
+/// still show the truth, and a UI tap must never red-screen (house rule).
+class PlaylistController {
+  PlaylistController(this._ref);
+
+  final Ref _ref;
+
+  LibraryRepository get _repo => _ref.read(libraryRepositoryProvider);
+
+  /// Creates a playlist and returns its new id — null when the name is
+  /// empty after trimming or the insert failed.
+  Future<int?> create(String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return null;
+    try {
+      return await _repo.createPlaylist(trimmed);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> rename(int id, String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+    try {
+      await _repo.renamePlaylist(id, trimmed);
+    } catch (_) {
+      // Previous name stands.
+    }
+  }
+
+  Future<void> delete(int id) async {
+    try {
+      await _repo.deletePlaylist(id);
+    } catch (_) {
+      // Row stays; stream still truth.
+    }
+  }
+
+  Future<void> addTracks(int playlistId, List<int> trackIds) async {
+    if (trackIds.isEmpty) return;
+    try {
+      await _repo.addPlaylistTracks(playlistId, trackIds);
+    } catch (_) {
+      // Nothing added.
+    }
+  }
+
+  Future<void> removeTrack(int playlistId, int trackId) async {
+    try {
+      await _repo.removePlaylistTrack(playlistId, trackId);
+    } catch (_) {
+      // Row stays.
+    }
+  }
+}
+
+final playlistControllerProvider = Provider<PlaylistController>((ref) {
+  return PlaylistController(ref);
+});

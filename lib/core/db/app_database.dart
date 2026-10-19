@@ -79,7 +79,38 @@ class AppSettings extends Table {
   Set<Column> get primaryKey => {key};
 }
 
-@DriftDatabase(tables: [Tracks, AppSettings])
+/// User playlists (M8b) — Lark's `playlist_table`, same shape.
+///
+/// No FK constraints on purpose: tracks are soft-deleted (a file that left
+/// the device keeps its row), and referential integrity is the UI's
+/// business — a playlist insert must never be rejected by an id the
+/// scanner hasn't written yet.
+class Playlists extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// Not unique — Lark allows same-named playlists; the create dialog
+  /// doesn't dedupe either.
+  TextColumn get name => text()();
+
+  /// Epoch ms — "Newest" sort for the Playlists tab.
+  IntColumn get createdAtMs => integer().withDefault(const Constant(0))();
+}
+
+/// Join table (M8b): which tracks are in which playlist, in which order —
+/// Lark's `playlist_media_table`. The composite PK keeps membership unique
+/// without a separate row id (v1: a track can appear once per playlist;
+/// duplicates are a documented deferral). `position` is append-only and
+/// carries add order (manual arrange = later milestone).
+class PlaylistTracks extends Table {
+  IntColumn get playlistId => integer()();
+  IntColumn get trackId => integer()();
+  IntColumn get position => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {playlistId, trackId};
+}
+
+@DriftDatabase(tables: [Tracks, AppSettings, Playlists, PlaylistTracks])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_open());
 
@@ -87,31 +118,37 @@ class AppDatabase extends _$AppDatabase {
 
   /// v1 shipped only the M0 placeholder on the developer's own phone.
   /// v2 is the real schema; v3 adds playCount (M4 "Most played");
-  /// v4 adds app_settings (M6 EQ persistence).
+  /// v4 adds app_settings (M6 EQ persistence); v5 adds the playlist tables
+  /// (M8b).
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        onCreate: (m) => m.createAll(),
-        onUpgrade: (m, from, to) async {
-          if (from < 2) {
-            // Drop the placeholder, create the real tables + indexes.
-            // createAll() builds the CURRENT schema, so the additive steps
-            // below must not run afterwards (they'd duplicate columns/tables).
-            await m.deleteTable('library_items');
-            await m.createAll();
-          } else {
-            if (from < 3) {
-              // Additive: the scanned library survives.
-              await m.addColumn(tracks, tracks.playCount);
-            }
-            if (from < 4) {
-              await m.createTable(appSettings);
-            }
-          }
-        },
-      );
+    onCreate: (m) => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        // Drop the placeholder, create the real tables + indexes.
+        // createAll() builds the CURRENT schema, so the additive steps
+        // below must not run afterwards (they'd duplicate columns/tables).
+        await m.deleteTable('library_items');
+        await m.createAll();
+      } else {
+        if (from < 3) {
+          // Additive: the scanned library survives.
+          await m.addColumn(tracks, tracks.playCount);
+        }
+        if (from < 4) {
+          await m.createTable(appSettings);
+        }
+        if (from < 5) {
+          // M8b — playlists are purely additive; existing rows untouched.
+          await m.createTable(playlists);
+          await m.createTable(playlistTracks);
+        }
+      }
+    },
+  );
 
   static QueryExecutor _open() => driftDatabase(name: 'spotilark');
 
@@ -121,8 +158,7 @@ class AppDatabase extends _$AppDatabase {
   /// same table but belong to the Videos tab (Lark's split).
   Stream<List<Track>> watchTracks({bool includeHidden = false}) {
     final query = select(tracks)
-      ..where((t) =>
-          t.isDeleted.equals(false) & t.isVideo.equals(false));
+      ..where((t) => t.isDeleted.equals(false) & t.isVideo.equals(false));
 
     if (!includeHidden) {
       query.where((t) => t.isHidden.equals(false));
@@ -136,19 +172,18 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// Same as [watchTracks] but honouring the tab's LibrarySort choice.
-  Stream<List<Track>> watchSortedTracks(LibrarySort sort,
-      {bool includeHidden = false}) {
+  Stream<List<Track>> watchSortedTracks(
+    LibrarySort sort, {
+    bool includeHidden = false,
+  }) {
     final query = select(tracks)
-      ..where((t) =>
-          t.isDeleted.equals(false) & t.isVideo.equals(false));
+      ..where((t) => t.isDeleted.equals(false) & t.isVideo.equals(false));
 
     if (!includeHidden) {
       query.where((t) => t.isHidden.equals(false));
     }
 
-    query.orderBy([
-      (t) => _orderBy(sort, t),
-    ]);
+    query.orderBy([(t) => _orderBy(sort, t)]);
     return query.watch();
   }
 
@@ -167,45 +202,54 @@ class AppDatabase extends _$AppDatabase {
   /// split by `isVideo` — Lark's six-tab split.)
   Stream<List<Track>> watchVideos({required LibrarySort sort}) {
     final query = select(tracks)
-      ..where((t) =>
-          t.isVideo.equals(true) &
-          t.isDeleted.equals(false) &
-          t.isHidden.equals(false));
-    query.orderBy([
-      (t) => _orderBy(sort, t),
-    ]);
+      ..where(
+        (t) =>
+            t.isVideo.equals(true) &
+            t.isDeleted.equals(false) &
+            t.isHidden.equals(false),
+      );
+    query.orderBy([(t) => _orderBy(sort, t)]);
     return query.watch();
   }
 
   /// One ORDER BY term shared by the per-track lists. Group lists build their
   /// own SQL (they order by aggregates).
   OrderingTerm _orderBy(LibrarySort sort, Tracks t) => switch (sort) {
-        LibrarySort.aToZ =>
-          OrderingTerm(expression: t.title.collate(Collate.noCase)),
-        LibrarySort.newest => OrderingTerm(
-            expression: t.dateAddedSec, mode: OrderingMode.desc),
-        LibrarySort.longestDuration => OrderingTerm(
-            expression: t.durationMs, mode: OrderingMode.desc),
-        LibrarySort.mostPlayed =>
-          OrderingTerm(expression: t.playCount, mode: OrderingMode.desc),
-        // Artist sort = artist, then title.
-        LibrarySort.artist => OrderingTerm(
-            expression: t.artist.collate(Collate.noCase)),
-        // Aggregates don't exist on a single row — fall back to title.
-        LibrarySort.mostCount =>
-          OrderingTerm(expression: t.title.collate(Collate.noCase)),
-      };
+    LibrarySort.aToZ => OrderingTerm(
+      expression: t.title.collate(Collate.noCase),
+    ),
+    LibrarySort.newest => OrderingTerm(
+      expression: t.dateAddedSec,
+      mode: OrderingMode.desc,
+    ),
+    LibrarySort.longestDuration => OrderingTerm(
+      expression: t.durationMs,
+      mode: OrderingMode.desc,
+    ),
+    LibrarySort.mostPlayed => OrderingTerm(
+      expression: t.playCount,
+      mode: OrderingMode.desc,
+    ),
+    // Artist sort = artist, then title.
+    LibrarySort.artist => OrderingTerm(
+      expression: t.artist.collate(Collate.noCase),
+    ),
+    // Aggregates don't exist on a single row — fall back to title.
+    LibrarySort.mostCount => OrderingTerm(
+      expression: t.title.collate(Collate.noCase),
+    ),
+  };
 
   /// ORDER BY for aggregate columns, per sort (see Lark's per-source sheets).
   /// [newest] / [plays] / [cnt] / [totalMs] are the aliased select outputs.
   static String _groupOrder(LibrarySort sort) => switch (sort) {
-        LibrarySort.aToZ => 'name COLLATE NOCASE ASC',
-        LibrarySort.newest => 'newest DESC',
-        LibrarySort.mostPlayed => 'plays DESC',
-        LibrarySort.mostCount => 'cnt DESC',
-        LibrarySort.longestDuration => 'total_ms DESC',
-        LibrarySort.artist => 'name COLLATE NOCASE ASC',
-      };
+    LibrarySort.aToZ => 'name COLLATE NOCASE ASC',
+    LibrarySort.newest => 'newest DESC',
+    LibrarySort.mostPlayed => 'plays DESC',
+    LibrarySort.mostCount => 'cnt DESC',
+    LibrarySort.longestDuration => 'total_ms DESC',
+    LibrarySort.artist => 'name COLLATE NOCASE ASC',
+  };
 
   static const _groupWhere =
       'is_deleted = 0 AND is_hidden = 0 AND is_video = 0';
@@ -251,47 +295,53 @@ class AppDatabase extends _$AppDatabase {
   }
 
   static ArtistGroup _readArtistGroup(QueryRow row) => ArtistGroup(
-        artist: row.read<String>('name'),
-        count: row.read<int>('cnt'),
-        newestSec: row.read<int>('newest'),
-        totalMs: row.read<int>('total_ms'),
-        plays: row.read<int>('plays'),
-        albumId: row.readNullable<int>('album_id'),
-      );
+    artist: row.read<String>('name'),
+    count: row.read<int>('cnt'),
+    newestSec: row.read<int>('newest'),
+    totalMs: row.read<int>('total_ms'),
+    plays: row.read<int>('plays'),
+    albumId: row.readNullable<int>('album_id'),
+  );
 
   static AlbumGroup _readAlbumGroup(QueryRow row) => AlbumGroup(
-        album: row.read<String>('name'),
-        count: row.read<int>('cnt'),
-        newestSec: row.read<int>('newest'),
-        totalMs: row.read<int>('total_ms'),
-        plays: row.read<int>('plays'),
-        albumId: row.readNullable<int>('album_id'),
-      );
+    album: row.read<String>('name'),
+    count: row.read<int>('cnt'),
+    newestSec: row.read<int>('newest'),
+    totalMs: row.read<int>('total_ms'),
+    plays: row.read<int>('plays'),
+    albumId: row.readNullable<int>('album_id'),
+  );
 
   static FolderGroup _readFolderGroup(QueryRow row) => FolderGroup(
-        path: row.read<String>('name'),
-        count: row.read<int>('cnt'),
-        newestSec: row.read<int>('newest'),
-        totalMs: row.read<int>('total_ms'),
-        plays: row.read<int>('plays'),
-        albumId: row.readNullable<int>('album_id'),
-        sampleTitle: row.read<String>('sample_title'),
-      );
+    path: row.read<String>('name'),
+    count: row.read<int>('cnt'),
+    newestSec: row.read<int>('newest'),
+    totalMs: row.read<int>('total_ms'),
+    plays: row.read<int>('plays'),
+    albumId: row.readNullable<int>('album_id'),
+    sampleTitle: row.read<String>('sample_title'),
+  );
 
   /// Live tracks inside one group (detail screens), audio only.
   Stream<List<Track>> watchGroupTracks(GroupQuery query) {
     final inner = select(tracks)
-      ..where((t) =>
-          t.isDeleted.equals(false) &
-          t.isHidden.equals(false) &
-          t.isVideo.equals(false));
+      ..where(
+        (t) =>
+            t.isDeleted.equals(false) &
+            t.isHidden.equals(false) &
+            t.isVideo.equals(false),
+      );
     switch (query) {
       case FolderTracks(:final path):
         inner.where((t) => t.folderPath.equals(path));
-        inner.orderBy([(t) => OrderingTerm(expression: t.title.collate(Collate.noCase))]);
+        inner.orderBy([
+          (t) => OrderingTerm(expression: t.title.collate(Collate.noCase)),
+        ]);
       case ArtistTracks(:final name):
         inner.where((t) => t.artist.equals(name));
-        inner.orderBy([(t) => OrderingTerm(expression: t.title.collate(Collate.noCase))]);
+        inner.orderBy([
+          (t) => OrderingTerm(expression: t.title.collate(Collate.noCase)),
+        ]);
       case AlbumTracks(:final name):
         inner.where((t) => t.album.equals(name));
         inner.orderBy([
@@ -312,6 +362,119 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  // ── M8b: playlists ──────────────────────────────────────────────────────
+
+  /// Playlists tab: every playlist plus its member count, in the tab's sort
+  /// order. The LEFT JOIN keeps empty playlists (count 0).
+  Stream<List<PlaylistWithCount>> watchPlaylists({required LibrarySort sort}) {
+    final order = switch (sort) {
+      LibrarySort.newest => 'p.created_at_ms DESC',
+      LibrarySort.mostCount => 'cnt DESC',
+      // aToZ and the track-oriented sorts fall back to the name — they're
+      // never offered for this tab, but a stale persisted value must not
+      // crash the stream.
+      _ => 'p.name COLLATE NOCASE ASC',
+    };
+    return customSelect(
+      'SELECT p.id AS id, p.name AS name, p.created_at_ms AS created_at_ms, '
+      'COUNT(pt.track_id) AS cnt FROM playlists AS p '
+      'LEFT JOIN playlist_tracks AS pt ON pt.playlist_id = p.id '
+      'GROUP BY p.id ORDER BY $order',
+      readsFrom: {playlists, playlistTracks},
+    ).watch().map((rows) => rows.map(_readPlaylistWithCount).toList());
+  }
+
+  static PlaylistWithCount _readPlaylistWithCount(QueryRow row) =>
+      PlaylistWithCount(
+        id: row.read<int>('id'),
+        name: row.read<String>('name'),
+        createdAtMs: row.read<int>('created_at_ms'),
+        count: row.read<int>('cnt'),
+      );
+
+  /// One playlist's members in add order — the detail screen's feed.
+  /// Soft-deleted tracks drop out; hidden ones stay (the user added them
+  /// on purpose, Lark keeps them too).
+  Stream<List<Track>> watchPlaylistTracks(int playlistId) {
+    final query =
+        select(tracks).join([
+            innerJoin(
+              playlistTracks,
+              playlistTracks.trackId.equalsExp(tracks.id),
+            ),
+          ])
+          ..where(
+            playlistTracks.playlistId.equals(playlistId) &
+                tracks.isDeleted.equals(false),
+          )
+          ..orderBy([OrderingTerm.asc(playlistTracks.position)]);
+    return query.watch().map(
+      (rows) => rows.map((r) => r.readTable(tracks)).toList(),
+    );
+  }
+
+  /// Creates a playlist and returns its id (M8b add-songs can navigate
+  /// straight into it; the tab list updates by itself through the stream).
+  Future<int> createPlaylist(String name) {
+    return into(playlists).insert(
+      PlaylistsCompanion.insert(
+        name: name,
+        createdAtMs: Value(DateTime.now().millisecondsSinceEpoch),
+      ),
+    );
+  }
+
+  Future<void> renamePlaylist(int id, String name) {
+    return (update(playlists)..where((p) => p.id.equals(id))).write(
+      PlaylistsCompanion(name: Value(name)),
+    );
+  }
+
+  /// Deleting a playlist takes its memberships with it (Lark cascades the
+  /// `playlist_media_table` rows).
+  Future<void> deletePlaylist(int id) async {
+    await (delete(
+      playlistTracks,
+    )..where((pt) => pt.playlistId.equals(id))).go();
+    await (delete(playlists)..where((p) => p.id.equals(id))).go();
+  }
+
+  /// Appends members that aren't already in the playlist, continuing after
+  /// the current max position. Existing members keep their spot — "Add
+  /// songs" never reshuffles (Lark behaves the same).
+  Future<void> addPlaylistTracks(int playlistId, List<int> trackIds) async {
+    if (trackIds.isEmpty) return;
+
+    final existing = await (select(
+      playlistTracks,
+    )..where((pt) => pt.playlistId.equals(playlistId))).get();
+    final have = existing.map((e) => e.trackId).toSet();
+    final fresh = trackIds.where((id) => !have.contains(id)).toList();
+    if (fresh.isEmpty) return;
+
+    var pos = existing.isEmpty
+        ? 0
+        : existing.map((e) => e.position).reduce((a, b) => a > b ? a : b);
+
+    await batch((b) {
+      b.insertAll(playlistTracks, [
+        for (final trackId in fresh)
+          PlaylistTracksCompanion.insert(
+            playlistId: playlistId,
+            trackId: trackId,
+            position: Value(++pos),
+          ),
+      ]);
+    });
+  }
+
+  Future<void> removePlaylistTrack(int playlistId, int trackId) {
+    return (delete(playlistTracks)..where(
+          (pt) => pt.playlistId.equals(playlistId) & pt.trackId.equals(trackId),
+        ))
+        .go();
+  }
+
   // ── Writes ───────────────────────────────────────────────────────────────
 
   /// Upserts a full scan result in one pass, then soft-deletes anything the
@@ -326,14 +489,16 @@ class AppDatabase extends _$AppDatabase {
 
     // Anything still marked deleted that reappeared becomes visible again.
     if (keep.isNotEmpty) {
-      await (update(tracks)..where((t) => t.id.isIn(keep)))
-          .write(const TracksCompanion(isDeleted: Value(false)));
+      await (update(tracks)..where((t) => t.id.isIn(keep))).write(
+        const TracksCompanion(isDeleted: Value(false)),
+      );
     }
 
     // Anything not in this scan is gone from the device.
     if (keep.isEmpty) {
-      await (update(tracks)..where((t) => t.isDeleted.equals(false)))
-          .write(const TracksCompanion(isDeleted: Value(true)));
+      await (update(tracks)..where((t) => t.isDeleted.equals(false))).write(
+        const TracksCompanion(isDeleted: Value(true)),
+      );
     } else {
       await (update(tracks)
             ..where((t) => t.id.isNotIn(keep) & t.isDeleted.equals(false)))
@@ -431,4 +596,21 @@ class ArtistTracks extends GroupQuery {
 class AlbumTracks extends GroupQuery {
   const AlbumTracks(this.name);
   final String name;
+}
+
+// ── M8b playlist models ───────────────────────────────────────────────────
+
+/// One row of the Playlists tab (playlist + member count).
+class PlaylistWithCount {
+  const PlaylistWithCount({
+    required this.id,
+    required this.name,
+    required this.createdAtMs,
+    required this.count,
+  });
+
+  final int id;
+  final String name;
+  final int createdAtMs;
+  final int count;
 }

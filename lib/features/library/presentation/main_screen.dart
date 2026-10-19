@@ -11,6 +11,7 @@ import 'tabs/folders_tab.dart';
 import 'tabs/playlists_tab.dart';
 import 'tabs/songs_tab.dart';
 import 'tabs/videos_tab.dart';
+import 'widgets/playlist_dialogs.dart';
 
 /// The six-tab host (Lark's `MainFragment` + `MainHeadView`).
 ///
@@ -78,6 +79,11 @@ class _MainScreenState extends ConsumerState<MainScreen> {
             children: [
               _MainHeadView(
                 onSort: () => showSortSheet(context, _tabs[_index]),
+                // Lark's playlists tab adds a `+` to the shared head
+                // (Screen-Spec §3.3) → the §17.2 create dialog.
+                onAdd: _tabs[_index] == LibraryTab.playlists
+                    ? () => showCreatePlaylistDialog(context)
+                    : null,
               ),
               _TabStrip(selected: _index, onSelect: _select, tabs: _tabs),
               Expanded(
@@ -105,10 +111,12 @@ class _MainScreenState extends ConsumerState<MainScreen> {
 
 /// `main_head.xml`: logo + wordmark on the left, sort/search/settings on the
 /// right. (The feedback badge of Lark's head has no v1 equivalent.)
+/// [onAdd] is the Playlists-tab `+` (Lark shows it only there).
 class _MainHeadView extends StatelessWidget {
-  const _MainHeadView({required this.onSort});
+  const _MainHeadView({required this.onSort, this.onAdd});
 
   final VoidCallback onSort;
+  final VoidCallback? onAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -121,12 +129,18 @@ class _MainHeadView extends StatelessWidget {
         children: [
           Icon(Icons.library_music, color: accent, size: 28),
           const SizedBox(width: 8),
-          Text(
-            'Spotilark',
-            style: Theme.of(context)
-                .textTheme
-                .titleLarge
-                ?.copyWith(fontWeight: FontWeight.w800),
+          // Flexible: the wordmark must yield before the action buttons do —
+          // at ~393dp (a real phone) with the Playlists `+` the head Row
+          // overflowed by 46px in tests (Ahem renders 9 glyphs × titleLarge).
+          Flexible(
+            child: Text(
+              'Spotilark',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+            ),
           ),
           const Spacer(),
           IconButton(
@@ -134,6 +148,12 @@ class _MainHeadView extends StatelessWidget {
             icon: const Icon(Icons.sort),
             onPressed: onSort,
           ),
+          if (onAdd != null)
+            IconButton(
+              tooltip: 'New playlist',
+              icon: const Icon(Icons.add),
+              onPressed: onAdd,
+            ),
           IconButton(
             tooltip: 'Search',
             icon: const Icon(Icons.search),
@@ -141,10 +161,12 @@ class _MainHeadView extends StatelessWidget {
             onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 behavior: SnackBarBehavior.floating,
-                backgroundColor:
-                    Theme.of(context).colorScheme.surfaceContainerHigh,
+                backgroundColor: Theme.of(
+                  context,
+                ).colorScheme.surfaceContainerHigh,
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(1000)),
+                  borderRadius: BorderRadius.circular(1000),
+                ),
                 content: const Center(child: Text('Search arrives in M8')),
               ),
             ),
@@ -221,24 +243,24 @@ class _TabStrip extends StatelessWidget {
                       // documented deviation from Lark's chip colours.
                       color: isSelected
                           ? Colors.black
-                          : Theme.of(context)
-                              .colorScheme
-                              .onSurface
-                              .withValues(alpha: 0.6),
+                          : Theme.of(
+                              context,
+                            ).colorScheme.onSurface.withValues(alpha: 0.6),
                     ),
                     const SizedBox(width: 6),
                   ],
                   Text(
                     label,
                     style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: isSelected
-                              ? Colors.black
-                              : isDark
-                                  ? Colors.white70
-                                  : Colors.black87,
-                          fontWeight:
-                              isSelected ? FontWeight.w700 : FontWeight.w500,
-                        ),
+                      color: isSelected
+                          ? Colors.black
+                          : isDark
+                          ? Colors.white70
+                          : Colors.black87,
+                      fontWeight: isSelected
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                    ),
                   ),
                 ],
               ),

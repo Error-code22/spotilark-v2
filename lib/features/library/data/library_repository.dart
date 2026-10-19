@@ -26,7 +26,9 @@ class LibraryRepository {
   /// Video permission is separate on Android 13+, so videos are only scanned
   /// when already granted (the Videos tab owns the grant UI); denying it just
   /// means the video rows soft-delete on the next rescan.
-  Future<ScanOutcome> rescan({void Function(int done, int total)? onProgress}) async {
+  Future<ScanOutcome> rescan({
+    void Function(int done, int total)? onProgress,
+  }) async {
     // 1. Permission gate.
     var granted = await _channel.hasAudioPermission();
     if (!granted) {
@@ -91,6 +93,27 @@ class LibraryRepository {
   Stream<List<Track>> watchGroupTracks(GroupQuery query) =>
       _db.watchGroupTracks(query);
 
+  // ── M8b passthroughs (playlists) ────────────────────────────────────────
+
+  Stream<List<PlaylistWithCount>> watchPlaylists({required LibrarySort sort}) =>
+      _db.watchPlaylists(sort: sort);
+
+  Stream<List<Track>> watchPlaylistTracks(int playlistId) =>
+      _db.watchPlaylistTracks(playlistId);
+
+  Future<int> createPlaylist(String name) => _db.createPlaylist(name);
+
+  Future<void> renamePlaylist(int id, String name) =>
+      _db.renamePlaylist(id, name);
+
+  Future<void> deletePlaylist(int id) => _db.deletePlaylist(id);
+
+  Future<void> addPlaylistTracks(int playlistId, List<int> trackIds) =>
+      _db.addPlaylistTracks(playlistId, trackIds);
+
+  Future<void> removePlaylistTrack(int playlistId, int trackId) =>
+      _db.removePlaylistTrack(playlistId, trackId);
+
   /// Play counting hook (wired into the audio handler in `main()`).
   Future<void> recordPlay(int trackId) => _db.recordPlay(trackId);
 
@@ -140,8 +163,8 @@ class LibraryRepository {
     final name = (title != null && title.isNotEmpty)
         ? title
         : (v.fileName?.trim().isNotEmpty ?? false)
-            ? v.fileName!.trim()
-            : 'Unknown video';
+        ? v.fileName!.trim()
+        : 'Unknown video';
 
     return TracksCompanion(
       id: Value(v.id),

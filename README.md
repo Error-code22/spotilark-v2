@@ -26,7 +26,7 @@ and [`PLAN.md`](PLAN.md) for the locked foundation decisions and the milestone r
 | M5 Lyrics | Synced LRC overlay, seek-on-tap | ✅ |
 | M6 EQ | Real wired EQ (Android) with presets | ✅ |
 | M7 Video | Fullscreen + landscape playback | ✅ |
-| M8 Polish | Theme picker, sleep timer, multi-select, notification | ⬜ |
+| M8 Polish | Theme picker, sleep timer, playlists, multi-select | ◐ M8a–M8b done |
 | M9 Ship | Signed APK | ⬜ |
 
 ---

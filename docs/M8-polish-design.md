@@ -1,7 +1,7 @@
 # M8 — Polish milestone (phased)
 
-_Status: M8a shipped (analyze clean, 88/88 tests, commit in Session 17);
-M8b–M8e pending._
+_Status: M8a + M8b shipped (analyze clean, 103/103 tests, commits in Sessions
+17–18); M8c–M8e pending._
 All-Dart milestone (no Kotlin/Gradle changes) — verifiable in the same
 device run as M7.
 
@@ -10,7 +10,7 @@ device run as M7.
 | Phase | Scope | Notes |
 |---|---|---|
 | **M8a** | Settings cluster: sort + density persistence, theme picker (mode + accent), sleep timer (§10), settings hub rebuilt to Lark §11.1 sections | Everything persists to the v4 `app_settings` kv table |
-| **M8b** | Playlists: schema v5 (`playlists` + `playlist_tracks`), Playlists tab (§17.2 create dialog), detail screen (§17.1), add-songs flow, play/shuffle wiring | Lark: `playlist_table` + `playlist_media_table` — same shape |
+| **M8b** | Playlists: schema v5 (`playlists` + `playlist_tracks`), Playlists tab (§17.2 create dialog), detail screen (§17.1), add-songs flow, play/shuffle wiring | Lark: `playlist_table` + `playlist_media_table` — same shape. **SHIPPED** (Session 18) |
 | **M8c** | Multi-select (§17.3: long-press → "N selected" toolbar, batch add-to-playlist + hide) + A–Z rail (`scrollable_positioned_list`, spec L1660) on Songs/Artists/Albums | Delete = hide (isHidden); MediaStore delete needs Kotlin → M9 |
 | **M8d** | Lyrics fetch (the M5b deferral): keyless chain LRCLIB → Lyrics.ovh, optional Genius via `--dart-define GENIUS_ACCESS_TOKEN`, LRC cache reuse, settings toggle | **Groq Whisper BYOK → v1.1** (needs key-entry UI + audio extraction). Notification like-button needs custom Kotlin → M9 |
 | **M8e** | Video deferred bits: Rotate button, more-sheet (aspect ratio), double-tap seek + arc ripples | Deferral list in M7 doc §3 |
@@ -68,3 +68,93 @@ absence over fake rows (project rule).
   resumes / expired restore clears.
 - settings widget test: theme sheet changes mode + accent live; sleep dialog
   arms a timer and the row counts down.
+
+## M8b design (Session 18 — playlists)
+
+### Schema v5
+- `Playlists` (autoinc id, name, createdAtMs) + `PlaylistTracks`
+  (composite PK `{playlistId, trackId}`, `position`). **No FK constraints on
+  purpose** — tracks are soft-deleted (a file leaving the device keeps its
+  row) and a playlist insert must never be rejected by an id the scanner
+  hasn't written yet. Membership uniqueness without a row-id; duplicates in
+  one playlist are a documented v1 deferral.
+- Migration: `if (from < 5) { createTable(playlists); createTable(playlistTracks); }`
+  in the additive branch. Codegen gate: `dart run build_runner build`
+  (allowed — no Gradle).
+
+### Data layer
+- `watchPlaylists({sort})` — `customSelect` LEFT JOIN + COUNT (empty
+  playlists survive), readsFrom both tables. Orders: newest → `created_at_ms
+  DESC`, mostCount → `cnt DESC`, default/fallback → `name NOCASE` (a stale
+  persisted sort never offered here must not break the stream).
+- `watchPlaylistTracks(id)` — innerJoin, `ORDER BY position`; soft-deleted
+  rows dropped, **hidden rows kept** (the user added them on purpose).
+- `addPlaylistTracks` — dedupes against current members, positions continue
+  after the current max (append-only order), one `batch` insert.
+- `deletePlaylist` — explicit membership delete, then the playlist (no FKs).
+- `renamePlaylist` / `removePlaylistTrack` — single-row writes.
+- Repository passthroughs + `PlaylistController` (plain Provider-held
+  service; every mutation swallows failures — the drift streams stay the
+  truth, a tap never red-screens).
+- Playlists tab sort options: Newest / Most count / A to Z. Manual arrange
+  (Lark §17.1 sort icon) deferred with the reorder UI.
+
+### UI
+- **Head `+`** — only while the Playlists tab is selected (Lark §3.3).
+  Opens the §17.2 dialog: "New playlist" / name field ("Playlist name") /
+  Cancel + Create. Create stays disabled while the name is empty.
+- **Playlists tab** — rows of placeholder tile + name + "N songs"; tap opens
+  the detail; long-press → sheet with Rename / Delete playlist; empty state
+  with a create CTA. Lark's "Recent played"/"Favorites (Liked)" rows are a
+  documented deferral (favorites needs a column of its own).
+- **Detail (§17.1)** — app bar (back, name, more menu: Rename / Add songs /
+  Delete playlist; delete pops the screen), header card (cover + name +
+  count + Play all / Shuffle — the `*_header_playlist` shape), members as
+  `SongTile` (tap plays the playlist from that index; long-press → remove
+  sheet with cover+title), list-end "Add songs" row, empty state CTA.
+- **Add songs (§17.1 `fragment_add_songs`)** — every library song with a
+  checkbox, bottom "Add N" button; re-picking an existing member is a
+  dedupe no-op; pops back on add; missing-playlist guard.
+- **Router** — `/playlist/:id` with child `/playlist/:id/add`; a bad id
+  renders the not-found state (no crash).
+- `SongTile`: gained `onLongPress` + `trailing` in the factory (M8c reuses
+  both).
+
+### Deferrals (documented, not silent)
+Dynamic playlist covers (first member art) · duplicate members · manual
+arrange/reorder · sort inside the detail screen · manage/multi-select icon
+(§17.3 → M8c) · Recent played / Favorites rows · device-side song delete
+(Kotlin → M9).
+
+### M8b traps (cost real debugging time)
+1. **Never `await driftStream.first` inside `testWidgets`.** Drift stream
+   emissions can be TIMER-scheduled; fakeAsync never fires them without a
+   pump, so the await hangs forever — and a hanging test body blocks the
+   package:test timeout too (no rescue output). Read via `listen` +
+   `tester.pump` + `sub.cancel().ignore()` (helpers in the test file).
+2. **`UncontrolledProviderScope` does NOT dispose its container on
+   unmount** (verified in `provider_scope.dart`). Unmounting leaves every
+   provider subscribed, so `db.close()` waits on drift cancellation chains
+   that need pumps → deadlock. Teardown order: unmount → `container.dispose()`
+   → pump → `db.close()` → pump → await.
+3. **`tester.tap` hits the element tree from the last build** — after
+   `enterText`, the enabled-state rebuild needs `await tester.pump()` BEFORE
+   tapping Create/Save, or the tap lands on the still-disabled button.
+4. **Covered routes stay in the widget tree** — pushed screens duplicate
+   texts with the tab underneath ("3 songs" on the row + in the header).
+   Scope finders by screen type (`_onDetail`) and dialogs (`_inDialog`).
+5. **Head Row overflow** — with the Playlists `+` the head overflowed by
+   46px at ~400dp (Ahem's square glyphs exaggerate, but four 48dp buttons +
+   wordmark is genuinely tight at 393dp). Fix: Flexible + ellipsis wordmark.
+6. **Joined query `orderBy` takes `List<OrderingTerm>` directly** — the
+   lambda form belongs to the plain `Selectable` API, not `..join(...)`.
+7. **Companion defaults need `Value(...)`** — `position: Value(++pos)`,
+   not a raw int, for columns with defaults.
+8. **Riverpod 3 has no `valueOrNull`** — use `.value`.
+
+### M8b tests (~new: 15)
+- repository (7): create/list count · append+dedupe positions · order +
+  soft-delete drop · remove · rename · cascade delete · three sorts.
+- widget (8): head `+` playlists-only + create · empty-state create ·
+  detail play-all/shuffle/row-tap queue · add-songs tick+append · long-press
+  remove · long-press rename · more-menu delete+pop · bad deep link.

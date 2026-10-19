@@ -15,59 +15,68 @@ void showSortSheet(BuildContext context, LibraryTab tab) {
   showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
-    builder: (_) => Consumer(builder: (context, ref, _) {
-      final controller = ref.read(tabSortProvider.notifier);
-      final current = controller.forTab(tab);
-      final density = ref.watch(densityProvider);
+    builder: (_) => Consumer(
+      builder: (context, ref, _) {
+        final controller = ref.read(tabSortProvider.notifier);
+        final current = controller.forTab(tab);
+        final density = ref.watch(densityProvider);
 
-      return SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-              child: Text('Sort by',
-                  style: Theme.of(context).textTheme.titleMedium),
+        return SafeArea(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                  child: Text(
+                    'Sort by',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                for (final option in _optionsFor(tab))
+                  ListTile(
+                    dense: true,
+                    title: Text(option.label),
+                    trailing: option == current
+                        ? Icon(
+                            Icons.check,
+                            color: Theme.of(
+                              context,
+                            ).extension<SpotilarkPalette>()?.accent,
+                          )
+                        : null,
+                    onTap: () {
+                      controller.set(tab, option);
+                      Navigator.of(context).pop();
+                    },
+                  ),
+                const Divider(height: 24),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
+                  child: Text(
+                    'View style',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  child: SegmentedButton<ListDensity>(
+                    segments: [
+                      for (final d in ListDensity.values)
+                        ButtonSegment(value: d, label: Text(d.label)),
+                    ],
+                    selected: {density},
+                    onSelectionChanged: (selection) =>
+                        ref.read(densityProvider.notifier).set(selection.first),
+                  ),
+                ),
+              ],
             ),
-            for (final option in _optionsFor(tab))
-              ListTile(
-                dense: true,
-                title: Text(option.label),
-                trailing: option == current
-                    ? Icon(Icons.check,
-                        color:
-                            Theme.of(context).extension<SpotilarkPalette>()?.accent)
-                    : null,
-                onTap: () {
-                  controller.set(tab, option);
-                  Navigator.of(context).pop();
-                },
-              ),
-            const Divider(height: 24),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
-              child: Text('View style',
-                  style: Theme.of(context).textTheme.titleMedium),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-              child: SegmentedButton<ListDensity>(
-                segments: [
-                  for (final d in ListDensity.values)
-                    ButtonSegment(value: d, label: Text(d.label)),
-                ],
-                selected: {density},
-                onSelectionChanged: (selection) =>
-                    ref.read(densityProvider.notifier).set(selection.first),
-              ),
-            ),
-          ],
           ),
-        ),
-      );
-    }),
+        );
+      },
+    ),
   );
 }
 
@@ -75,28 +84,30 @@ void showSortSheet(BuildContext context, LibraryTab tab) {
 /// playlists-only and out of scope; "Most played" needs the play counter,
 /// which M4 adds.
 List<LibrarySort> _optionsFor(LibraryTab tab) => switch (tab) {
-      LibraryTab.music => const [
-          LibrarySort.newest,
-          LibrarySort.mostPlayed,
-          LibrarySort.aToZ,
-          LibrarySort.artist,
-          LibrarySort.longestDuration,
-        ],
-      LibraryTab.video => const [
-          LibrarySort.newest,
-          LibrarySort.mostPlayed,
-          LibrarySort.aToZ,
-          LibrarySort.longestDuration,
-        ],
-      LibraryTab.folder ||
-      LibraryTab.artists ||
-      LibraryTab.albums =>
-        const [
-          LibrarySort.newest,
-          LibrarySort.mostPlayed,
-          LibrarySort.aToZ,
-          LibrarySort.mostCount,
-        ],
-      // Playlists tab is a placeholder — no sort yet.
-      LibraryTab.playlists => const [LibrarySort.aToZ],
-    };
+  LibraryTab.music => const [
+    LibrarySort.newest,
+    LibrarySort.mostPlayed,
+    LibrarySort.aToZ,
+    LibrarySort.artist,
+    LibrarySort.longestDuration,
+  ],
+  LibraryTab.video => const [
+    LibrarySort.newest,
+    LibrarySort.mostPlayed,
+    LibrarySort.aToZ,
+    LibrarySort.longestDuration,
+  ],
+  LibraryTab.folder || LibraryTab.artists || LibraryTab.albums => const [
+    LibrarySort.newest,
+    LibrarySort.mostPlayed,
+    LibrarySort.aToZ,
+    LibrarySort.mostCount,
+  ],
+  // Playlists (M8b): created order / count / name. Lark's playlist
+  // sheet also offers manual arrange — deferred with the reorder UI.
+  LibraryTab.playlists => const [
+    LibrarySort.newest,
+    LibrarySort.mostCount,
+    LibrarySort.aToZ,
+  ],
+};

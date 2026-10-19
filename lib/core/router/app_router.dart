@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/library/presentation/group_tracks_screen.dart';
 import '../../features/library/presentation/main_screen.dart';
+import '../../features/library/presentation/playlist_detail_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/video/presentation/video_player_screen.dart';
 
@@ -58,6 +59,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           title: state.extra as String? ?? 'Folder',
           query: FolderTracks(state.extra as String? ?? ''),
         ),
+      ),
+      // M8b — Lark's LocalPlaylistFragment (§17.1). The id lives in the
+      // path so deep links work; a hand-typed bad id renders the screen's
+      // "not found" state instead of crashing.
+      GoRoute(
+        path: '/playlist/:id',
+        name: 'playlist',
+        builder: (_, state) => PlaylistDetailScreen(
+          playlistId: int.tryParse(state.pathParameters['id'] ?? '') ?? -1,
+        ),
+        routes: [
+          // Lark's fragment_add_songs (§17.1) — child route, so Back from
+          // it returns to the detail screen.
+          GoRoute(
+            path: 'add',
+            name: 'playlist-add',
+            builder: (_, state) => PlaylistAddSongsScreen(
+              playlistId: int.tryParse(state.pathParameters['id'] ?? '') ?? -1,
+            ),
+          ),
+        ],
       ),
       GoRoute(
         path: '/settings',
