@@ -112,7 +112,30 @@ shows the page’s “Searching online…” state once. Prefetching the current
 queue item on playback would close that gap, but it adds network work to every
 track change and is not part of the current v1 scope.
 
-## 5. Open verification
+## 5. Server surface: there is no lyrics database to query
+
+The app’s Retrofit metadata surface (`JsonApiService`) is for song metadata,
+AB tests, plans and dialogs, not lyrics. The relevant endpoint,
+`/ms-ops-app-server/v3/songs/batch-info[-all]`, returns `MatchResponse` →
+`MediaInfo`. `MediaInfo` contains `songId`, `songName`, `album`, `artists`,
+`backgrounds`, `copyrightSign` and `externalTmeSingpalId`; it has **no lyric
+text, lyric URL or lyric-table id**.
+
+The hosts seen in the APK are:
+
+- `https://api.larkplayerapp.com` — app/metadata API
+- `https://api.themsic.com` — alternate main host
+- `https://a-api.larkplayerapp.com` — xlog upload (logs, not lyrics)
+- `https://push.larkplayerapp.com` — push
+
+`lyrics_info` is a column on the **local** media database (`MediaWrapper.D()`),
+not a server table. So there is no Lark lyrics database to “ping” for arbitrary
+songs. Even if a private endpoint existed, reusing a modded APK’s credentials or
+API surface would be unauthorized and brittle. This static analysis does not
+prove that a modified runtime cannot have added another provider; a network
+capture is required for that claim.
+
+## 6. Open verification
 
 The code proves this APK’s paths. If the installed build really shows lyrics for
 every song without any local/cache source, the next step is a runtime network
