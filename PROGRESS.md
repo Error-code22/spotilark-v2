@@ -1122,3 +1122,63 @@ v5 — a **hot restart (`R`)** re-opens the DB and runs v5→v6 (`addColumn`).
 **Next:** M8d (lyrics fetch, the M5b port) → M8f (search, battery prompt,
 runtime POST_NOTIFICATIONS) → M8e (video Rotate/more-sheet/seek arcs) → M9
 signed APK.
+
+## Session 21 - M8d shipped: online lyrics fetch (LRCLIB / Genius / Lyrics.ovh)
+
+**Scope delivered.** The M5b deferral is closed: `LyricsFetcher` +
+`LyricsFetchController` + the lyrics page's online states + Settings →
+Lyrics → "Search lyrics online". A hit is cached as `<trackId>.lrc` — the
+resolver's first candidate since M5 — so the inline player line and every
+later open pick it up without touching the network again.
+
+**Chain (best quality first).** **LRCLIB** (`/api/get` with album+duration,
+`/api/search` otherwise; the only keyless source with SYNCED LRC) →
+**Genius** (only with `--dart-define GENIUS_ACCESS_TOKEN`; search API then
+scrape the lyric page to plain text; no secrets in the repo, unlike the
+reference APK's leaked `GENIUS_*` values) → **Lyrics.ovh** (plain). 8 s per
+request, HTTPS only, `User-Agent: Spotilark/0.1`. Sources return null on "no
+match"; exceptions are caught per source. Three result states matter:
+`found`, `notFound` ("everyone answered, nobody has it"), `failed` ("nothing
+answered") — the page words them differently instead of a generic error.
+
+**UI behaviour.** Local file first, always. When the page opens with no local
+lyrics and the toggle is ON (default; Lark fetches unprompted), it
+auto-fetches once per track ("Searching online…"), renders the result
+immediately, and invalidates the resolver so the rest of the app agrees.
+Failed cache writes don't lose the session's result. Empty state now has
+"Search online" / "Try again" plus specific wording; with the toggle off it
+explains where to turn it on. Settings gained the Lyrics section
+(`settings.lyrics.online` in kv).
+
+**Release landmine found while wiring this:** the MAIN
+`AndroidManifest.xml` had no `INTERNET` permission — debug builds inherit it
+from `debug/AndroidManifest.xml`, so `flutter run` worked and a release APK
+would have failed silently. Declared it in main. Also found that the page
+would auto-fetch inside the render-only test harnesses (real DB /
+path_provider / network under fakeAsync), so `player_shell_test` and
+`lyrics_page_test` now force the toggle OFF.
+
+**Tests:** 115 → **130/130**. `lyrics_fetcher_test` (9, MockClient — exact
+synced, search fallback, plain-only, ovh, notFound vs failed, instrumental,
+Genius with/without token), `lyrics_fetch_ui_test` (4 — auto-fetch +
+invalidation, toggle-off = zero requests, dead network → retry, all-404
+wording), settings switch (1), toggle persistence (1). `flutter analyze`
+clean.
+
+### Traps (session 21)
+
+| Area | Trap + fix |
+|---|---|
+| **INTERNET permission** | Debug/profile manifests bring their own; the RELEASE build only sees `src/main`. Any new network feature must declare the permission in main or it "works in flutter run" and dies in the APK. |
+| **Auto-fetch in widget harnesses** | A page that fetches when the resolver is empty will reach the real DB/path_provider/network in any harness that stubs resolution with null. Force `lyricsOnlineProvider` OFF in render-only tests; keep one dedicated fetch test with a MockClient. |
+| **`is Map ? … : null`** | `decoded is Map ? …` is parsed as `is Map?` (nullable type), giving "Conditions must have a static type of 'bool'". Early-return instead of a conditional expression. |
+| **SnackBar + timers** | "Lyrics found · LRCLIB" schedules the standard 4 s dismiss timer; tests must unmount before the pending-timer check (S20 lesson, now also in the fetch tests). |
+| **Positional `this._client`** | `prefer_initializing_formals` cannot be satisfied by a private field with NAMED params (Dart forbids `_`-prefixed named params). Made the client positional. |
+| **Genius scraping** | The API has no lyrics endpoint; the page HTML is the only source. Keep extraction failure = null (fall through), never an exception, so a Genius layout change can't break the chain. |
+
+**Status:** Dart-only + one manifest line (INTERNET). `http` is a pure-Dart
+dependency (pub cache, `--offline` resolve) — no new plugin/Gradle build. The
+manifest change needs a **full rebuild/reinstall**, not a hot restart.
+
+**Next:** M8f (search, battery prompt, runtime POST_NOTIFICATIONS — the last
+carried M8 scope) → M8e (video Rotate/more-sheet/seek arcs) → M9 signed APK.

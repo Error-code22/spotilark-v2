@@ -12,6 +12,12 @@
     <!-- Video tab: read video files -->
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
 
+    <!-- ── Online lyrics fetch (M8d) ──────────────────────────────────────
+         Debug/profile builds inherit INTERNET from their own manifests; a
+         RELEASE build only gets what is declared HERE. Without this the fetch
+         chain fails silently in the APK while working in `flutter run`. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- ── Background playback (PLAN.md §6b risk #1: Android kills background audio)
          audio_service runs a foreground mediaPlayback service. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

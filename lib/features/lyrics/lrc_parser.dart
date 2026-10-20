@@ -28,13 +28,13 @@ class LrcLine {
 /// Parsed lyrics: either synced (timestamped lines, sorted) or plain text.
 class LrcDocument {
   const LrcDocument.synced(this.lines, {this.offsetMs = 0})
-      : plainLines = const [],
-        isSynced = true;
+    : plainLines = const [],
+      isSynced = true;
 
   const LrcDocument.plain(this.plainLines)
-      : lines = const [],
-        isSynced = false,
-        offsetMs = 0;
+    : lines = const [],
+      isSynced = false,
+      offsetMs = 0;
 
   /// Timed lines, sorted ascending. Empty for plain documents.
   final List<LrcLine> lines;
@@ -54,12 +54,15 @@ class LrcDocument {
 class LrcParser {
   /// `[mm:ss]`, `[mm:ss.x]`, `[mm:ss.xx]`, `[mm:ss.xxx]` — digits validated
   /// loosely (1–3 minute digits, 1–2 second digits) to tolerate odd files.
-  static final RegExp _timestamp =
-      RegExp(r'\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]');
+  static final RegExp _timestamp = RegExp(
+    r'\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]',
+  );
 
   /// `[offset:±123]` (case-insensitive key, optional sign).
-  static final RegExp _offsetTag =
-      RegExp(r'^\[offset:\s*([+-]?\d+)\s*\]$', caseSensitive: false);
+  static final RegExp _offsetTag = RegExp(
+    r'^\[offset:\s*([+-]?\d+)\s*\]$',
+    caseSensitive: false,
+  );
 
   /// Any other `[key:value]` tag on its own line — metadata, skipped.
   static final RegExp _metaTag = RegExp(r'^\[[a-zA-Z][a-zA-Z0-9_]*:.*\]$');
@@ -95,10 +98,7 @@ class LrcParser {
       final text = line.substring(matches.last.end).trim();
       if (text.isEmpty) continue;
       for (final m in matches) {
-        lines.add(LrcLine(
-          timeMs: _timeMs(m, offsetMs),
-          text: text,
-        ));
+        lines.add(LrcLine(timeMs: _timeMs(m, offsetMs), text: text));
       }
     }
 

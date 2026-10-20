@@ -16,6 +16,7 @@ import 'package:spotilark/core/db/database_provider.dart';
 import 'package:spotilark/core/db/library_sort.dart';
 import 'package:spotilark/core/theme/theme_controller.dart';
 import 'package:spotilark/features/library/data/library_providers.dart';
+import 'package:spotilark/features/lyrics/lyrics_providers.dart';
 import 'package:spotilark/features/settings/data/settings_providers.dart';
 
 late AppDatabase db;
@@ -81,6 +82,18 @@ void main() {
     expect(b.read(themeModeProvider), ThemeMode.dark);
   });
 
+  test('online lyrics toggle persists across containers', () async {
+    final a = container();
+    a.read(lyricsOnlineProvider.notifier).set(false);
+    await pumpEventQueue();
+    expect(await AppSettingsStore(db).get('settings.lyrics.online'), '0');
+
+    final b = container();
+    expect(b.read(lyricsOnlineProvider), isTrue); // default before restore
+    await pumpEventQueue();
+    expect(b.read(lyricsOnlineProvider), isFalse);
+  });
+
   test('accent persists by NAME across containers', () async {
     final a = container();
     a.read(accentProvider.notifier).set(Accents.sky);
@@ -118,6 +131,7 @@ void main() {
     expect(bare.read(themeModeProvider), ThemeMode.system);
     expect(bare.read(accentProvider).name, Accents.factory.name);
     expect(bare.read(sleepTimerProvider).active, isFalse);
+    expect(bare.read(lyricsOnlineProvider), isTrue);
 
     // Writes without a database must not throw either — the in-memory
     // choice still applies for the session.
@@ -128,11 +142,13 @@ void main() {
     bare.read(themeModeProvider.notifier).set(ThemeMode.light);
     bare.read(accentProvider.notifier).set(Accents.mint);
     bare.read(sleepTimerProvider.notifier).cancel();
+    bare.read(lyricsOnlineProvider.notifier).set(false);
 
     expect(bare.read(tabSortProvider)[LibraryTab.music], LibrarySort.newest);
     expect(bare.read(densityProvider), ListDensity.small);
     expect(bare.read(themeModeProvider), ThemeMode.light);
     expect(bare.read(accentProvider).name, 'Mint');
+    expect(bare.read(lyricsOnlineProvider), isFalse);
 
     await pumpEventQueue(); // failed restores/writes settle silently
   });

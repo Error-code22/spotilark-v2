@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:spotilark/core/db/app_database.dart';
+import 'package:spotilark/core/db/app_settings_store.dart';
 import 'package:spotilark/core/db/database_provider.dart';
 import 'package:spotilark/features/library/data/library_providers.dart';
 import 'package:spotilark/features/settings/presentation/settings_screen.dart';
@@ -194,6 +195,28 @@ void main() {
 
     // Unmount so the SnackBar's auto-dismiss timer is cancelled before the
     // framework's pending-timer check (no `_closeDb` harness here).
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('lyrics online switch toggles and persists', (tester) async {
+    await pumpSettings(tester);
+
+    expect(find.text('Search lyrics online'), findsOneWidget);
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      isTrue,
+      reason: 'Lark fetches by default',
+    );
+
+    await tester.tap(find.text('Search lyrics online'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      isFalse,
+    );
+    expect(await AppSettingsStore(db).get('settings.lyrics.online'), '0');
+
     await tester.pumpWidget(const SizedBox());
   });
 }

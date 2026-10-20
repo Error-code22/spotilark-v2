@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../playback/data/playback_providers.dart';
 import '../../../lyrics/lrc_parser.dart';
+import '../../../lyrics/lyrics_fetcher.dart';
 import '../../../lyrics/lyrics_providers.dart';
 
 /// The lyrics page — Lark's `MotionLyricsFragment` / `lyrics_root_container`
@@ -19,11 +20,7 @@ import '../../../lyrics/lyrics_providers.dart';
 /// Plain (untimed) documents render as a static list — no highlight, no
 /// seek — mirroring Lark's non-synced `view_txt_lyrics` fallback.
 class LyricsPage extends ConsumerStatefulWidget {
-  const LyricsPage({
-    super.key,
-    required this.itemId,
-    required this.onDismiss,
-  });
+  const LyricsPage({super.key, required this.itemId, required this.onDismiss});
 
   /// The current MediaItem.id (content URI) — the family key for
   /// [lyricsForTrackProvider].
@@ -51,10 +48,71 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
 
   int _lastActive = -1;
 
+  // ── M8d online fetch state ───────────────────────────────────────────────
+  bool _fetching = false;
+
+  /// Guards the one automatic search per opened track (Lark fetches without
+  /// asking; the Settings toggle is the opt-out).
+  bool _autoTried = false;
+
+  LyricsFetchResult? _result;
+  LrcDocument? _fetched;
+
+  @override
+  void didUpdateWidget(covariant LyricsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.itemId != widget.itemId) {
+      // New song → no stale result, and the next resolve may auto-fetch.
+      _fetching = false;
+      _autoTried = false;
+      _result = null;
+      _fetched = null;
+      _lastActive = -1;
+    }
+  }
+
   @override
   void dispose() {
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// Runs when local resolution says "no lyrics" — once per track, and only
+  /// when the Settings toggle allows it. Deferred to a microtask so the
+  /// listener callback (which can fire during build) never setStates mid-frame.
+  void _maybeAutoFetch() {
+    if (_autoTried || _fetching || _fetched != null) return;
+    _autoTried = true;
+    if (!ref.read(lyricsOnlineProvider)) return;
+    Future.microtask(_fetch);
+  }
+
+  Future<void> _fetch() async {
+    if (_fetching) return;
+    setState(() {
+      _fetching = true;
+      _result = null;
+    });
+
+    final result = await ref
+        .read(lyricsFetchControllerProvider)
+        .fetchFor(widget.itemId);
+    if (!mounted) return;
+
+    setState(() {
+      _fetching = false;
+      _result = result;
+      _fetched = result.document;
+    });
+
+    if (result.status == LyricsFetchStatus.found) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Lyrics found · ${result.source}'),
+        ),
+      );
+    }
   }
 
   int _activeIndex(LrcDocument? doc, Duration position) {
@@ -84,9 +142,19 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final docAsync = ref.watch(lyricsForTrackProvider(widget.itemId));
-    final doc = docAsync.value;
-    final position =
-        ref.watch(positionTickerProvider).value ?? Duration.zero;
+    final online = ref.watch(lyricsOnlineProvider);
+
+    // M8d: a fetched document wins over the (re-resolving) file lookup, so
+    // the result renders instantly even when the cache write failed.
+    final doc = _fetched ?? docAsync.value;
+
+    // Observe local resolution: "settled with nothing" is the auto-fetch
+    // trigger. This only schedules; `_maybeAutoFetch` is the gatekeeper.
+    ref.listen(lyricsForTrackProvider(widget.itemId), (_, next) {
+      if (next.hasValue && next.value == null) _maybeAutoFetch();
+    });
+
+    final position = ref.watch(positionTickerProvider).value ?? Duration.zero;
 
     final active = _activeIndex(doc, position);
     if (active != _lastActive) {
@@ -102,8 +170,8 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
     final int rowCount = synced
         ? doc.lines.length
         : plain
-            ? doc.plainLines.length
-            : 0;
+        ? doc.plainLines.length
+        : 0;
 
     // The panel surface IS the rows' Material (same pattern + rationale as
     // QueuePanel): clips the rounded corners, gives the texts a background,
@@ -145,8 +213,9 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
               children: [
                 Text(
                   'Lyrics',
-                  style: theme.textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w600),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const Spacer(),
                 IconButton(
@@ -176,7 +245,15 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
           // ── the lines ───────────────────────────────────────────────────
           Expanded(
             child: rowCount == 0
-                ? _EmptyState(loading: docAsync.isLoading)
+                ? _EmptyState(
+                    busy: _fetching || docAsync.isLoading,
+                    busyLabel: _fetching
+                        ? 'Searching online…'
+                        : 'Loading lyrics…',
+                    onlineEnabled: online,
+                    outcome: _result?.status,
+                    onSearch: _fetch,
+                  )
                 : NotificationListener<ScrollNotification>(
                     onNotification: (n) {
                       // A finger on the list suspends auto-follow; programmatic
@@ -216,8 +293,9 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
                                     : FontWeight.w400,
                                 color: isActive
                                     ? theme.colorScheme.primary
-                                    : theme.colorScheme.onSurface
-                                        .withValues(alpha: 0.55),
+                                    : theme.colorScheme.onSurface.withValues(
+                                        alpha: 0.55,
+                                      ),
                               ),
                             ),
                           ),
@@ -232,24 +310,53 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
   }
 }
 
-/// §6.1 empty state: no lyrics on file → say so and point at the sidecar
-/// convention (the only source v1 ships).
+/// §6.1 empty state + M8d online search: no lyrics on file → say so, point at
+/// the sidecar convention, and offer the online chain (LRCLIB → optional
+/// Genius → Lyrics.ovh) when the Settings toggle allows it.
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.loading});
+  const _EmptyState({
+    required this.busy,
+    required this.busyLabel,
+    required this.onlineEnabled,
+    required this.onSearch,
+    this.outcome,
+  });
 
-  final bool loading;
+  final bool busy;
+  final String busyLabel;
+  final bool onlineEnabled;
+  final VoidCallback onSearch;
+
+  /// The LAST online search's status — drives both the message and whether
+  /// the button reads "Search online" or "Try again".
+  final LyricsFetchStatus? outcome;
+
+  String? get _message => switch (outcome) {
+    LyricsFetchStatus.notFound => 'Nothing found online for this song.',
+    LyricsFetchStatus.failed =>
+      "Couldn't reach the lyrics services. Check your connection.",
+    LyricsFetchStatus.found => null, // transient; rows render instead
+    null => null,
+  };
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final weak = theme.colorScheme.onSurface.withValues(alpha: 0.6);
+
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (loading) ...[
+            if (busy) ...[
               const CircularProgressIndicator(),
+              const SizedBox(height: 16),
+              Text(
+                busyLabel,
+                style: theme.textTheme.bodySmall?.copyWith(color: weak),
+              ),
             ] else ...[
               Icon(
                 Icons.lyrics,
@@ -259,18 +366,38 @@ class _EmptyState extends StatelessWidget {
               const SizedBox(height: 16),
               Text(
                 'No lyrics found',
-                style: theme.textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w600),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
+              if (_message != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _message!,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(color: weak),
+                ),
+              ],
               const SizedBox(height: 8),
               Text(
                 'Put a .lrc file with the same name as the song '
                 'in its folder to see synced lyrics here.',
                 textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                ),
+                style: theme.textTheme.bodySmall?.copyWith(color: weak),
               ),
+              const SizedBox(height: 16),
+              if (onlineEnabled)
+                FilledButton.tonalIcon(
+                  onPressed: onSearch,
+                  icon: const Icon(Icons.search, size: 18),
+                  label: Text(outcome == null ? 'Search online' : 'Try again'),
+                )
+              else
+                Text(
+                  'Online lyrics search is off in Settings.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(color: weak),
+                ),
             ],
           ],
         ),

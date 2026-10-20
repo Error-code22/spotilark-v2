@@ -14,28 +14,35 @@ import 'package:spotilark/features/lyrics/lyrics_providers.dart';
 import 'package:spotilark/features/player/presentation/widgets/lyrics_page.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
 
-List<Override> _stubs({
-  MediaItem? item,
-  Duration position = Duration.zero,
-}) =>
-    [
-      mediaItemProvider.overrideWith((ref) => Stream<MediaItem?>.value(item)),
-      playbackStateProvider
-          .overrideWith((ref) => Stream<PlaybackState>.value(PlaybackState())),
-      positionTickerProvider
-          .overrideWith((ref) => Stream<Duration>.value(position)),
-    ];
+List<Override> _stubs({MediaItem? item, Duration position = Duration.zero}) => [
+  mediaItemProvider.overrideWith((ref) => Stream<MediaItem?>.value(item)),
+  playbackStateProvider.overrideWith(
+    (ref) => Stream<PlaybackState>.value(PlaybackState()),
+  ),
+  positionTickerProvider.overrideWith(
+    (ref) => Stream<Duration>.value(position),
+  ),
+  // M8d: the empty state auto-fetches when online search is on — keep it
+  // OFF: this file is the RENDER path, no DB / path_provider / network.
+  lyricsOnlineProvider.overrideWith(_OnlineOff.new),
+];
+
+/// The online-search toggle, forced off for the render tests.
+class _OnlineOff extends LyricsOnlineController {
+  @override
+  bool build() => false;
+}
 
 const _itemId = 'content://media/external/audio/media/1';
 
 /// The page body under test, with the resolver stubbed per test.
 
-
 void _noop() {}
 
 void main() {
-  testWidgets('synced doc: lines render, active line is highlighted',
-      (tester) async {
+  testWidgets('synced doc: lines render, active line is highlighted', (
+    tester,
+  ) async {
     const doc = LrcDocument.synced([
       LrcLine(timeMs: 10000, text: 'first line'),
       LrcLine(timeMs: 20000, text: 'second line'),
@@ -47,7 +54,11 @@ void main() {
           ..._stubs(position: const Duration(milliseconds: 15000)),
           lyricsForTrackProvider.overrideWith((ref, itemId) async => doc),
         ],
-        child: const MaterialApp(home: Scaffold(body: LyricsPage(itemId: _itemId, onDismiss: _noop))),
+        child: const MaterialApp(
+          home: Scaffold(
+            body: LyricsPage(itemId: _itemId, onDismiss: _noop),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -55,8 +66,10 @@ void main() {
     expect(find.text('first line'), findsOneWidget);
     expect(find.text('second line'), findsOneWidget);
     expect(find.text('Lyrics'), findsOneWidget); // §6.1 header
-    expect(find.byIcon(Icons.vertical_align_center),
-        findsOneWidget); // iv_scroll toggle, following
+    expect(
+      find.byIcon(Icons.vertical_align_center),
+      findsOneWidget,
+    ); // iv_scroll toggle, following
 
     // Position 15 s → line at 10 s is active (accent, larger); the 20 s line
     // is not.
@@ -70,8 +83,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('position before the first line: no highlight, no crash',
-      (tester) async {
+  testWidgets('position before the first line: no highlight, no crash', (
+    tester,
+  ) async {
     const doc = LrcDocument.synced([
       LrcLine(timeMs: 10000, text: 'first line'),
     ]);
@@ -82,7 +96,11 @@ void main() {
           ..._stubs(), // position zero → active index -1
           lyricsForTrackProvider.overrideWith((ref, itemId) async => doc),
         ],
-        child: const MaterialApp(home: Scaffold(body: LyricsPage(itemId: _itemId, onDismiss: _noop))),
+        child: const MaterialApp(
+          home: Scaffold(
+            body: LyricsPage(itemId: _itemId, onDismiss: _noop),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -99,13 +117,24 @@ void main() {
           ..._stubs(),
           lyricsForTrackProvider.overrideWith((ref, itemId) async => null),
         ],
-        child: const MaterialApp(home: Scaffold(body: LyricsPage(itemId: _itemId, onDismiss: _noop))),
+        child: const MaterialApp(
+          home: Scaffold(
+            body: LyricsPage(itemId: _itemId, onDismiss: _noop),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(find.text('No lyrics found'), findsOneWidget);
     expect(find.textContaining('.lrc'), findsOneWidget);
+    // M8d: the toggle is stubbed OFF in this harness, so the empty state
+    // points at Settings instead of offering a search button.
+    expect(
+      find.text('Online lyrics search is off in Settings.'),
+      findsOneWidget,
+    );
+    expect(find.text('Search online'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -118,7 +147,11 @@ void main() {
           ..._stubs(position: const Duration(seconds: 5)),
           lyricsForTrackProvider.overrideWith((ref, itemId) async => doc),
         ],
-        child: const MaterialApp(home: Scaffold(body: LyricsPage(itemId: _itemId, onDismiss: _noop))),
+        child: const MaterialApp(
+          home: Scaffold(
+            body: LyricsPage(itemId: _itemId, onDismiss: _noop),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -131,4 +164,3 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
-

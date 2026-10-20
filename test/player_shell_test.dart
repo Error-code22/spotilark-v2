@@ -21,28 +21,35 @@ import 'package:spotilark/features/player/presentation/widgets/queue_panel.dart'
 import 'package:spotilark/features/playback/data/playback_providers.dart';
 
 List<Override> _stubs({MediaItem? item}) => [
-      mediaItemProvider.overrideWith((ref) => Stream<MediaItem?>.value(item)),
-      playbackStateProvider
-          .overrideWith((ref) => Stream<PlaybackState>.value(PlaybackState())),
-      // Non-empty on purpose: an empty queue skips the ListTile branch, and
-      // that hiding is exactly how the missing-Material bug survived M3's
-      // tests and only appeared on device (session 11).
-      queueProvider.overrideWith((ref) => Stream<List<MediaItem>>.value(const [
-            MediaItem(id: 'q1', title: 'Queue One'),
-            MediaItem(id: 'q2', title: 'Queue Two'),
-          ])),
-      // Single emission (not the real 250 ms periodic stream): pumpAndSettle
-      // must be able to settle.
-      positionTickerProvider
-          .overrideWith((ref) => Stream<Duration>.value(Duration.zero)),
-      // M5: no DB / path_provider in this harness — an empty document is
-      // enough to exercise the page's shell wiring (open/close/back).
-      lyricsForTrackProvider.overrideWith((ref, itemId) async => null),
-      // M6: the always-mounted EQ panel watches the session stream — stub a
-      // null session so the real handler stays unconstructed here too (the
-      // controller then renders its "start playing" state).
-      eqSessionIdProvider.overrideWith((ref) => Stream<int?>.value(null)),
-    ];
+  mediaItemProvider.overrideWith((ref) => Stream<MediaItem?>.value(item)),
+  playbackStateProvider.overrideWith(
+    (ref) => Stream<PlaybackState>.value(PlaybackState()),
+  ),
+  // Non-empty on purpose: an empty queue skips the ListTile branch, and
+  // that hiding is exactly how the missing-Material bug survived M3's
+  // tests and only appeared on device (session 11).
+  queueProvider.overrideWith(
+    (ref) => Stream<List<MediaItem>>.value(const [
+      MediaItem(id: 'q1', title: 'Queue One'),
+      MediaItem(id: 'q2', title: 'Queue Two'),
+    ]),
+  ),
+  // Single emission (not the real 250 ms periodic stream): pumpAndSettle
+  // must be able to settle.
+  positionTickerProvider.overrideWith(
+    (ref) => Stream<Duration>.value(Duration.zero),
+  ),
+  // M5: no DB / path_provider in this harness — an empty document is
+  // enough to exercise the page's shell wiring (open/close/back).
+  lyricsForTrackProvider.overrideWith((ref, itemId) async => null),
+  // M8d: the empty state auto-fetches when online search is on; keep it
+  // OFF so this harness never reaches a DB, path_provider or the network.
+  lyricsOnlineProvider.overrideWith(_OnlineOff.new),
+  // M6: the always-mounted EQ panel watches the session stream — stub a
+  // null session so the real handler stays unconstructed here too (the
+  // controller then renders its "start playing" state).
+  eqSessionIdProvider.overrideWith((ref) => Stream<int?>.value(null)),
+];
 
 /// Opacity of the full-player control block (the Opacity ancestor of
 /// [FullControls] the shell fades 0.35 → 0.75 during the expand).
@@ -53,7 +60,11 @@ double _fullControlsOpacity(WidgetTester tester) {
       matching: find.byType(Opacity),
     ),
   );
-  expect(opacities, isNotEmpty, reason: 'FullControls must sit under an Opacity');
+  expect(
+    opacities,
+    isNotEmpty,
+    reason: 'FullControls must sit under an Opacity',
+  );
   return opacities.first.opacity;
 }
 
@@ -64,9 +75,17 @@ class _HiddenShell extends ShellHiddenController {
   bool build() => true;
 }
 
+/// M8d: online lyrics search OFF (the real default is ON; enabling it here
+/// would send this render-only harness into the network chain).
+class _OnlineOff extends LyricsOnlineController {
+  @override
+  bool build() => false;
+}
+
 void main() {
-  testWidgets('no track: content shows, minibar and player are absent',
-      (tester) async {
+  testWidgets('no track: content shows, minibar and player are absent', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: _stubs(),
@@ -83,8 +102,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('with track: minibar expands to the full player and back',
-      (tester) async {
+  testWidgets('with track: minibar expands to the full player and back', (
+    tester,
+  ) async {
     final item = MediaItem(
       id: 'test-1',
       title: 'Test Song',
@@ -118,8 +138,11 @@ void main() {
     // Queue button (only hit-testable while expanded) opens the panel.
     // Assert geometry, not SlideTransition by type: the Navigator's page
     // transitions also contain SlideTransitions.
-    expect(tester.getTopLeft(find.byType(QueuePanel)).dy,
-        greaterThanOrEqualTo(size.height), reason: 'panel starts off-screen');
+    expect(
+      tester.getTopLeft(find.byType(QueuePanel)).dy,
+      greaterThanOrEqualTo(size.height),
+      reason: 'panel starts off-screen',
+    );
     await tester.tap(find.byIcon(Icons.queue_music));
     await tester.pumpAndSettle();
     expect(
@@ -151,65 +174,70 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('lyrics pill opens the page; back closes lyrics then the player',
-      (tester) async {
-    final item = MediaItem(id: 'content://media/external/audio/media/1',
-        title: 'Test Song');
+  testWidgets(
+    'lyrics pill opens the page; back closes lyrics then the player',
+    (tester) async {
+      final item = MediaItem(
+        id: 'content://media/external/audio/media/1',
+        title: 'Test Song',
+      );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: _stubs(item: item),
-        child: const MaterialApp(
-          home: PlayerShell(child: Scaffold(body: Text('LIBRARY CONTENT'))),
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: _stubs(item: item),
+          child: const MaterialApp(
+            home: PlayerShell(child: Scaffold(body: Text('LIBRARY CONTENT'))),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    final size = tester.getSize(find.byType(PlayerShell));
-    await tester.tapAt(Offset(20, size.height - 32)); // expand
-    await tester.pumpAndSettle();
+      final size = tester.getSize(find.byType(PlayerShell));
+      await tester.tapAt(Offset(20, size.height - 32)); // expand
+      await tester.pumpAndSettle();
 
-    // The lyrics tab handle is on the expanded face; the page starts below
-    // the screen (same geometry assertion style as the queue panel — the
-    // panel widget exists in the tree even when closed, just translated
-    // off-screen by its SlideTransition, and its header makes find.text
-    // ambiguous with the pill label, hence the key).
-    expect(
-      tester.getTopLeft(find.byType(LyricsPage)).dy,
-      greaterThanOrEqualTo(size.height),
-      reason: 'page starts off-screen',
-    );
-    await tester.tap(find.byKey(const ValueKey('lyrics-tab')));
-    await tester.pumpAndSettle();
-    expect(find.byType(LyricsPage), findsOneWidget);
-    expect(
-      tester.getTopLeft(find.byType(LyricsPage)).dy,
-      lessThan(size.height * 0.6),
-      reason: 'lyrics page slides up over the lower player face',
-    );
-    expect(find.text('No lyrics found'), findsOneWidget); // empty stub doc
+      // The lyrics tab handle is on the expanded face; the page starts below
+      // the screen (same geometry assertion style as the queue panel — the
+      // panel widget exists in the tree even when closed, just translated
+      // off-screen by its SlideTransition, and its header makes find.text
+      // ambiguous with the pill label, hence the key).
+      expect(
+        tester.getTopLeft(find.byType(LyricsPage)).dy,
+        greaterThanOrEqualTo(size.height),
+        reason: 'page starts off-screen',
+      );
+      await tester.tap(find.byKey(const ValueKey('lyrics-tab')));
+      await tester.pumpAndSettle();
+      expect(find.byType(LyricsPage), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byType(LyricsPage)).dy,
+        lessThan(size.height * 0.6),
+        reason: 'lyrics page slides up over the lower player face',
+      );
+      expect(find.text('No lyrics found'), findsOneWidget); // empty stub doc
 
-    // Back #1 → lyrics page closes, player stays expanded.
-    expect(await tester.binding.handlePopRoute(), isTrue);
-    await tester.pumpAndSettle();
-    expect(_fullControlsOpacity(tester), greaterThan(0.9));
-    expect(
-      tester.getTopLeft(find.byType(LyricsPage)).dy,
-      greaterThanOrEqualTo(size.height),
-      reason: 'page must be back off-screen',
-    );
+      // Back #1 → lyrics page closes, player stays expanded.
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(_fullControlsOpacity(tester), greaterThan(0.9));
+      expect(
+        tester.getTopLeft(find.byType(LyricsPage)).dy,
+        greaterThanOrEqualTo(size.height),
+        reason: 'page must be back off-screen',
+      );
 
-    // Back #2 → player collapses to the minibar.
-    expect(await tester.binding.handlePopRoute(), isTrue);
-    await tester.pumpAndSettle();
-    expect(_fullControlsOpacity(tester), lessThan(0.1));
+      // Back #2 → player collapses to the minibar.
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(_fullControlsOpacity(tester), lessThan(0.1));
 
-    expect(tester.takeException(), isNull);
-  });
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets('system back closes the queue first, then collapses the player',
-      (tester) async {
+  testWidgets('system back closes the queue first, then collapses the player', (
+    tester,
+  ) async {
     final item = MediaItem(id: 'test-1', title: 'Test Song');
 
     await tester.pumpWidget(
@@ -234,8 +262,11 @@ void main() {
     // WidgetsBindingObserver.didPopRoute intercepts it above the routes.)
     expect(await tester.binding.handlePopRoute(), isTrue);
     await tester.pumpAndSettle();
-    expect(_fullControlsOpacity(tester), greaterThan(0.9),
-        reason: 'first back must only close the queue page');
+    expect(
+      _fullControlsOpacity(tester),
+      greaterThan(0.9),
+      reason: 'first back must only close the queue page',
+    );
 
     // Back press #2 → player collapses to the minibar.
     expect(await tester.binding.handlePopRoute(), isTrue);
@@ -246,79 +277,80 @@ void main() {
   });
 
   testWidgets(
-      'M6b: eq tab opens the compact-header page; back restores the strip',
-      (tester) async {
-    final item = MediaItem(id: 'test-1', title: 'Test Song');
+    'M6b: eq tab opens the compact-header page; back restores the strip',
+    (tester) async {
+      final item = MediaItem(id: 'test-1', title: 'Test Song');
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: _stubs(item: item),
-        child: const MaterialApp(
-          home: PlayerShell(child: Scaffold(body: Text('LIBRARY CONTENT'))),
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: _stubs(item: item),
+          child: const MaterialApp(
+            home: PlayerShell(child: Scaffold(body: Text('LIBRARY CONTENT'))),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    final size = tester.getSize(find.byType(PlayerShell));
-    await tester.tapAt(Offset(20, size.height - 32)); // expand
-    await tester.pumpAndSettle();
+      final size = tester.getSize(find.byType(PlayerShell));
+      await tester.tapAt(Offset(20, size.height - 32)); // expand
+      await tester.pumpAndSettle();
 
-    // Sub-page closed: no compact header (p≈0 → not in tree), no session →
-    // the EQ page waits below the screen.
-    expect(find.byKey(const ValueKey('play-top')), findsNothing);
-    expect(
-      tester.getTopLeft(find.byType(EqPanel)).dy,
-      greaterThanOrEqualTo(size.height - 1),
-      reason: 'EQ page starts off-screen',
-    );
+      // Sub-page closed: no compact header (p≈0 → not in tree), no session →
+      // the EQ page waits below the screen.
+      expect(find.byKey(const ValueKey('play-top')), findsNothing);
+      expect(
+        tester.getTopLeft(find.byType(EqPanel)).dy,
+        greaterThanOrEqualTo(size.height - 1),
+        reason: 'EQ page starts off-screen',
+      );
 
-    await tester.tap(find.byKey(const ValueKey('eq-tab')));
-    await tester.pumpAndSettle();
-    expect(
-      tester.getTopLeft(find.byType(EqPanel)).dy,
-      lessThan(size.height * 0.5),
-      reason: 'EQ page slides in at 15.6%h (dump geometry)',
-    );
-    // Stubbed null session → the panel's empty state.
-    expect(find.text('Start playing to use the equalizer'), findsOneWidget);
-    // The compact header transport fades in with the page.
-    expect(find.byKey(const ValueKey('play-top')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('eq-tab')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.byType(EqPanel)).dy,
+        lessThan(size.height * 0.5),
+        reason: 'EQ page slides in at 15.6%h (dump geometry)',
+      );
+      // Stubbed null session → the panel's empty state.
+      expect(find.text('Start playing to use the equalizer'), findsOneWidget);
+      // The compact header transport fades in with the page.
+      expect(find.byKey(const ValueKey('play-top')), findsOneWidget);
 
-    // Back #1 → EQ page closes (header fades out with it), player stays
-    // expanded — the panel covered the strip while open, same as on device.
-    expect(await tester.binding.handlePopRoute(), isTrue);
-    await tester.pumpAndSettle();
-    expect(
-      tester.getTopLeft(find.byType(EqPanel)).dy,
-      greaterThanOrEqualTo(size.height - 1),
-      reason: 'EQ page must be back off-screen',
-    );
-    expect(find.byKey(const ValueKey('play-top')), findsNothing);
-    expect(_fullControlsOpacity(tester), greaterThan(0.9));
+      // Back #1 → EQ page closes (header fades out with it), player stays
+      // expanded — the panel covered the strip while open, same as on device.
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.byType(EqPanel)).dy,
+        greaterThanOrEqualTo(size.height - 1),
+        reason: 'EQ page must be back off-screen',
+      );
+      expect(find.byKey(const ValueKey('play-top')), findsNothing);
+      expect(_fullControlsOpacity(tester), greaterThan(0.9));
 
-    // The strip is reachable again — lyrics opens (sub-pages are mutually
-    // exclusive by construction: each opening reverses the others).
-    await tester.tap(find.byKey(const ValueKey('lyrics-tab')));
-    await tester.pumpAndSettle();
-    expect(
-      tester.getTopLeft(find.byType(LyricsPage)).dy,
-      lessThan(size.height * 0.5),
-    );
-    expect(find.byKey(const ValueKey('play-top')), findsOneWidget);
+      // The strip is reachable again — lyrics opens (sub-pages are mutually
+      // exclusive by construction: each opening reverses the others).
+      await tester.tap(find.byKey(const ValueKey('lyrics-tab')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.byType(LyricsPage)).dy,
+        lessThan(size.height * 0.5),
+      );
+      expect(find.byKey(const ValueKey('play-top')), findsOneWidget);
 
-    // Back #2 → lyrics closes, player stays expanded.
-    expect(await tester.binding.handlePopRoute(), isTrue);
-    await tester.pumpAndSettle();
-    expect(_fullControlsOpacity(tester), greaterThan(0.9));
+      // Back #2 → lyrics closes, player stays expanded.
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(_fullControlsOpacity(tester), greaterThan(0.9));
 
-    // Back #3 → collapse to the minibar.
-    expect(await tester.binding.handlePopRoute(), isTrue);
-    await tester.pumpAndSettle();
-    expect(_fullControlsOpacity(tester), lessThan(0.1));
+      // Back #3 → collapse to the minibar.
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(_fullControlsOpacity(tester), lessThan(0.1));
 
-    expect(tester.takeException(), isNull);
-  });
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('M7: shellHiddenProvider hides the whole shell', (tester) async {
     // The video player (a fullscreen route) flips this — the shell renders
@@ -327,7 +359,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          ..._stubs(item: MediaItem(id: 'x', title: 'Now Playing')),
+          ..._stubs(
+            item: MediaItem(id: 'x', title: 'Now Playing'),
+          ),
           shellHiddenProvider.overrideWith(() => _HiddenShell()),
         ],
         child: const MaterialApp(

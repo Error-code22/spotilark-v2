@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../library/data/library_providers.dart';
+import '../../lyrics/lyrics_providers.dart';
 import '../data/settings_providers.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -20,6 +21,7 @@ class SettingsScreen extends ConsumerWidget {
     final accent = ref.watch(accentProvider);
     final timer = ref.watch(sleepTimerProvider);
     final hidden = ref.watch(hiddenCountProvider).value ?? 0;
+    final onlineLyrics = ref.watch(lyricsOnlineProvider);
     final palette = Theme.of(context).extension<SpotilarkPalette>();
 
     return Scaffold(
@@ -75,6 +77,19 @@ class SettingsScreen extends ConsumerWidget {
             trailing: hidden > 0 ? const Icon(Icons.restore) : null,
             enabled: hidden > 0,
             onTap: () => _confirmRestore(context, ref, hidden),
+          ),
+          const Divider(),
+          const _SectionHeader('Lyrics'),
+          SwitchListTile(
+            secondary: Icon(Icons.lyrics_outlined, color: accent.color),
+            title: const Text('Search lyrics online'),
+            subtitle: const Text(
+              'LRCLIB and Lyrics.ovh — Genius too when a token is compiled in '
+              '(M8d). A .lrc next to the song always wins.',
+            ),
+            value: onlineLyrics,
+            onChanged: (value) =>
+                ref.read(lyricsOnlineProvider.notifier).set(value),
           ),
           const Divider(),
           const _SectionHeader('About'),

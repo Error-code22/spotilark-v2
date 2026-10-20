@@ -1,7 +1,7 @@
 # M8 — Polish milestone (phased)
 
-_Status: M8a–M8c shipped (analyze clean, 115/115 tests, commits in Sessions
-17–20); M8d–M8f pending. M8f was carved out by the Session-19 scope audit
+_Status: M8a–M8d shipped (analyze clean, 130/130 tests, commits in Sessions
+17–21); M8e–M8f pending. M8f was carved out by the Session-19 scope audit
 (items that were promised for M8 in PLAN.md but appear in no planned phase)._
 All-Dart milestone (no Kotlin/Gradle changes) — verifiable in the same
 device run as M7.
@@ -13,9 +13,9 @@ device run as M7.
 | **M8a** | Settings cluster: sort + density persistence, theme picker (mode + accent), sleep timer (§10), settings hub rebuilt to Lark §11.1 sections | Everything persists to the v4 `app_settings` kv table |
 | **M8b** | Playlists: schema v5 (`playlists` + `playlist_tracks`), Playlists tab (§17.2 create dialog), detail screen (§17.1), add-songs flow, play/shuffle wiring | Lark: `playlist_table` + `playlist_media_table` — same shape. **SHIPPED** (Session 18) |
 | **M8c** | Multi-select (§17.3: long-press → "N selected" toolbar, batch add-to-playlist + hide) + A–Z rail (`scrollable_positioned_list`, spec L1660) on Songs/Artists/Albums | Delete = user-hide (`isUserHidden`, schema v6 — NOT the scanner's `isHidden`, which a rescan rewrites); MediaStore delete needs Kotlin → M9. **SHIPPED** (Session 20) |
-| **M8d** | Lyrics fetch (the M5b deferral): keyless chain LRCLIB → Lyrics.ovh, optional Genius via `--dart-define GENIUS_ACCESS_TOKEN`, LRC cache reuse, settings toggle | **Groq Whisper BYOK → v1.1** (needs key-entry UI + audio extraction). Notification like-button needs custom Kotlin → M9 |
+| **M8d** | Lyrics fetch (the M5b deferral): keyless chain LRCLIB → optional Genius → Lyrics.ovh, LRC cache reuse, auto-fetch on an empty lyrics page, settings toggle | Genius only via `--dart-define GENIUS_ACCESS_TOKEN` (no secrets in the repo); INTERNET declared in the MAIN manifest (release builds don't inherit debug's). **SHIPPED** (Session 21). **Groq Whisper BYOK → v1.1** (needs key-entry UI + audio extraction). Notification like-button needs custom Kotlin → M9 |
 | **M8e** | Video deferred bits: Rotate button, more-sheet (aspect ratio), double-tap seek + arc ripples | Deferral list in M7 doc §3 |
-| **M8f** | **Carried original-M8 scope** (Session-19 audit — none of it is in M8a–M8e): local **search** (head icon is a snackbar stub), **battery-optimization** prompt (PLAN.md §4 risk 1 — Lark's "Prevent music stop"), runtime **POST_NOTIFICATIONS** request (manifest-declared only → notification silently absent on Android 13+), Settings back-stack fix (`go` → `push`) | Lands before M9; see the M8f section at the end of this doc |
+| **M8f** | **Carried original-M8 scope** (Session-19 audit — none of it is in M8a–M8e): local **search** (head icon is a snackbar stub), **battery-optimization** prompt (PLAN.md §4 risk 1 — Lark's "Prevent music stop"), runtime **POST_NOTIFICATIONS** request (manifest-declared only → notification silently absent on Android 13+). Settings back-stack fix (`go` → `push`) landed in M8c (Session 20) | Lands before M9; see the M8f section at the end of this doc |
 
 ## M8a design
 
@@ -235,6 +235,82 @@ resurrect every deleted song**. v6 adds `isUserHidden` (default false):
   selection → add to a newly created playlist (pumped drift read).
 - Rail (3): grouping rules ×2, far jump to Z + rail absent on "Newest".
 - Settings (1): "Removed songs" row restores and the DB agrees.
+
+## M8d design (Session 21 — online lyrics fetch)
+
+### Source chain (best quality first)
+`LyricsFetcher.fetch(Track)` (`lib/features/lyrics/lyrics_fetcher.dart`):
+
+1. **LRCLIB** — `/api/get?artist_name&track_name&album_name&duration` when
+   album + duration are known (whole seconds), else `/api/search?q=`. The only
+   keyless source that returns SYNCED LRC, so it gets first refusal. Search
+   prefers the first entry with `syncedLyrics`, then any `plainLyrics`;
+   `instrumental: true` counts as "no lyrics".
+2. **Genius** — only compiled in with
+   `--dart-define GENIUS_ACCESS_TOKEN=…`. Search API → first hit's URL →
+   scrape the `data-lyrics-container` blocks down to plain text (the API
+   itself serves no lyrics). Brittle by nature, so it can never make the
+   whole fetch fail; no key material ever lives in the repo (the reference
+   APK's `GENIUS_*` values are treated as leaked and rotate separately).
+3. **Lyrics.ovh** — plain text, last resort.
+
+All HTTPS, 8 s per request, `User-Agent: Spotilark/0.1`. Each source returns
+null for "no match"; transport errors are caught per source. Result states:
+`found` (document + source + raw text), `notFound` (someone answered, nobody
+has it), `failed` (nothing answered). The page words the last two
+differently.
+
+### Persistence + UI
+- A hit is written to `<appDocuments>/lyrics/<trackId>.lrc` — the resolver's
+  FIRST candidate since M5 — and `lyricsForTrackProvider` is invalidated, so
+  the inline player line, the page and any later open all update at once.
+- `LyricsPage`: local resolution wins; when it settles empty and Settings →
+  Lyrics → "Search lyrics online" is ON (default — Lark fetches unprompted,
+  and local `.lrc` always wins so the network is only used for lyric-less
+  songs), the page auto-fetches ONCE per track and shows "Searching online…".
+  The fetched doc is also held in page state, so a failed cache write still
+  renders for the session.
+- Empty state distinguishes idle ("Search online"), `notFound` ("Nothing found
+  online for this song." + Try again) and `failed` ("Couldn't reach the lyrics
+  services…" + Try again). Toggle off → says where to enable it, still points
+  at the `.lrc` sidecar convention.
+- Settings gained a Lyrics section; the switch persists as
+  `settings.lyrics.online` in the kv table (default ON).
+
+### Release landmine fixed here
+The main `AndroidManifest.xml` had **no INTERNET permission**. Debug/profile
+builds inherit it from their own manifests, so `flutter run` would fetch fine
+while a RELEASE APK silently failed. Declared it in main — M8d needs it, and
+M9 would otherwise have shipped "lyrics only work in debug".
+
+### M8d tests (15 new, 115 → 130)
+- `lyrics_fetcher_test` (9, MockClient — no live network): exact synced hit +
+  short-circuit; exact 404 → search preferring synced; plain-only hit;
+  Lyrics.ovh fallback; all-answer-no-match = `notFound`; all-throw = `failed`;
+  instrumental; Genius scrape with a token (Lyrics.ovh never called); no token
+  → Genius never contacted.
+- `lyrics_fetch_ui_test` (4): auto-fetch → render + resolver invalidation;
+  toggle off → zero requests + hint; dead network → message → Try again
+  succeeds; all-404 → notFound wording.
+- `settings_screen_test` (1): the switch flips and writes `0` to kv.
+- `settings_persistence_test` (1): the toggle round-trips across containers;
+  the no-database degradation test covers it too.
+
+### M8d traps
+1. **Auto-fetch leaks into render-only harnesses** — `player_shell_test` and
+   `lyrics_page_test` stub the resolver with null; with the real toggle
+   (default ON) the page would begin a fetch into the real DB, path_provider
+   and network under fakeAsync. Both harnesses now force
+   `lyricsOnlineProvider` OFF. Every future page harness must do the same.
+2. **`decoded is Map ? … : null`** parses that `?` as a nullable type here
+   (analyzer: "Conditions must have a static type of 'bool'"). Use an early
+   `if (decoded is! Map) return null;`.
+3. **SnackBar timer** — "Lyrics found · LRCLIB" keeps a 4 s timer; UI tests
+   unmount before the pending-timer check (same lesson as S20).
+4. **Request timeouts** — every request uses `.timeout(8s)`; MockClient
+   completes immediately so the timer is cancelled, but a hanging double
+   would leave a pending timer.
+5. **INTERNET permission** above — debug ≠ release.
 
 ## M8f — carried M8 scope (Session-19 audit)
 
