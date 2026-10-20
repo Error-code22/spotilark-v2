@@ -33,6 +33,11 @@ dependencies:
   path_provider: ^2.1.0
   path: ^1.9.0
 
+  # ── About screen (session 26): real version/build from the APK manifest, ──
+  #    not a hardcoded string that drifts from pubspec. Already pulled in
+  #    transitively; declared direct because about_screen.dart imports it.
+  package_info_plus: ^10.2.2
+
   # ── Music playback (PLAN.md §2.3): ONE engine only — just_audio + audio_service
   #    for lock-screen/notification. just_audio_background is BANNED (PLAN.md
   #    decision 6) — it fights audio_service over the MediaSession.

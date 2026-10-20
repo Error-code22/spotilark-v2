@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/utils/format.dart';
+import '../../../../core/widgets/playing_wave.dart';
 import '../../../playback/data/playback_providers.dart';
 
 /// The play queue page — Lark's `MotionPlayingListFragment` /
@@ -33,6 +34,7 @@ class QueuePanel extends ConsumerWidget {
     final theme = Theme.of(context);
     final queueAsync = ref.watch(queueProvider);
     final queue = queueAsync.value ?? const <MediaItem>[];
+    final playing = ref.watch(isPlayingProvider);
 
     // The panel surface IS the rows' Material (paints the colour, clips the
     // rounded corners): a DecoratedBox/Container background sitting between
@@ -107,7 +109,11 @@ class QueuePanel extends ConsumerWidget {
                         selectedTileColor:
                             accent.withValues(alpha: 0.08),
                         leading: isCurrent
-                            ? Icon(Icons.graphic_eq, color: accent)
+                            ? PlayingWave(
+                                size: 20,
+                                color: accent,
+                                animate: playing,
+                              )
                             : Text(
                                 '${index + 1}',
                                 style: theme.textTheme.bodyMedium?.copyWith(

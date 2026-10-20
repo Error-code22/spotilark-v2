@@ -70,6 +70,18 @@ void main() {
     expect(b.read(densityProvider), ListDensity.big);
   });
 
+  test('cover shape persists across containers', () async {
+    final a = container();
+    a.read(coverShapeProvider.notifier).set(CoverShape.squircle);
+    await pumpEventQueue();
+    expect(await AppSettingsStore(db).get('settings.coverShape'), 'squircle');
+
+    final b = container();
+    expect(b.read(coverShapeProvider), CoverShape.circle);
+    await pumpEventQueue();
+    expect(b.read(coverShapeProvider), CoverShape.squircle);
+  });
+
   test('theme mode persists across containers', () async {
     final a = container();
     a.read(themeModeProvider.notifier).set(ThemeMode.dark);
@@ -128,6 +140,7 @@ void main() {
 
     expect(bare.read(tabSortProvider)[LibraryTab.music], LibrarySort.aToZ);
     expect(bare.read(densityProvider), ListDensity.medium);
+    expect(bare.read(coverShapeProvider), CoverShape.circle);
     expect(bare.read(themeModeProvider), ThemeMode.system);
     expect(bare.read(accentProvider).name, Accents.factory.name);
     expect(bare.read(sleepTimerProvider).active, isFalse);
@@ -139,6 +152,7 @@ void main() {
         .read(tabSortProvider.notifier)
         .set(LibraryTab.music, LibrarySort.newest);
     bare.read(densityProvider.notifier).set(ListDensity.small);
+    bare.read(coverShapeProvider.notifier).set(CoverShape.squircle);
     bare.read(themeModeProvider.notifier).set(ThemeMode.light);
     bare.read(accentProvider.notifier).set(Accents.mint);
     bare.read(sleepTimerProvider.notifier).cancel();
@@ -146,6 +160,7 @@ void main() {
 
     expect(bare.read(tabSortProvider)[LibraryTab.music], LibrarySort.newest);
     expect(bare.read(densityProvider), ListDensity.small);
+    expect(bare.read(coverShapeProvider), CoverShape.squircle);
     expect(bare.read(themeModeProvider), ThemeMode.light);
     expect(bare.read(accentProvider).name, 'Mint');
     expect(bare.read(lyricsOnlineProvider), isFalse);

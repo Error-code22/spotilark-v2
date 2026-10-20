@@ -63,3 +63,24 @@ enum ListDensity {
         ListDensity.big => 1,
       };
 }
+
+/// Cover-art shape for list rows (the sort sheet's "Cover shape" switch).
+///
+/// Deliberately Flutter-free (this file backs drift ORDER BY clauses): the
+/// radius is a ratio and the widgets turn it into a `BorderRadius`. Lark's
+/// default is the circle; the squircle is the rounded-square alternative.
+enum CoverShape {
+  circle,
+  squircle;
+
+  String get label => switch (this) {
+        CoverShape.circle => 'Circle',
+        CoverShape.squircle => 'Squircle',
+      };
+
+  /// Corner radius as a fraction of the square's side (0.5 = a circle).
+  double get cornerRatio => switch (this) {
+        CoverShape.circle => 0.5,
+        CoverShape.squircle => 0.28,
+      };
+}

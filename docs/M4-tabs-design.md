@@ -85,6 +85,15 @@ Affects: song row height/art size, group row height, video grid columns (3/2/1).
   the shell only sees the queue `MediaItem`, `_toMediaItem` carries the DB
   `albumId` in `extras`. The optional `borderRadius` keeps the player's rounded
   square while library rows stay circles.
+- **Cover shape (session 26):** the sort sheet gains a "Cover shape" pair —
+  Circle (default) or Squircle — persisted at `settings.coverShape`. `AlbumArt`
+  follows it whenever no explicit radius is passed, so song/artist/album rows
+  and the detail lists update live. The player's morph square, folder glyphs
+  and video thumbnails keep their own shapes.
+- **Playing wave (session 26):** the active row's static `graphic_eq` glyph is
+  replaced by `PlayingWave` (four accent bars, 900 ms loop). It animates only
+  while the transport is playing; a paused player freezes the bars. The queue
+  panel's current row uses the same widget.
 - **Rebuild note:** Kotlin changes ⇒ one full `flutter run` for M4 (Dart-only hot reload
   will NOT pick these up).
 

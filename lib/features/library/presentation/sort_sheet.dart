@@ -20,6 +20,14 @@ void showSortSheet(BuildContext context, LibraryTab tab) {
         final controller = ref.read(tabSortProvider.notifier);
         final current = controller.forTab(tab);
         final density = ref.watch(densityProvider);
+        final shape = ref.watch(coverShapeProvider);
+        // Only tabs whose rows use AlbumArt expose the shape switch (song,
+        // artist and album lists). Video thumbs, folders and playlist tiles
+        // have their own fixed shapes.
+        final showsCoverShape =
+            tab == LibraryTab.music ||
+            tab == LibraryTab.artists ||
+            tab == LibraryTab.albums;
 
         return SafeArea(
           child: SingleChildScrollView(
@@ -60,7 +68,12 @@ void showSortSheet(BuildContext context, LibraryTab tab) {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    4,
+                    16,
+                    showsCoverShape ? 4 : 24,
+                  ),
                   child: SegmentedButton<ListDensity>(
                     segments: [
                       for (final d in ListDensity.values)
@@ -71,6 +84,29 @@ void showSortSheet(BuildContext context, LibraryTab tab) {
                         ref.read(densityProvider.notifier).set(selection.first),
                   ),
                 ),
+                if (showsCoverShape) ...[
+                  const Divider(height: 24),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
+                    child: Text(
+                      'Cover shape',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                    child: SegmentedButton<CoverShape>(
+                      segments: [
+                        for (final s in CoverShape.values)
+                          ButtonSegment(value: s, label: Text(s.label)),
+                      ],
+                      selected: {shape},
+                      onSelectionChanged: (selection) => ref
+                          .read(coverShapeProvider.notifier)
+                          .set(selection.first),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

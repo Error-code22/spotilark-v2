@@ -127,6 +127,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
             error: (e, _) => Center(child: Text('Failed to load: $e')),
             data: (tracks) {
               final nowPlaying = ref.watch(mediaItemProvider).value;
+              final playing = ref.watch(isPlayingProvider);
 
               return ListView(
                 padding: EdgeInsets.only(
@@ -242,6 +243,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
                               PlaybackHandler.sourceForTrackId(
                                 tracks[i].id,
                               ).toString(),
+                      playing: playing,
                       onTap: () => playTracks(ref, tracks, startIndex: i),
                       onLongPress: () =>
                           _showTrackSheet(context, ref, tracks[i]),

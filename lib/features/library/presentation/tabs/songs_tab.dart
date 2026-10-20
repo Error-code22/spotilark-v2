@@ -78,6 +78,9 @@ class SongsTab extends ConsumerWidget {
         // Tapping a song starts playback of the WHOLE list from that row —
         // so the queue is the library order, exactly like Lark.
         final nowPlaying = ref.watch(mediaItemProvider).value;
+        // Only an actively-playing current row animates its wave (paused
+        // transport freezes the bars).
+        final playing = ref.watch(isPlayingProvider);
 
         // M8c multi-select (§17.3): an empty selection means normal playback
         // rows; a non-empty one swaps taps/long-presses for ticks and adds
@@ -112,6 +115,7 @@ class SongsTab extends ConsumerWidget {
             track,
             density: density,
             isPlaying: isCurrent,
+            playing: playing,
             onTap: selecting
                 ? toggle
                 : () => playTracks(ref, list, startIndex: index),

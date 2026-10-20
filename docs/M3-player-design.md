@@ -35,6 +35,10 @@ mini controls out in the first half, full controls in during the back half.
 The overshoot curve (>1 y) is legal in Flutter `Cubic`; opacities clamp, rect lerp may
 extrapolate ~5% past full size — that *is* the bounce.
 
+**Collapsed surface (session 26):** the minibar background is a rounded sheet —
+top corners 16 dp — flush with the screen's bottom edge, matching Lark's collapsed bar.
+Only the top corners are visible; the expanded player surface is unchanged.
+
 ## Behaviour (from `player_behaviour.md`, CONFIRMED rows)
 
 - **Mode cycle**: `shuffle → repeat-all → repeat-single → shuffle` (mini button only). Full

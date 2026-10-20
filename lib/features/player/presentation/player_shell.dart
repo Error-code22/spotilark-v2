@@ -410,6 +410,12 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                           padding: EdgeInsets.only(bottom: bottomInset),
                           decoration: BoxDecoration(
                             color: theme.colorScheme.surfaceContainer,
+                            // Lark's collapsed bar is a rounded sheet flush
+                            // with the bottom edge — only the top corners are
+                            // visible (device screenshot, session 26).
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(16),
+                            ),
                             border: Border(
                               top: BorderSide(
                                 color: theme.colorScheme.onSurface

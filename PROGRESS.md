@@ -1361,3 +1361,55 @@ button was re-checked end-to-end (content-URI id -> sidecar -> fetched cache ->
 keyless online chain) and is wired; no change needed.
 
 **Next:** unchanged — user release build + v1 device pass.
+
+## Session 26 — UI polish: live wave, cover shape, rounded bar, About
+
+**Report (device screenshots).** Four gaps vs Lark: (1) the playing row's
+"wave" was the static `Icons.graphic_eq` glyph, (2) no way to choose circle
+vs squircle thumbnails, (3) the minibar was a square strip while Lark's is a
+rounded sheet, (4) Settings → About still showed the hardcoded `0.1.0 (M8)`
+and did nothing.
+
+**1. Live playing wave.** New `core/widgets/playing_wave.dart`: four
+rounded bars (CustomPainter, 900 ms loop, theme accent) with an `animate`
+flag. `SongTile` paints it over the active row's cover (dark scrim, same
+radius as the art) instead of the static glyph; the queue panel's current-row
+leading slot uses the same widget. `SongTile.playing` mirrors the transport
+(new `isPlayingProvider` watch in Songs, Search, Playlist detail and Group
+tracks), so pausing freezes the bars mid-bounce.
+
+**2. Cover shape.** `CoverShape { circle, squircle }` in
+`core/db/library_sort.dart` (Flutter-free; `cornerRatio` 0.5 / 0.28),
+`coverShapeProvider` persisted at `settings.coverShape`, and a "Cover shape"
+segmented control at the bottom of the sort sheet (Music / Artists / Albums
+only). `AlbumArt` follows the setting whenever no explicit radius is passed —
+every cover row and detail list updates live; the player's morph cover,
+folder glyphs and video thumbnails keep their own shapes.
+
+**3. Rounded minibar.** The collapsed strip's background gets
+`BorderRadius.vertical(top: 16)` (it is flush with the bottom edge, so only
+the top corners show), matching the Lark screenshot.
+
+**4. About page.** `/settings/about` (child of `/settings`) renders the app
+badge, name, tagline, real manifest `versionName`/`versionCode`/package via
+`package_info_plus` (promoted from transitive to direct), and an
+open-source-licenses row (`showLicensePage`). `appInfoProvider` is
+overridable and returns null when the plugin is unavailable, so the screen
+degrades to placeholders. The Settings About row now navigates.
+
+**Tests:** 152/152 (+6: wave/shape 3, About 2, cover-shape persistence 1;
+the sort-sheet test also asserts the new switch). `flutter analyze` clean.
+No Kotlin changes this session.
+
+### Traps (session 26)
+
+| Area | Trap + fix |
+|---|---|
+| **PowerShell append encoding** | `Add-Content` wrote the appended here-string as Windows-1252; one 0x97 byte made `dart format` fail and the analyzer report "Target of URI doesn't exist" for the whole file (`dart analyze <file>` still passed). Append Dart with the editor tools, never shell redirection. |
+| **Infinite wave vs pumpAndSettle** | A repeating `AnimationController` never settles: tests with `playing: true` must use fixed pumps, and `transientCallbackCount` proves the ticker is live. Set `animate: false` (paused) to settle. |
+| **Conditional provider watch** | `AlbumArt` takes its radius from `borderRadius ?? ref.watch(coverShapeProvider)...` — `??` short-circuits, so player tests never trigger the settings DB restore. Keep explicit-radius callers first. |
+
+**Status:** all four fixes are Dart-only and awaiting the same rebuilt install
+as M9. The signature note is unchanged (uninstall if the signing key changed).
+
+**Next:** unchanged — user release build + v1 device pass.

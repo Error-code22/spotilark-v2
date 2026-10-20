@@ -61,6 +61,7 @@ class GroupTracksScreen extends ConsumerWidget {
           }
 
           final nowPlaying = ref.watch(mediaItemProvider).value;
+          final playing = ref.watch(isPlayingProvider);
 
           return ListView.builder(
             padding: EdgeInsets.only(
@@ -117,6 +118,7 @@ class GroupTracksScreen extends ConsumerWidget {
                 track,
                 density: density,
                 isPlaying: isCurrent,
+                playing: playing,
                 onTap: () => playTracks(ref, list, startIndex: index - 1),
               );
             },

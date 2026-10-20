@@ -100,8 +100,10 @@ class SettingsScreen extends ConsumerWidget {
           const _SectionHeader('About'),
           ListTile(
             leading: Icon(Icons.info_outline, color: palette?.accent),
-            title: const Text('Spotilark'),
-            subtitle: const Text('0.1.0 (M8)'),
+            title: const Text('About Spotilark'),
+            subtitle: const Text('Version, build and open-source licenses'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/about'),
           ),
         ],
       ),

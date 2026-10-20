@@ -3,12 +3,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../data/art_cache.dart';
+import '../../data/library_providers.dart';
 
-/// Circular album cover with Lark's placeholder until bytes arrive.
+/// Album cover with Lark's placeholder until bytes arrive.
 ///
-/// The placeholder is the accent-tinted circle + note glyph (Lark's
+/// The placeholder is the accent-tinted tile + note glyph (Lark's
 /// `ic_placeholder_cover`); real art fades in over it. `albumId == null` or
 /// a cached miss keeps the placeholder forever — one channel call at most.
+///
+/// Shape: the library's "Cover shape" setting (circle by default, squircle by
+/// choice). Callers that need a fixed shape — the player's morphing rounded
+/// square — pass [borderRadius] explicitly and are not affected.
 class AlbumArt extends ConsumerWidget {
   const AlbumArt({
     super.key,
@@ -22,8 +27,8 @@ class AlbumArt extends ConsumerWidget {
   final double size;
   final IconData icon;
 
-  /// Rounded-rectangle cover (the player's morphing square); null keeps the
-  /// library's circle.
+  /// Explicit corner radius (the player's morph square). Null follows the
+  /// user's [coverShapeProvider] setting.
   final BorderRadius? borderRadius;
 
   @override
@@ -31,13 +36,19 @@ class AlbumArt extends ConsumerWidget {
     final palette = Theme.of(context).extension<SpotilarkPalette>();
     final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
 
+    // `??` short-circuits: the player's explicit radius never subscribes this
+    // widget to the library setting (or its DB restore) — a trap for bare
+    // player tests and a needless rebuild source.
+    final radius =
+        borderRadius ??
+        BorderRadius.circular(size * ref.watch(coverShapeProvider).cornerRatio);
+
     final placeholder = Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         color: accent.withValues(alpha: 0.15),
-        shape: borderRadius == null ? BoxShape.circle : BoxShape.rectangle,
-        borderRadius: borderRadius,
+        borderRadius: radius,
       ),
       child: Icon(icon, size: size * 0.5, color: accent),
     );
@@ -48,7 +59,7 @@ class AlbumArt extends ConsumerWidget {
     if (art == null) return placeholder;
 
     return ClipRRect(
-      borderRadius: borderRadius ?? BorderRadius.circular(size / 2),
+      borderRadius: radius,
       child: Image.memory(
         art,
         width: size,

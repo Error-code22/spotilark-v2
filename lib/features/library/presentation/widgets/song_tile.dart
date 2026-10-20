@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/db/app_database.dart';
 import '../../../../core/db/library_sort.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/format.dart';
+import '../../../../core/widgets/playing_wave.dart';
+import '../../data/library_providers.dart';
 import 'album_art.dart';
 
 /// One row in a song list: cover + title + artist.
@@ -14,8 +17,9 @@ import 'album_art.dart';
 ///
 /// Cover art (M4): real album covers via `albumId`, fetched through the
 /// Kotlin channel and memoized in [ArtCache] — the placeholder shows until
-/// bytes arrive, and a miss caches so it never refetches.
-class SongTile extends StatelessWidget {
+/// bytes arrive, and a miss caches so it never refetches. Active-row mark:
+/// an animated wave (session 26) that follows the transport state.
+class SongTile extends ConsumerWidget {
   const SongTile({
     super.key,
     required this.title,
@@ -27,6 +31,7 @@ class SongTile extends StatelessWidget {
     this.onLongPress,
     this.trailing,
     this.isPlaying = false,
+    this.playing = false,
   });
 
   final String title;
@@ -42,14 +47,19 @@ class SongTile extends StatelessWidget {
   final Widget? trailing;
 
   /// True when this row is the currently-playing track — tinted with the
-  /// accent and marked with an equalizer glyph, like Lark's active row.
+  /// accent and marked with the playing wave, like Lark's active row.
   final bool isPlaying;
+
+  /// Transport state: only an actually-playing current row animates its
+  /// wave; paused playback freezes the bars at their current heights.
+  final bool playing;
 
   factory SongTile.fromTrack(
     Track track, {
     VoidCallback? onTap,
     VoidCallback? onLongPress,
     bool isPlaying = false,
+    bool playing = false,
     ListDensity density = ListDensity.medium,
     Widget? trailing,
   }) {
@@ -62,6 +72,7 @@ class SongTile extends StatelessWidget {
       onTap: onTap,
       onLongPress: onLongPress,
       isPlaying: isPlaying,
+      playing: playing,
       trailing: trailing,
     );
   }
@@ -71,14 +82,16 @@ class SongTile extends StatelessWidget {
   static String formatDuration(int ms) => formatDurationMs(ms);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final palette = Theme.of(context).extension<SpotilarkPalette>();
     final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
     final duration = formatDuration(durationMs);
     final artSize = density.artSize;
+    final shape = ref.watch(coverShapeProvider);
+    final radius = BorderRadius.circular(artSize * shape.cornerRatio);
 
-    // Active row: title in the accent colour, cover shows an equalizer glyph
-    // over the art (Lark tints the playing row with the brand accent).
+    // Active row: title in the accent colour, cover shows the live wave
+    // (Lark tints the playing row with the brand accent).
     final titleColor = isPlaying ? accent : null;
 
     return ListTile(
@@ -94,17 +107,19 @@ class SongTile extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            AlbumArt(albumId: albumId, size: artSize),
+            AlbumArt(albumId: albumId, size: artSize, borderRadius: radius),
             if (isPlaying)
-              DecoratedBox(
-                decoration: BoxDecoration(
+              ClipRRect(
+                borderRadius: radius,
+                child: ColoredBox(
                   color: Colors.black.withValues(alpha: 0.45),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.graphic_eq,
-                  size: artSize * 0.5,
-                  color: accent,
+                  child: Center(
+                    child: PlayingWave(
+                      size: artSize * 0.5,
+                      color: accent,
+                      animate: playing,
+                    ),
+                  ),
                 ),
               ),
           ],

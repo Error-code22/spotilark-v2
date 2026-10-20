@@ -6,6 +6,7 @@ import '../../features/library/presentation/group_tracks_screen.dart';
 import '../../features/library/presentation/main_screen.dart';
 import '../../features/library/presentation/playlist_detail_screen.dart';
 import '../../features/search/presentation/search_screen.dart';
+import '../../features/settings/presentation/about_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/video/presentation/video_player_screen.dart';
 
@@ -92,6 +93,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/settings',
         name: 'settings',
         builder: (_, _) => const SettingsScreen(),
+        routes: [
+          // Session 26 — the About page (version/build/licenses) is a child
+          // route so Back returns to Settings, matching every other sub-page.
+          GoRoute(
+            path: 'about',
+            name: 'settings-about',
+            builder: (_, _) => const AboutScreen(),
+          ),
+        ],
       ),
     ],
     errorBuilder: (_, _) => const _NotFoundScreen(),

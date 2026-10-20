@@ -158,6 +158,44 @@ class DensityController extends Notifier<ListDensity> {
   }
 }
 
+/// Cover-art shape for library rows (Lark's default circle or the squircle).
+/// Persisted since session 26 (key `settings.coverShape`). The player's morph
+/// cover is NOT affected — it always keeps its rounded square.
+final coverShapeProvider = NotifierProvider<CoverShapeController, CoverShape>(
+  CoverShapeController.new,
+);
+
+class CoverShapeController extends Notifier<CoverShape> {
+  static const _key = 'settings.coverShape';
+
+  @override
+  CoverShape build() {
+    _restore();
+    return CoverShape.circle;
+  }
+
+  Future<void> _restore() async {
+    try {
+      final name = await AppSettingsStore(ref.read(databaseProvider)).get(_key);
+      final shape = CoverShape.values.asNameMap()[name];
+      if (shape != null && shape != state) state = shape;
+    } catch (_) {
+      // Defaults stand.
+    }
+  }
+
+  void set(CoverShape shape) {
+    state = shape;
+    try {
+      AppSettingsStore(
+        ref.read(databaseProvider),
+      ).set(_key, shape.name).catchError((_) {});
+    } catch (_) {
+      // In-memory choice still applies for this session.
+    }
+  }
+}
+
 /// Videos tab feed. Re-subscribes when the sort changes (tabSortProvider).
 final videosProvider = StreamProvider<List<Track>>((ref) {
   final sort = ref.watch(tabSortProvider.select((s) => s[LibraryTab.video]));

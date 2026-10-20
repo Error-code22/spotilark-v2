@@ -91,6 +91,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           // list at that row — searching then playing is one context.
           final nowPlaying = ref.watch(mediaItemProvider).value;
           final density = ref.watch(densityProvider);
+          final playing = ref.watch(isPlayingProvider);
 
           return ListView.builder(
             padding: EdgeInsets.only(
@@ -107,6 +108,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 track,
                 density: density,
                 isPlaying: isCurrent,
+                playing: playing,
                 onTap: () => playTracks(ref, results, startIndex: index),
               );
             },

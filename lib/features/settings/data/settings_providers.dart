@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../../core/db/app_settings_store.dart';
 import '../../../core/db/database_provider.dart';
@@ -321,3 +322,42 @@ class SleepTimerController extends Notifier<SleepTimerState> {
     }
   }
 }
+
+// ── About (session 26) ──────────────────────────────────────────────────────
+
+/// Installed app identity for the About screen — a plain value so the UI never
+/// touches PackageInfo directly and tests can override the provider.
+class AppInfo {
+  const AppInfo({
+    required this.appName,
+    required this.version,
+    required this.buildNumber,
+    required this.packageName,
+  });
+
+  final String appName;
+  final String version;
+  final String buildNumber;
+  final String packageName;
+
+  /// `1.0.0 (1)` — the installed manifest's versionName + versionCode.
+  String get versionLabel =>
+      buildNumber.isEmpty ? version : '$version ($buildNumber)';
+}
+
+/// Real APK manifest identity (package_info_plus), not a Dart copy of the
+/// pubspec version. A missing plugin (widget tests / non-Android) returns
+/// null and the About screen renders placeholders instead of crashing.
+final appInfoProvider = FutureProvider<AppInfo?>((ref) async {
+  try {
+    final info = await PackageInfo.fromPlatform();
+    return AppInfo(
+      appName: info.appName,
+      version: info.version,
+      buildNumber: info.buildNumber,
+      packageName: info.packageName,
+    );
+  } catch (_) {
+    return null;
+  }
+});

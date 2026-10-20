@@ -16,7 +16,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/database_provider.dart';
+import 'package:spotilark/core/db/library_sort.dart';
 import 'package:spotilark/features/library/presentation/main_screen.dart';
+import 'package:spotilark/features/library/presentation/widgets/album_art.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
 
 List<Override> _stubs(AppDatabase db) => [
@@ -204,6 +206,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Sort by'), findsNothing, reason: 'sheet closes');
     expect(find.text('Bohemian Rhapsody'), findsOneWidget);
+
+    // Session 26 — the music sheet also exposes the cover-shape switch; it
+    // applies live (segmented buttons do not close the sheet).
+    await tester.tap(find.byIcon(Icons.sort));
+    await tester.pumpAndSettle();
+    expect(find.text('Cover shape'), findsOneWidget);
+    await tester.ensureVisible(find.text('Squircle'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Squircle'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<AlbumArt>(find.byType(AlbumArt).first)
+          .borderRadius
+          ?.topLeft
+          .x,
+      closeTo(48 * CoverShape.squircle.cornerRatio, 0.01),
+    );
 
     await _closeDb(tester, db);
   });
