@@ -1026,3 +1026,35 @@ pending M7 full `flutter run` still covers it best.
 
 **Next:** M8c (multi-select §17.3 + A–Z rail) → M8d (lyrics fetch, the M5b
 port) → M8e (video Rotate/more-sheet/seek arcs) → M9 signed APK.
+
+## Session 19 - scope audit (what "M8" actually covers)
+
+Prompted by the first full v5 device run: "how many Ms are there / where did
+the pages go". Audit, with receipts:
+
+- **10 milestones, M0–M9**; M8 is phased **a–f**. Shipped: M0–M7, **M8a**,
+  **M8b**. Pending: M8c, M8d, M8e, **M8f**, M9.
+- **Settings is not missing** — it is the 4th head button (gear) on Library →
+  `/settings`, containing Personalize (Theme, Sleep timer) + About. It is
+  *thin* against Lark §11.1 because M8a was scoped small, not by accident.
+- **Search is a stub**: the head icon shows "Search arrives in M8", and the
+  comment says it lands with the M8 polish pass — but it exists in **none** of
+  M8a–M8e.
+- **Battery optimization**: PLAN.md §4 risk 1 lists it as an M8 must-have (Lark
+  ships a whole "Prevent music stop" screen). Grep of `lib/` + `android/`:
+  zero hits for `IGNORE_BATTERY_OPTIMIZATION` / battery.
+- **POST_NOTIFICATIONS**: declared in the manifest, **never requested at
+  runtime** (no Dart/Kotlin hit). Harmless on the Android-11 test phone,
+  silently no media notification on 13+.
+- **`context.go('/settings')`**: the route table is flat (no ShellRoute), so
+  `go` replaces the stack — Settings has no back arrow and system back exits
+  the app. Fix is `context.push`. (Not changed mid-run; reported to the user.)
+
+**Decision:** carve **M8f — carried M8 scope** (search, battery prompt,
+notification request, back-stack fix) and land it before M9, because two of
+those are functional v1 requirements, not polish. PLAN.md's M8 row is
+**superseded** in place (original wording kept) with a pointer to the phased
+plan. `docs/M8-polish-design.md` gained the M8f table row + section.
+
+**Tests:** 103/103 unchanged. **Status:** docs-only session; no code touched
+while the user's device run is live.

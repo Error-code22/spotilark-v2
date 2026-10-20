@@ -1,7 +1,8 @@
 # M8 — Polish milestone (phased)
 
 _Status: M8a + M8b shipped (analyze clean, 103/103 tests, commits in Sessions
-17–18); M8c–M8e pending._
+17–18); M8c–M8f pending. M8f was carved out by the Session-19 scope audit
+(items that were promised for M8 in PLAN.md but appear in no planned phase)._
 All-Dart milestone (no Kotlin/Gradle changes) — verifiable in the same
 device run as M7.
 
@@ -14,6 +15,7 @@ device run as M7.
 | **M8c** | Multi-select (§17.3: long-press → "N selected" toolbar, batch add-to-playlist + hide) + A–Z rail (`scrollable_positioned_list`, spec L1660) on Songs/Artists/Albums | Delete = hide (isHidden); MediaStore delete needs Kotlin → M9 |
 | **M8d** | Lyrics fetch (the M5b deferral): keyless chain LRCLIB → Lyrics.ovh, optional Genius via `--dart-define GENIUS_ACCESS_TOKEN`, LRC cache reuse, settings toggle | **Groq Whisper BYOK → v1.1** (needs key-entry UI + audio extraction). Notification like-button needs custom Kotlin → M9 |
 | **M8e** | Video deferred bits: Rotate button, more-sheet (aspect ratio), double-tap seek + arc ripples | Deferral list in M7 doc §3 |
+| **M8f** | **Carried original-M8 scope** (Session-19 audit — none of it is in M8a–M8e): local **search** (head icon is a snackbar stub), **battery-optimization** prompt (PLAN.md §4 risk 1 — Lark's "Prevent music stop"), runtime **POST_NOTIFICATIONS** request (manifest-declared only → notification silently absent on Android 13+), Settings back-stack fix (`go` → `push`) | Lands before M9; see the M8f section at the end of this doc |
 
 ## M8a design
 
@@ -158,3 +160,23 @@ arrange/reorder · sort inside the detail screen · manage/multi-select icon
 - widget (8): head `+` playlists-only + create · empty-state create ·
   detail play-all/shuffle/row-tap queue · add-songs tick+append · long-press
   remove · long-press rename · more-menu delete+pop · bad deep link.
+
+## M8f — carried M8 scope (Session-19 audit)
+
+Found while the first full v5 run was on the phone: three things PLAN.md
+promises for M8 exist in no planned phase, plus one navigation bug.
+
+| Item | Today | Fix |
+|---|---|---|
+| **Local search** | Head search icon shows a "Search arrives in M8" snackbar | Search screen: one field over the in-memory song list (title / artist / album), tap → play in the results context. Lark has a tabbed search (songs/artists/albums); v1 can ship songs only. |
+| **Battery optimization** | Nothing — no intent, no row, no permission | Settings → new Playback section: "Prevent music stop" row (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` + `PowerManager.isIgnoringBatteryOptimizations` for state) and copy explaining why Android kills background audio. PLAN.md §4 risk 1. |
+| **POST_NOTIFICATIONS (Android 13+)** | Declared in the manifest, never requested at runtime | Request at first play. audio_service 0.18 does not do it for us — small MethodChannel (or `permission_handler`). No-op on Android ≤12 (the test phone). |
+| **Settings back-stack** | `context.go('/settings')` on a flat route table replaces the stack: no back arrow, system back exits the app | `context.push('/settings')`. Audit any other `go` that is used as "open a page". |
+
+M8f is **v1 scope**, not polish: without the notification request a 13+ phone
+shows no media controls, and without the battery prompt background playback is
+killed. Provisional order: M8c → M8d → M8f → M8e (M8e is the most deferrable).
+
+Deliberately **not** in M8f (v1.1+): Favorites / Recent-played playlist rows,
+dynamic covers, duplicate members, manual arrange, the full Lark §11.1 settings
+tree (playback/storage/scan/legal), cloud/auth/YouTube, device-side delete.

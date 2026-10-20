@@ -323,7 +323,7 @@ Each milestone is **demoable on your phone**. Watch them land one by one.
 | **M5** | Lyrics | LRC overlay on the player, scrolling in time |
 | **M6** | EQ | Real EQ on Android, wired, with presets |
 | **M7** | Video | Video playback, fullscreen, landscape |
-| **M8** | Settings + polish | Theme picker, sleep timer, multi-select, notification |
+| **M8** | Settings + polish | Theme picker, sleep timer, multi-select, notification — **Superseded 2026-10-20 (scope audit): phased as M8a–M8f (`docs/M8-polish-design.md`); M8a + M8b shipped, M8c–M8f pending. Search, the battery-optimization prompt and the runtime POST_NOTIFICATIONS request — all promised for M8 here — were in none of the planned phases and are now carried by M8f** |
 | **M9** | v1 ship | Signed APK, tested, documented |
 
 ---
