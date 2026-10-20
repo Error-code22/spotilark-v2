@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/audio/audio_handler.dart';
 import '../../../../core/db/app_database.dart';
 import '../../../../core/db/library_sort.dart';
+import '../../../../core/utils/format.dart';
 import '../../../playback/data/playback_providers.dart';
 import '../../data/library_providers.dart';
 import '../../data/selection_providers.dart';
@@ -11,6 +12,7 @@ import '../widgets/alphabet_list.dart';
 import '../widgets/library_states.dart';
 import '../widgets/selection_bar.dart';
 import '../widgets/song_tile.dart';
+import '../widgets/track_action_sheet.dart';
 
 /// Music tab content (Lark's `SongsFragment`) — the M1 flat list, now with
 /// real cover art, the shared density, and the sort order coming from
@@ -128,7 +130,21 @@ class SongsTab extends ConsumerWidget {
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     onChanged: (_) => toggle(),
                   )
-                : null,
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        formatDurationMs(track.durationMs),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.more_vert, size: 20),
+                        onPressed: () =>
+                            showTrackActionSheet(context, ref, track),
+                      ),
+                    ],
+                  ),
           );
         }
 

@@ -8,10 +8,10 @@ import '../../data/library_providers.dart';
 import '../../data/selection_providers.dart';
 import 'playlist_dialogs.dart';
 
-/// Bottom operation bar for §17.3 multi-select: Add to playlist / Delete /
-/// Info (Lark's Share · Delete · Add to playlist · Ringtone · Info, trimmed to
-/// what v1 can honestly do — Share and Ringtone are platform intents, deferred
-/// with the rest of the device-side writes).
+/// Bottom operation bar for §17.3 multi-select: Add to playlist / Like /
+/// Delete / Info (Lark's Share · Delete · Add to playlist · Ringtone · Info,
+/// trimmed to what v1 can honestly do — multi-select Share is deferred, and
+/// Ringtone lives on the single-track action sheet).
 ///
 /// Delete = user-hide (`isUserHidden`), never a MediaStore mutation. The
 /// scanner can't resurrect it (schema v6 keeps the two flags apart), and
@@ -51,6 +51,14 @@ class SelectionBar extends ConsumerWidget {
                 onTap: enabled ? () => _addToPlaylist(context, ref) : null,
               ),
               _BarAction(
+                icon: selected.every((t) => t.isFavorite)
+                    ? Icons.favorite
+                    : Icons.favorite_border,
+                label: selected.every((t) => t.isFavorite) ? 'Unlike' : 'Like',
+                color: accent,
+                onTap: enabled ? () => _like(context, ref, selected) : null,
+              ),
+              _BarAction(
                 icon: Icons.delete_outline,
                 label: 'Delete',
                 color: accent,
@@ -87,6 +95,30 @@ class SelectionBar extends ConsumerWidget {
         content: Text(
           'Added ${selection.length} '
           '${selection.length == 1 ? 'song' : 'songs'} to the playlist',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _like(
+    BuildContext context,
+    WidgetRef ref,
+    List<Track> selected,
+  ) async {
+    final ids = selected.map((t) => t.id).toList(growable: false);
+    final favorite = !selected.every((t) => t.isFavorite);
+    final repo = ref.read(libraryRepositoryProvider);
+    final selectionController = ref.read(selectionProvider.notifier);
+    final messenger = ScaffoldMessenger.of(context);
+    selectionController.clear();
+    await repo.setTracksFavorite(ids, favorite: favorite);
+    messenger.showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text(
+          favorite
+              ? '${ids.length} ${ids.length == 1 ? 'song' : 'songs'} added to Liked'
+              : '${ids.length} ${ids.length == 1 ? 'song' : 'songs'} removed from Liked',
         ),
       ),
     );

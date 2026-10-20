@@ -4,9 +4,14 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/library/presentation/group_tracks_screen.dart';
 import '../../features/library/presentation/main_screen.dart';
+import '../../features/library/presentation/media_info_screen.dart';
 import '../../features/library/presentation/playlist_detail_screen.dart';
+import '../../features/library/presentation/smart_tracks_screen.dart';
 import '../../features/search/presentation/search_screen.dart';
 import '../../features/settings/presentation/about_screen.dart';
+import '../../features/settings/presentation/hidden_files_screen.dart';
+import '../../features/settings/presentation/listening_stats_screen.dart';
+import '../../features/settings/presentation/removed_songs_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/video/presentation/video_player_screen.dart';
 
@@ -84,6 +89,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ],
       ),
       // M8f — local search over the loaded library (Lark's head magnifier).
+      // v7 — the two smart playlists and read-only media info.
+      GoRoute(
+        path: '/favorites',
+        name: 'favorites',
+        builder: (_, _) =>
+            const SmartTracksScreen(kind: SmartTrackList.favorites),
+      ),
+      GoRoute(
+        path: '/recent',
+        name: 'recent',
+        builder: (_, _) =>
+            const SmartTracksScreen(kind: SmartTrackList.recentlyPlayed),
+      ),
+      GoRoute(
+        path: '/media/:id',
+        name: 'media-info',
+        builder: (_, state) => MediaInfoScreen(
+          trackId: int.tryParse(state.pathParameters['id'] ?? '') ?? -1,
+        ),
+      ),
+      // M8f — local search over the loaded library (Lark's head magnifier).
       GoRoute(
         path: '/search',
         name: 'search',
@@ -100,6 +126,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: 'about',
             name: 'settings-about',
             builder: (_, _) => const AboutScreen(),
+          ),
+          GoRoute(
+            path: 'removed',
+            name: 'settings-removed',
+            builder: (_, _) => const RemovedSongsScreen(),
+          ),
+          GoRoute(
+            path: 'hidden-files',
+            name: 'settings-hidden-files',
+            builder: (_, _) => const HiddenFilesScreen(),
+          ),
+          GoRoute(
+            path: 'stats',
+            name: 'settings-stats',
+            builder: (_, _) => const ListeningStatsScreen(),
           ),
         ],
       ),

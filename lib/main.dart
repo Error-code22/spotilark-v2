@@ -8,6 +8,8 @@ import 'core/db/database_provider.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
+import 'features/library/data/library_providers.dart';
+import 'features/onboarding/data/onboarding_providers.dart';
 import 'features/player/presentation/player_shell.dart';
 import 'features/playback/data/playback_providers.dart';
 import 'features/settings/data/settings_providers.dart';
@@ -27,7 +29,10 @@ Future<void> main() async {
   // lock-screen controls are ready the moment the first song plays
   // (PLAN.md §2.3 — audio_service owns the session; just_audio_background
   // is banned).
-  final handler = await initAudioService(onTrackStarted: db.recordPlay);
+  final handler = await initAudioService(
+    onTrackStarted: db.recordPlay,
+    onListened: db.recordListened,
+  );
 
   runApp(
     ProviderScope(
@@ -53,9 +58,15 @@ class SpotilarkApp extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
     final accent = ref.watch(accentProvider).color;
-    // Activate (never watch — no per-second rebuild) so a persisted sleep
-    // timer re-arms at boot even if Settings is never opened this session.
+    final fontScale = ref.watch(fontScaleProvider);
+    // Activate persisted boot-time playback state: the sleep timer re-arms and
+    // the saved speed/wallpaper/font scale are applied as soon as they read.
     ref.read(sleepTimerProvider);
+    ref.read(playbackSpeedProvider.notifier).restore();
+    ref.read(fontScaleProvider.notifier).restore();
+    ref.read(playerWallpaperProvider.notifier).restore();
+    ref.read(onboardingSeenProvider.notifier).restore();
+    ref.read(scanMinDurationProvider.notifier).restore();
 
     return MaterialApp.router(
       title: 'Spotilark',
@@ -67,8 +78,18 @@ class SpotilarkApp extends ConsumerWidget {
       // The minibar/full-player lives ABOVE the router (app-wide, like
       // Lark's player fragment hosted in the activity). It injects the
       // minibar-height bottom inset into the content's MediaQuery.
-      builder: (context, child) =>
-          PlayerShell(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        // Respect Android's accessibility font scale and multiply it by the
+        // app's own size choice instead of replacing it outright.
+        final systemFactor = mq.textScaler.scale(14) / 14;
+        return MediaQuery(
+          data: mq.copyWith(
+            textScaler: TextScaler.linear(systemFactor * fontScale),
+          ),
+          child: PlayerShell(child: child ?? const SizedBox.shrink()),
+        );
+      },
     );
   }
 }

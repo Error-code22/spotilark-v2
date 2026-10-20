@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/audio/audio_handler.dart';
 import '../../../core/db/app_database.dart';
+import '../../../core/db/app_settings_store.dart';
 import '../../../core/db/database_provider.dart';
 import '../../../core/platform/system_providers.dart';
+import '../../library/data/library_providers.dart';
 
 /// The single [PlaybackHandler] instance. Overridden in `main()` with the
 /// real one after `AudioService.init`.
@@ -25,6 +27,17 @@ final playbackStateProvider = StreamProvider<PlaybackState>((ref) {
 /// nothing is loaded.
 final mediaItemProvider = StreamProvider<MediaItem?>((ref) {
   return ref.watch(audioHandlerProvider).mediaItem;
+});
+
+/// The database row behind the current session item. Used by the player's
+/// like button and the media-info sheet; it only changes when the DB row does,
+/// never on the 4 Hz position tick.
+final currentTrackProvider = StreamProvider<Track?>((ref) {
+  final item = ref.watch(mediaItemProvider).value;
+  if (item == null) return Stream<Track?>.value(null);
+  final id = int.tryParse(Uri.tryParse(item.id)?.pathSegments.last ?? '');
+  if (id == null) return Stream<Track?>.value(null);
+  return ref.watch(libraryRepositoryProvider).watchTrack(id);
 });
 
 /// Convenience: is anything currently playing?
@@ -120,6 +133,62 @@ class PlayModeController extends Notifier<PlayMode> {
   }
 }
 
+/// Persisted playback speed (v7). Common player speeds only — pitch is not
+/// altered because ExoPlayer's `setSpeed` keeps the natural pitch.
+final playbackSpeedProvider = NotifierProvider<PlaybackSpeedController, double>(
+  PlaybackSpeedController.new,
+);
+
+class PlaybackSpeedController extends Notifier<double> {
+  static const _key = 'settings.playback.speed';
+  static const presets = <double>[0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+  var _restored = false;
+
+  @override
+  double build() => 1.0;
+
+  /// Reads the saved speed and pushes it into the engine. Called once by the
+  /// app root after boot; keeping it out of [build] means render-only widget
+  /// tests never open the database just to paint the player.
+  Future<void> restore() async {
+    if (_restored) return;
+    _restored = true;
+    try {
+      final raw = await AppSettingsStore(ref.read(databaseProvider)).get(_key);
+      final speed = double.tryParse(raw ?? '');
+      if (speed != null && speed >= 0.5 && speed <= 2.0) {
+        state = speed;
+        _apply(speed);
+      }
+    } catch (_) {
+      // 1.0 stands.
+    }
+  }
+
+  void set(double speed) {
+    final next = speed.clamp(0.5, 2.0);
+    if ((next - state).abs() < 0.001) return;
+    state = next;
+    _apply(next);
+    try {
+      AppSettingsStore(
+        ref.read(databaseProvider),
+      ).set(_key, next.toString()).catchError((_) {});
+    } catch (_) {
+      // In-memory speed still applies this session.
+    }
+  }
+
+  void _apply(double speed) {
+    try {
+      ref.read(audioHandlerProvider).setSpeed(speed);
+    } catch (_) {
+      // Tests / pre-init: the setting is remembered and applied next boot.
+    }
+  }
+}
+
 /// Converts visible library tracks into [MediaItem]s and starts playback
 /// from [startIndex]. This is the one entry point the UI calls on tap.
 ///
@@ -139,8 +208,7 @@ Future<void> playTracks(
     shuffle ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none,
   );
 
-  final db = ref.read(databaseProvider);
-  final items = tracks.map((t) => _toMediaItem(t, db)).toList();
+  final items = tracks.map(mediaItemForTrack).toList();
 
   await handler.setQueueAndPlay(items, startIndex: startIndex);
 
@@ -154,7 +222,7 @@ Future<void> playTracks(
 ///
 /// The [MediaItem.id] is the MediaStore content URI — that's what just_audio
 /// actually plays, and it doubles as the stable key back to our track id.
-MediaItem _toMediaItem(Track track, AppDatabase _) {
+MediaItem mediaItemForTrack(Track track) {
   return MediaItem(
     id: PlaybackHandler.sourceForTrackId(track.id).toString(),
     title: track.title,
@@ -167,6 +235,24 @@ MediaItem _toMediaItem(Track track, AppDatabase _) {
     // otherwise loses the DB's albumId by the time it reaches the shell.
     extras: track.albumId == null ? null : {'albumId': track.albumId},
   );
+}
+
+/// Queues [track] immediately after the current item without interrupting
+/// playback (track action sheet → Play next).
+Future<void> playNextTrack(WidgetRef ref, Track track) {
+  return ref.read(audioHandlerProvider).addToQueue([
+    mediaItemForTrack(track),
+  ], playNext: true);
+}
+
+/// Appends [track] to the end of the current queue.
+Future<void> addTrackToQueue(WidgetRef ref, Track track) {
+  return ref.read(audioHandlerProvider).addToQueue([mediaItemForTrack(track)]);
+}
+
+/// Starts a single track now, replacing the queue.
+Future<void> playTrackNow(WidgetRef ref, Track track) {
+  return playTracks(ref, [track]);
 }
 
 /// Whether the app chrome (PlayerShell) must render nothing at all.

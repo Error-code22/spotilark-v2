@@ -8,7 +8,6 @@
 // the timer Off (belt: ProviderScope teardown also disposes the ticker).
 import 'dart:async';
 
-import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -79,6 +78,7 @@ Future<void> pumpSettings(
         hiddenCountProvider.overrideWith(
           (ref) => hiddenCount ?? Stream.value(0),
         ),
+        hiddenFileCountProvider.overrideWith((ref) => Stream.value(0)),
         systemChannelProvider.overrideWithValue(system ?? _FakeSystem()),
       ],
       child: const MaterialApp(home: SettingsScreen()),
@@ -188,52 +188,42 @@ void main() {
     expect(find.text('Off'), findsOneWidget);
   });
 
-  testWidgets('removed songs row restores user-hidden tracks', (tester) async {
-    await db.applyScan([
-      TracksCompanion.insert(id: const Value(1), title: 'Alpha'),
-      TracksCompanion.insert(id: const Value(2), title: 'Bravo'),
-    ]);
-    await db.setTracksUserHidden([1], hidden: true);
-
-    // The live count comes from a drift stream, and a stream subscription
-    // outliving the test makes tearDown's db.close() deadlock under fakeAsync
-    // (S18). Feed the row a controllable stream instead; the WRITE is still
-    // verified against the real database below.
+  testWidgets('removed songs row shows the trash count', (tester) async {
+    // The live counts come from drift streams; controllable constants keep
+    // the stream cache from outliving the test. Per-item restore is covered
+    // by hidden_tracks_test and the Removed songs screen.
     final counts = StreamController<int>();
     addTearDown(counts.close);
-    counts.add(1);
+    counts.add(2);
 
     await pumpSettings(tester, hiddenCount: counts.stream);
     expect(find.text('Removed songs'), findsOneWidget);
-    expect(find.textContaining('1 song hidden'), findsOneWidget);
+    expect(find.textContaining('2 items'), findsOneWidget);
 
-    await tester.tap(find.text('Removed songs'));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('scan filter persists and updates its subtitle', (tester) async {
+    await pumpSettings(tester);
+    await tester.scrollUntilVisible(find.text('Scan filters'), 300);
+
+    await tester.tap(find.text('Scan filters'));
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsOneWidget);
-
-    await tester.tap(_inDialog('Restore'));
+    await tester.tap(find.text('30 seconds'));
     await tester.pumpAndSettle();
 
-    // The fake stream says "restored"…
-    counts.add(0);
-    await tester.pumpAndSettle();
-    expect(find.text('None'), findsOneWidget);
+    expect(find.text('Hide audio shorter than 30 seconds'), findsOneWidget);
+    expect(
+      await AppSettingsStore(db).get('settings.scan.minDurationMs'),
+      '30000',
+    );
 
-    // …and the real DB agrees. A DIRECT query, not watchUserHiddenCount():
-    // a drift stream subscription leaves a cache timer that deadlocks
-    // tearDown's db.close() under fakeAsync (S18).
-    final stillHidden = await (db.select(
-      db.tracks,
-    )..where((t) => t.isUserHidden.equals(true))).get();
-    expect(stillHidden, isEmpty);
-
-    // Unmount so the SnackBar's auto-dismiss timer is cancelled before the
-    // framework's pending-timer check (no `_closeDb` harness here).
     await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('lyrics online switch toggles and persists', (tester) async {
     await pumpSettings(tester);
+    await tester.scrollUntilVisible(find.text('Search lyrics online'), 300);
 
     expect(find.text('Search lyrics online'), findsOneWidget);
     expect(
@@ -259,6 +249,7 @@ void main() {
     (tester) async {
       final system = _FakeSystem();
       await pumpSettings(tester, system: system);
+      await tester.scrollUntilVisible(find.text('Prevent music stop'), 300);
 
       expect(find.text('Prevent music stop'), findsOneWidget);
       expect(find.textContaining('Tap to allow'), findsOneWidget);
@@ -279,6 +270,7 @@ void main() {
   ) async {
     final system = _FakeSystem();
     await pumpSettings(tester, system: system);
+    await tester.scrollUntilVisible(find.text('Playback notifications'), 300);
 
     expect(find.text('Playback notifications'), findsOneWidget);
     expect(find.textContaining('Off — Android 13+'), findsOneWidget);

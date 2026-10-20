@@ -56,6 +56,7 @@ class SongTile extends ConsumerWidget {
 
   factory SongTile.fromTrack(
     Track track, {
+    Key? key,
     VoidCallback? onTap,
     VoidCallback? onLongPress,
     bool isPlaying = false,
@@ -64,6 +65,7 @@ class SongTile extends ConsumerWidget {
     Widget? trailing,
   }) {
     return SongTile(
+      key: key,
       title: track.title,
       artist: track.artist,
       durationMs: track.durationMs,

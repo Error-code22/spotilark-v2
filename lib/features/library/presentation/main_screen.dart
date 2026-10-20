@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../onboarding/data/onboarding_providers.dart';
+import '../../onboarding/presentation/onboarding_overlay.dart';
 import '../data/library_providers.dart';
 import '../data/selection_providers.dart';
 import 'sort_sheet.dart';
@@ -73,63 +75,72 @@ class _MainScreenState extends ConsumerState<MainScreen> {
     // §17.3 screen is modal). Back exits selection before anything else.
     final selection = ref.watch(selectionProvider);
     final selecting = selection.isNotEmpty;
+    final onboardingSeen = ref.watch(onboardingSeenProvider);
 
     return PopScope(
-      canPop: !selecting && _index == _musicIndex,
+      canPop: onboardingSeen && !selecting && _index == _musicIndex,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        if (!onboardingSeen) return;
         if (selecting) {
           ref.read(selectionProvider.notifier).clear();
         } else {
           _select(_musicIndex);
         }
       },
-      child: Scaffold(
-        body: SafeArea(
-          child: Column(
-            children: [
-              if (selecting)
-                _SelectionHead(
-                  count: selection.length,
-                  onClose: () => ref.read(selectionProvider.notifier).clear(),
-                  onSelectAll: () {
-                    final tracks =
-                        ref.read(sortedTracksProvider).value ?? const [];
-                    ref
-                        .read(selectionProvider.notifier)
-                        .replaceAll(tracks.map((t) => t.id));
-                  },
-                )
-              else
-                _MainHeadView(
-                  onSort: () => showSortSheet(context, _tabs[_index]),
-                  onSearch: () => context.push('/search'),
-                  // Lark's playlists tab adds a `+` to the shared head
-                  // (Screen-Spec §3.3) → the §17.2 create dialog.
-                  onAdd: _tabs[_index] == LibraryTab.playlists
-                      ? () => showCreatePlaylistDialog(context)
-                      : null,
-                ),
-              if (!selecting)
-                _TabStrip(selected: _index, onSelect: _select, tabs: _tabs),
-              Expanded(
-                child: PageView(
-                  controller: _pager,
-                  physics: const NeverScrollableScrollPhysics(),
-                  onPageChanged: (i) => setState(() => _index = i),
-                  children: const [
-                    VideosTab(),
-                    SongsTab(),
-                    PlaylistsTab(),
-                    FoldersTab(),
-                    ArtistsTab(),
-                    AlbumsTab(),
-                  ],
-                ),
+      child: Stack(
+        children: [
+          Scaffold(
+            body: SafeArea(
+              child: Column(
+                children: [
+                  if (selecting)
+                    _SelectionHead(
+                      count: selection.length,
+                      onClose: () =>
+                          ref.read(selectionProvider.notifier).clear(),
+                      onSelectAll: () {
+                        final tracks =
+                            ref.read(sortedTracksProvider).value ?? const [];
+                        ref
+                            .read(selectionProvider.notifier)
+                            .replaceAll(tracks.map((t) => t.id));
+                      },
+                    )
+                  else
+                    _MainHeadView(
+                      onSort: () => showSortSheet(context, _tabs[_index]),
+                      onSearch: () => context.push('/search'),
+                      // Lark's playlists tab adds a `+` to the shared head
+                      // (Screen-Spec §3.3) → the §17.2 create dialog.
+                      onAdd: _tabs[_index] == LibraryTab.playlists
+                          ? () => showCreatePlaylistDialog(context)
+                          : null,
+                    ),
+                  if (!selecting)
+                    _TabStrip(selected: _index, onSelect: _select, tabs: _tabs),
+                  Expanded(
+                    child: PageView(
+                      controller: _pager,
+                      physics: const NeverScrollableScrollPhysics(),
+                      onPageChanged: (i) => setState(() => _index = i),
+                      children: const [
+                        VideosTab(),
+                        SongsTab(),
+                        PlaylistsTab(),
+                        FoldersTab(),
+                        ArtistsTab(),
+                        AlbumsTab(),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
+          if (!onboardingSeen)
+            const Positioned.fill(child: OnboardingOverlay()),
+        ],
       ),
     );
   }

@@ -4,14 +4,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/utils/format.dart';
 import '../../../../core/widgets/playing_wave.dart';
+import '../../../library/data/library_providers.dart';
 import '../../../playback/data/playback_providers.dart';
 
 /// The play queue page — Lark's `MotionPlayingListFragment` /
 /// `play_queue_root_container` (Screen-Spec §6.2). Slides up over the full
 /// player on a 400 ms `Cubic(0.2, 0, 0.4, 1)` (the `show_playing_list`
-/// transition). M6b: fills 84.4% of the view (dump `13_player_queue`) — the
-/// header above it carries `progress_top`/`action_play_top`, so this panel
-/// ends with the §6.2 `menu_layout` (direct mode picks) where Lark puts it.
+/// transition).
+///
+/// v7 is editable: drag to reorder, remove a row, clear the queue, or save the
+/// current queue as a playlist. All mutations go through [PlaybackHandler] so
+/// just_audio and audio_service's queue never disagree.
 class QueuePanel extends ConsumerWidget {
   const QueuePanel({
     super.key,
@@ -72,7 +75,7 @@ class QueuePanel extends ConsumerWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
             child: Row(
               children: [
                 Text('Playing queue', style: theme.textTheme.titleMedium),
@@ -82,6 +85,21 @@ class QueuePanel extends ConsumerWidget {
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
                   ),
+                ),
+                const Spacer(),
+                IconButton(
+                  tooltip: 'Save as playlist',
+                  icon: const Icon(Icons.playlist_add),
+                  onPressed: queue.isEmpty
+                      ? null
+                      : () => _saveQueue(context, ref, queue),
+                ),
+                IconButton(
+                  tooltip: 'Clear queue',
+                  icon: const Icon(Icons.clear_all),
+                  onPressed: queue.isEmpty
+                      ? null
+                      : () => _clearQueue(context, ref),
                 ),
               ],
             ),
@@ -93,21 +111,30 @@ class QueuePanel extends ConsumerWidget {
                     child: Text(
                       'Nothing in the queue yet',
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                        color: theme.colorScheme.onSurface.withValues(
+                          alpha: 0.5,
+                        ),
                       ),
                     ),
                   )
-                : ListView.builder(
+                : ReorderableListView.builder(
+                    padding: EdgeInsets.zero,
+                    buildDefaultDragHandles: true,
                     itemCount: queue.length,
+                    onReorderItem: (oldIndex, newIndex) {
+                      ref
+                          .read(audioHandlerProvider)
+                          .moveQueueItem(oldIndex, newIndex);
+                    },
                     itemBuilder: (context, index) {
                       final item = queue[index];
                       final isCurrent = item.id == currentId;
                       final accent = theme.colorScheme.primary;
 
                       return ListTile(
+                        key: ValueKey('queue-${item.id}-$index'),
                         selected: isCurrent,
-                        selectedTileColor:
-                            accent.withValues(alpha: 0.08),
+                        selectedTileColor: accent.withValues(alpha: 0.08),
                         leading: isCurrent
                             ? PlayingWave(
                                 size: 20,
@@ -117,8 +144,9 @@ class QueuePanel extends ConsumerWidget {
                             : Text(
                                 '${index + 1}',
                                 style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: theme
-                                      .colorScheme.onSurface.withValues(alpha: 0.4),
+                                  color: theme.colorScheme.onSurface.withValues(
+                                    alpha: 0.4,
+                                  ),
                                 ),
                               ),
                         title: Text(
@@ -137,11 +165,24 @@ class QueuePanel extends ConsumerWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                        trailing: Text(
-                          item.duration == null
-                              ? ''
-                              : formatDuration(item.duration!),
-                          style: theme.textTheme.labelSmall,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              item.duration == null
+                                  ? ''
+                                  : formatDuration(item.duration!),
+                              style: theme.textTheme.labelSmall,
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'Remove from queue',
+                              icon: const Icon(Icons.close, size: 18),
+                              onPressed: () => ref
+                                  .read(audioHandlerProvider)
+                                  .removeQueueItemAt(index),
+                            ),
+                          ],
                         ),
                         onTap: () => onSelect(index),
                       );
@@ -171,6 +212,87 @@ class QueuePanel extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _clearQueue(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Clear the queue?'),
+        content: const Text(
+          'Playback will stop. Your songs and playlists are not affected.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Clear'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await ref.read(audioHandlerProvider).clearQueue();
+    if (context.mounted) onDismiss();
+  }
+
+  Future<void> _saveQueue(
+    BuildContext context,
+    WidgetRef ref,
+    List<MediaItem> queue,
+  ) async {
+    final controller = TextEditingController(
+      text: 'Queue ${DateTime.now().month}/${DateTime.now().day}',
+    );
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Save queue as playlist'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Playlist name'),
+          onSubmitted: (value) => Navigator.of(dialogContext).pop(value.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.isEmpty) return;
+
+    final ids = <int>[];
+    for (final item in queue) {
+      final id = int.tryParse(Uri.tryParse(item.id)?.pathSegments.last ?? '');
+      if (id != null) ids.add(id);
+    }
+    if (ids.isEmpty) return;
+
+    final playlists = ref.read(playlistControllerProvider);
+    final newId = await playlists.create(name);
+    if (newId == null) return;
+    await playlists.addTracks(newId, ids);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Saved “$name”'),
+        ),
+      );
   }
 }
 

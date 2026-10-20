@@ -48,6 +48,22 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
 
   int _lastActive = -1;
 
+  // ── v7 offset + editor ───────────────────────────────────────────────────
+  /// Positive offset delays the highlighted line by that many milliseconds.
+  /// Session-scoped on purpose: it never rewrites the .lrc file.
+  int _offsetMs = 0;
+  bool _showOffset = false;
+
+  bool _editing = false;
+  bool _saving = false;
+  late final TextEditingController _editor;
+
+  @override
+  void initState() {
+    super.initState();
+    _editor = TextEditingController();
+  }
+
   // ── M8d online fetch state ───────────────────────────────────────────────
   bool _fetching = false;
 
@@ -68,11 +84,16 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
       _result = null;
       _fetched = null;
       _lastActive = -1;
+      _offsetMs = 0;
+      _showOffset = false;
+      _editing = false;
+      _saving = false;
     }
   }
 
   @override
   void dispose() {
+    _editor.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -135,7 +156,81 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
   }
 
   void _seekTo(LrcLine line) {
-    ref.read(audioHandlerProvider).seek(Duration(milliseconds: line.timeMs));
+    final target = line.timeMs + _offsetMs;
+    ref
+        .read(audioHandlerProvider)
+        .seek(Duration(milliseconds: target < 0 ? 0 : target));
+  }
+
+  /// Serialises a document back to LRCLIB-style text for the editor. Synced
+  /// lines keep centisecond timestamps; plain lyrics stay plain.
+  static String _documentText(LrcDocument? doc) {
+    if (doc == null) return '';
+    if (!doc.isSynced) return doc.plainLines.join('\n');
+    return doc.lines
+        .map((line) {
+          final totalCs = (line.timeMs / 10).round();
+          final minutes = totalCs ~/ 6000;
+          final seconds = (totalCs % 6000) ~/ 100;
+          final cs = totalCs % 100;
+          return '[${minutes.toString().padLeft(2, '0')}:'
+              '${seconds.toString().padLeft(2, '0')}.'
+              '${cs.toString().padLeft(2, '0')}]${line.text}';
+        })
+        .join('\n');
+  }
+
+  void _beginEdit(LrcDocument? doc) {
+    _editor.text = _documentText(doc);
+    _editor.selection = TextSelection.collapsed(offset: _editor.text.length);
+    setState(() => _editing = true);
+  }
+
+  Future<void> _saveEdit() async {
+    if (_saving) return;
+    final text = _editor.text.trim();
+    if (text.isEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Lyrics cannot be empty. Use Cancel to discard.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _saving = true);
+    final persisted = await ref
+        .read(lyricsFetchControllerProvider)
+        .saveFor(widget.itemId, text);
+    if (!mounted) return;
+    setState(() {
+      _fetched = LrcParser.parse(text);
+      _editing = false;
+      _saving = false;
+      _result = null;
+    });
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text(
+          persisted
+              ? 'Lyrics saved'
+              : 'Lyrics updated for this session (storage unavailable)',
+        ),
+      ),
+    );
+  }
+
+  String get _offsetLabel {
+    final seconds = _offsetMs / 1000;
+    return '${seconds >= 0 ? '+' : ''}${seconds.toStringAsFixed(1)}s';
+  }
+
+  void _bumpOffset(int deltaMs) {
+    setState(() {
+      _offsetMs = (_offsetMs + deltaMs).clamp(-10000, 10000).toInt();
+      _lastActive = -1; // force re-centre on the next frame
+    });
   }
 
   @override
@@ -156,7 +251,11 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
 
     final position = ref.watch(positionTickerProvider).value ?? Duration.zero;
 
-    final active = _activeIndex(doc, position);
+    // Positive offset delays the highlight; negative brings it forward.
+    final active = _activeIndex(
+      doc,
+      position - Duration(milliseconds: _offsetMs),
+    );
     if (active != _lastActive) {
       _lastActive = active;
       if (_following && active >= 0 && doc?.isSynced == true) {
@@ -218,10 +317,31 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
                   ),
                 ),
                 const Spacer(),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: () => setState(() => _showOffset = !_showOffset),
+                  child: Text(
+                    _offsetMs == 0 ? 'Offset' : _offsetLabel,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: _offsetMs == 0
+                          ? theme.colorScheme.onSurface.withValues(alpha: 0.7)
+                          : theme.colorScheme.primary,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.edit_outlined, size: 20),
+                  onPressed: _editing ? null : () => _beginEdit(doc),
+                ),
                 IconButton(
                   // No Material tooltip: the shell lives above the Navigator
                   // (no Overlay ancestor until the M6b shell Overlay) and
                   // Lark shows none either.
+                  visualDensity: VisualDensity.compact,
                   icon: Icon(
                     _following
                         ? Icons.vertical_align_center
@@ -242,9 +362,59 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
             ),
           ),
 
-          // ── the lines ───────────────────────────────────────────────────
+          if (_showOffset)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.remove_circle_outline),
+                    onPressed: () => _bumpOffset(-500),
+                  ),
+                  SizedBox(
+                    width: 72,
+                    child: Text(
+                      _offsetLabel,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.add_circle_outline),
+                    onPressed: () => _bumpOffset(500),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: _offsetMs == 0
+                        ? null
+                        : () => setState(() {
+                            _offsetMs = 0;
+                            _lastActive = -1;
+                          }),
+                    child: const Text('Reset'),
+                  ),
+                ],
+              ),
+            ),
+
+          // ── the lines / editor ──────────────────────────────────────────
           Expanded(
-            child: rowCount == 0
+            child: _editing
+                ? _LyricsEditor(
+                    controller: _editor,
+                    saving: _saving,
+                    onCancel: () => setState(() => _editing = false),
+                    onSave: _saveEdit,
+                  )
+                : rowCount == 0
                 ? _EmptyState(
                     busy: _fetching || docAsync.isLoading,
                     busyLabel: _fetching
@@ -303,6 +473,80 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
                       },
                     ),
                   ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Inline editor for the lyrics cache. The shell sits above the Navigator, so
+/// this replaces the line list instead of opening a dialog route.
+class _LyricsEditor extends StatelessWidget {
+  const _LyricsEditor({
+    required this.controller,
+    required this.saving,
+    required this.onCancel,
+    required this.onSave,
+  });
+
+  final TextEditingController controller;
+  final bool saving;
+  final VoidCallback onCancel;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        4,
+        16,
+        MediaQuery.viewPaddingOf(context).bottom + 8,
+      ),
+      child: Column(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: controller,
+              maxLines: null,
+              expands: true,
+              textAlignVertical: TextAlignVertical.top,
+              keyboardType: TextInputType.multiline,
+              style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+              decoration: InputDecoration(
+                hintText:
+                    'Paste plain lyrics or LRC lines like\n'
+                    '[00:12.50]First line',
+                alignLabelWithHint: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: saving ? null : onCancel,
+                child: const Text('Cancel'),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                onPressed: saving ? null : onSave,
+                icon: saving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save_outlined, size: 18),
+                label: const Text('Save lyrics'),
+              ),
+            ],
           ),
         ],
       ),

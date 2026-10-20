@@ -168,16 +168,29 @@ class LyricsFetchController {
     return result;
   }
 
-  Future<void> _writeCache(int trackId, String text) async {
+  /// Writes the user's edits to the fetched-lyrics cache. Returns false when
+  /// storage is unavailable, so the page says "session only" instead of
+  /// claiming a durable save.
+  Future<bool> saveFor(String itemId, String text) async {
+    final trackId = trackIdForItemId(itemId);
+    if (trackId == null) return false;
+    final ok = await _writeCache(trackId, text);
+    if (ok) _ref.invalidate(lyricsForTrackProvider(itemId));
+    return ok;
+  }
+
+  Future<bool> _writeCache(int trackId, String text) async {
     try {
       final dir = await _ref.read(lyricsCacheDirProvider.future);
-      if (dir == null) return;
+      if (dir == null) return false;
       final folder = Directory(dir);
       if (!await folder.exists()) await folder.create(recursive: true);
       await File(p.join(dir, '$trackId.lrc')).writeAsString(text);
+      return true;
     } catch (_) {
       // Read-only storage or a denied path — the in-memory result still
       // renders this session; the next open simply searches again.
+      return false;
     }
   }
 }

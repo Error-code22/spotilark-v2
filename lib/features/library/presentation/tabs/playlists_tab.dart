@@ -3,18 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/db/app_database.dart';
+import '../../../../core/platform/system_providers.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../data/library_providers.dart';
 import '../widgets/library_states.dart';
+import '../widgets/playlist_cover.dart';
 import '../widgets/playlist_dialogs.dart';
 
-/// Playlists tab (Lark's `MainPlaylistFragment`, Screen-Spec §3.3): rows of
-/// cover + title + count (`item_save_playlist`), tap → detail (§17.1),
-/// long-press → rename/delete sheet, `+` in the head view opens the create
-/// dialog (§17.2).
-///
-/// Lark also lists "Recent played" and "Favorites (Liked)" here — those
-/// need the favorites schema and land with a later pass (M8 design doc).
+/// Playlists tab (Lark's `MainPlaylistFragment`, Screen-Spec §3.3): the two
+/// smart lists (Liked songs / Recently played), then user playlists as rows of
+/// cover + title + count. Tap → detail; long-press → cover/rename/delete.
 class PlaylistsTab extends ConsumerWidget {
   const PlaylistsTab({super.key});
 
@@ -26,61 +24,53 @@ class PlaylistsTab extends ConsumerWidget {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('Failed to load playlists: $e')),
       data: (list) {
-        if (list.isEmpty) {
-          return LibraryMessage(
-            icon: Icons.queue_music,
-            title: 'No playlists yet',
-            message: 'Tap + up top, or start one right here.',
-            buttonLabel: 'New playlist',
-            onPressed: () => showCreatePlaylistDialog(context),
-          );
-        }
-
         final palette = Theme.of(context).extension<SpotilarkPalette>();
         final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
+        final likedCount = ref.watch(favoriteTracksProvider).value?.length ?? 0;
+        final recentCount = ref.watch(recentTracksProvider).value?.length ?? 0;
 
-        return ListView.builder(
+        return ListView(
           padding: EdgeInsets.only(
             top: 8,
             bottom: MediaQuery.paddingOf(context).bottom + 16,
           ),
-          itemCount: list.length,
-          itemBuilder: (context, index) {
-            final playlist = list[index];
-
-            return ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 2,
-              ),
-              // Lark's `iv_cover` for playlists is the first member's art;
-              // v1 shows a stable placeholder tile (dynamic covers deferred).
-              leading: Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(10),
+          children: [
+            _SmartRow(
+              icon: Icons.favorite,
+              title: 'Liked songs',
+              count: likedCount,
+              accent: accent,
+              onTap: () => context.pushNamed('favorites'),
+            ),
+            _SmartRow(
+              icon: Icons.history,
+              title: 'Recently played',
+              count: recentCount,
+              accent: accent,
+              onTap: () => context.pushNamed('recent'),
+            ),
+            const Divider(height: 12),
+            if (list.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+                child: LibraryMessage(
+                  icon: Icons.queue_music,
+                  title: 'No playlists yet',
+                  message: 'Tap + up top, or start one right here.',
+                  buttonLabel: 'New playlist',
+                  onPressed: () => showCreatePlaylistDialog(context),
                 ),
-                child: Icon(Icons.queue_music, color: accent),
-              ),
-              title: Text(
-                playlist.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text(
-                '${playlist.count} '
-                '${playlist.count == 1 ? 'song' : 'songs'}',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(color: palette?.contentWeak),
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _open(context, playlist),
-              onLongPress: () => _showRowSheet(context, playlist),
-            );
-          },
+              )
+            else ...[
+              const SizedBox(height: 4),
+              for (final playlist in list)
+                _PlaylistRow(
+                  playlist: playlist,
+                  onTap: () => _open(context, playlist),
+                  onLongPress: () => _showRowSheet(context, ref, playlist),
+                ),
+            ],
+          ],
         );
       },
     );
@@ -90,8 +80,12 @@ class PlaylistsTab extends ConsumerWidget {
     context.pushNamed('playlist', pathParameters: {'id': '${playlist.id}'});
   }
 
-  /// Lark's row long-press panel — rename / delete (Screen-Spec §17).
-  void _showRowSheet(BuildContext context, PlaylistWithCount playlist) {
+  /// Lark's row long-press panel — cover / rename / delete (Screen-Spec §17).
+  void _showRowSheet(
+    BuildContext context,
+    WidgetRef ref,
+    PlaylistWithCount playlist,
+  ) {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -108,6 +102,23 @@ class PlaylistsTab extends ConsumerWidget {
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(sheetContext).textTheme.titleMedium,
               ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.image_outlined),
+              title: Text(
+                playlist.coverPath == null ? 'Choose cover' : 'Change cover',
+              ),
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                final path = await ref
+                    .read(fileChannelProvider)
+                    .pickImageCopy();
+                if (path != null) {
+                  await ref
+                      .read(playlistControllerProvider)
+                      .setCover(playlist.id, path);
+                }
+              },
             ),
             ListTile(
               leading: const Icon(Icons.edit_outlined),
@@ -137,6 +148,77 @@ class PlaylistsTab extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SmartRow extends StatelessWidget {
+  const _SmartRow({
+    required this.icon,
+    required this.title,
+    required this.count,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final int count;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      leading: Container(
+        width: 48,
+        height: 48,
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(icon, color: accent),
+      ),
+      title: Text(title),
+      subtitle: Text(
+        '$count ${count == 1 ? 'song' : 'songs'}',
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+          color: Theme.of(context).extension<SpotilarkPalette>()?.contentWeak,
+        ),
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: onTap,
+    );
+  }
+}
+
+class _PlaylistRow extends StatelessWidget {
+  const _PlaylistRow({
+    required this.playlist,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  final PlaylistWithCount playlist;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      leading: PlaylistCover(coverPath: playlist.coverPath, size: 48),
+      title: Text(playlist.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        '${playlist.count} ${playlist.count == 1 ? 'song' : 'songs'}',
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+          color: Theme.of(context).extension<SpotilarkPalette>()?.contentWeak,
+        ),
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: onTap,
+      onLongPress: onLongPress,
     );
   }
 }

@@ -2,7 +2,10 @@
 // sectioned rows, only ones backed by real features (project rule: honest
 // absence over fake rows — cloud/language/notification-guide rows are v2+).
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -11,17 +14,29 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../library/data/library_providers.dart';
 import '../../lyrics/lyrics_providers.dart';
+import '../../playback/data/playback_providers.dart';
+import '../data/backup_providers.dart';
+import '../data/backup_service.dart';
 import '../data/settings_providers.dart';
 
-class SettingsScreen extends ConsumerWidget {
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  bool _backupBusy = false;
+
+  @override
+  Widget build(BuildContext context) {
     final mode = ref.watch(themeModeProvider);
     final accent = ref.watch(accentProvider);
     final timer = ref.watch(sleepTimerProvider);
-    final hidden = ref.watch(hiddenCountProvider).value ?? 0;
+    final removed = ref.watch(hiddenCountProvider).value ?? 0;
+    final hiddenFiles = ref.watch(hiddenFileCountProvider).value ?? 0;
+    final minScan = ref.watch(scanMinDurationProvider);
     final onlineLyrics = ref.watch(lyricsOnlineProvider);
     final palette = Theme.of(context).extension<SpotilarkPalette>();
 
@@ -67,17 +82,77 @@ class SettingsScreen extends ConsumerWidget {
           ListTile(
             leading: Icon(
               Icons.restore_from_trash,
-              color: hidden > 0 ? accent.color : palette?.contentWeak,
+              color: removed > 0 ? accent.color : palette?.contentWeak,
             ),
             title: const Text('Removed songs'),
             subtitle: Text(
-              hidden == 0
-                  ? 'None'
-                  : '$hidden ${hidden == 1 ? 'song' : 'songs'} hidden — tap to restore',
+              removed == 0
+                  ? 'Trash is empty'
+                  : '$removed ${removed == 1 ? 'item' : 'items'} — tap to restore',
             ),
-            trailing: hidden > 0 ? const Icon(Icons.restore) : null,
-            enabled: hidden > 0,
-            onTap: () => _confirmRestore(context, ref, hidden),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/removed'),
+          ),
+          ListTile(
+            leading: Icon(
+              Icons.folder_off_outlined,
+              color: hiddenFiles > 0 ? accent.color : palette?.contentWeak,
+            ),
+            title: const Text('Hidden files'),
+            subtitle: Text(
+              hiddenFiles == 0
+                  ? 'No scanner-hidden files'
+                  : '$hiddenFiles ${hiddenFiles == 1 ? 'file' : 'files'} found',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/hidden-files'),
+          ),
+          ListTile(
+            leading: Icon(Icons.filter_alt_outlined, color: accent.color),
+            title: const Text('Scan filters'),
+            subtitle: Text(
+              minScan == 0
+                  ? 'All audio files'
+                  : 'Hide audio shorter than ${_durationLabel(minScan)}',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showModalBottomSheet<void>(
+              context: context,
+              showDragHandle: true,
+              isScrollControlled: true,
+              builder: (_) => const _ScanFilterSheet(),
+            ),
+          ),
+          ListTile(
+            leading: Icon(Icons.bar_chart_outlined, color: accent.color),
+            title: const Text('Listening stats'),
+            subtitle: const Text('Playtime, plays and most-played songs'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/stats'),
+          ),
+          const Divider(),
+          const _SectionHeader('Backup & restore'),
+          ListTile(
+            leading: _backupBusy
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.upload_file_outlined),
+            title: const Text('Export backup'),
+            subtitle: const Text(
+              'Playlists, favorites, play history and settings as JSON',
+            ),
+            enabled: !_backupBusy,
+            onTap: _exportBackup,
+          ),
+          ListTile(
+            leading: const Icon(Icons.restore_page_outlined),
+            title: const Text('Import backup'),
+            subtitle: const Text('Merge a Spotilark backup from this device'),
+            enabled: !_backupBusy,
+            onTap: _importBackup,
           ),
           const Divider(),
           const _SectionHeader('Lyrics'),
@@ -105,6 +180,18 @@ class SettingsScreen extends ConsumerWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push('/settings/about'),
           ),
+          ListTile(
+            leading: Icon(Icons.feedback_outlined, color: palette?.accent),
+            title: const Text('Send feedback'),
+            subtitle: const Text('Share diagnostics with any app'),
+            onTap: _sendFeedback,
+          ),
+          ListTile(
+            leading: Icon(Icons.copy_all_outlined, color: palette?.accent),
+            title: const Text('Copy diagnostics'),
+            subtitle: const Text('Version, Android build and library size'),
+            onTap: _copyDiagnostics,
+          ),
         ],
       ),
     );
@@ -115,49 +202,152 @@ class SettingsScreen extends ConsumerWidget {
     ThemeMode.light => 'Light',
     ThemeMode.dark => 'Dark',
   };
-}
 
-/// M8c — "Delete" in multi-select hides; this is the way back. Restoring is
-/// all-or-nothing on purpose: the list itself is a v1.1 "Recently deleted"
-/// screen (schema already carries the flag, so nothing is lost).
-Future<void> _confirmRestore(
-  BuildContext context,
-  WidgetRef ref,
-  int count,
-) async {
-  final messenger = ScaffoldMessenger.of(context);
-  final restore = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('Restore songs?'),
-      content: Text(
-        '$count ${count == 1 ? 'song' : 'songs'} will return to your library. '
-        'Nothing on your device is changed.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: const Text('Cancel'),
+  Future<void> _exportBackup() async {
+    if (_backupBusy) return;
+    setState(() => _backupBusy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final text = await ref.read(backupServiceProvider).exportJson();
+      final now = DateTime.now();
+      final stamp =
+          '${now.year}${_two(now.month)}${_two(now.day)}-'
+          '${_two(now.hour)}${_two(now.minute)}';
+      final saved = await ref
+          .read(fileChannelProvider)
+          .exportText(fileName: 'spotilark-backup-$stamp.json', text: text);
+      messenger.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            saved
+                ? 'Backup exported'
+                : 'Backup not saved (the picker was cancelled)',
+          ),
         ),
-        FilledButton(
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: const Text('Restore'),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Could not export the backup: $e'),
         ),
-      ],
-    ),
-  );
-  if (restore != true) return;
-  try {
-    await ref.read(libraryRepositoryProvider).restoreHiddenTracks();
-  } catch (_) {
-    return; // stream stays truth
+      );
+    } finally {
+      if (mounted) setState(() => _backupBusy = false);
+    }
   }
-  messenger.showSnackBar(
-    const SnackBar(
-      behavior: SnackBarBehavior.floating,
-      content: Text('Songs restored'),
-    ),
-  );
+
+  Future<void> _importBackup() async {
+    if (_backupBusy) return;
+    final text = await ref.read(fileChannelProvider).importText();
+    if (text == null || !mounted) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Import this backup?'),
+        content: const Text(
+          'Playlists, likes, play counts and settings will be merged. '
+          'Songs already in your library keep their current files and paths. '
+          'Nothing is deleted.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Import'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _backupBusy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final summary = await ref.read(backupServiceProvider).restoreJson(text);
+      // Preference notifiers cache their initial state; re-read them so the
+      // theme and playback choices from the backup apply immediately. A full
+      // restart is never required for library data.
+      ref.invalidate(themeModeProvider);
+      ref.invalidate(accentProvider);
+      ref.invalidate(densityProvider);
+      ref.invalidate(coverShapeProvider);
+      ref.invalidate(tabSortProvider);
+      ref.invalidate(lyricsOnlineProvider);
+      ref.invalidate(playbackSpeedProvider);
+      ref.invalidate(fontScaleProvider);
+      ref.invalidate(playerWallpaperProvider);
+      ref.invalidate(scanMinDurationProvider);
+      messenger.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            'Restored ${summary.tracks} tracks, '
+            '${summary.playlists} new playlists and '
+            '${summary.settings} settings.',
+          ),
+        ),
+      );
+    } on BackupFormatException catch (e) {
+      messenger.showSnackBar(
+        SnackBar(behavior: SnackBarBehavior.floating, content: Text(e.message)),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('Could not import the backup: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _backupBusy = false);
+    }
+  }
+
+  Future<void> _sendFeedback() async {
+    final info = ref.read(appInfoProvider).value;
+    final songs = ref.read(tracksProvider).value?.length ?? 0;
+    final diagnostics =
+        'Spotilark ${info?.versionLabel ?? '1.0.0 (1)'}\n'
+        'Android: ${Platform.operatingSystemVersion}\n'
+        'Library: $songs songs\n'
+        '\nWhat happened:\n';
+    await ref
+        .read(fileChannelProvider)
+        .shareText(subject: 'Spotilark feedback', text: diagnostics);
+  }
+
+  Future<void> _copyDiagnostics() async {
+    final info = ref.read(appInfoProvider).value;
+    final songs = ref.read(tracksProvider).value?.length ?? 0;
+    final text =
+        'Spotilark ${info?.versionLabel ?? '1.0.0 (1)'}\n'
+        'Android: ${Platform.operatingSystemVersion}\n'
+        'Library: $songs songs\n'
+        'Package: ${info?.packageName ?? 'com.spotilark.app'}';
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text('Diagnostics copied'),
+      ),
+    );
+  }
+
+  static String _two(int value) => value.toString().padLeft(2, '0');
+
+  static String _durationLabel(int milliseconds) {
+    final seconds = milliseconds ~/ 1000;
+    if (seconds < 60) return '$seconds seconds';
+    final minutes = seconds ~/ 60;
+    return minutes == 1 ? '1 minute' : '$minutes minutes';
+  }
 }
 
 class _SectionHeader extends StatelessWidget {
@@ -188,9 +378,12 @@ class _ThemeSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(themeModeProvider);
     final accent = ref.watch(accentProvider);
+    final fontScale = ref.watch(fontScaleProvider);
+    final wallpaper = ref.watch(playerWallpaperProvider);
+    final theme = Theme.of(context);
 
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -198,9 +391,9 @@ class _ThemeSheet extends ConsumerWidget {
           children: [
             Text(
               'Theme',
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
             const SizedBox(height: 12),
             SegmentedButton<ThemeMode>(
@@ -229,8 +422,8 @@ class _ThemeSheet extends ConsumerWidget {
             const SizedBox(height: 20),
             Text(
               'Accent',
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: Theme.of(context).hintColor,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: theme.hintColor,
               ),
             ),
             const SizedBox(height: 8),
@@ -245,6 +438,148 @@ class _ThemeSheet extends ConsumerWidget {
                     onTap: () => ref.read(accentProvider.notifier).set(option),
                   ),
               ],
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'Font size',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: theme.hintColor,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SegmentedButton<double>(
+              showSelectedIcon: false,
+              segments: [
+                for (final value in FontScaleController.presets)
+                  ButtonSegment(
+                    value: value,
+                    label: Text('${(value * 100).round()}%'),
+                  ),
+              ],
+              selected: {fontScale},
+              onSelectionChanged: (s) =>
+                  ref.read(fontScaleProvider.notifier).set(s.first),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'Player background',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: theme.hintColor,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                if (wallpaper != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.file(
+                      File(wallpaper),
+                      width: 48,
+                      height: 48,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Icon(
+                        Icons.broken_image_outlined,
+                        color: theme.hintColor,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final path = await ref
+                        .read(fileChannelProvider)
+                        .pickImageCopy();
+                    if (path != null) {
+                      ref.read(playerWallpaperProvider.notifier).set(path);
+                    }
+                  },
+                  icon: const Icon(Icons.image_outlined),
+                  label: Text(wallpaper == null ? 'Choose photo' : 'Change'),
+                ),
+                if (wallpaper != null) ...[
+                  const SizedBox(width: 6),
+                  TextButton(
+                    onPressed: () =>
+                        ref.read(playerWallpaperProvider.notifier).set(null),
+                    child: const Text('Remove'),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Scan filter sheet ─────────────────────────────────────────────────────
+
+class _ScanFilterSheet extends ConsumerWidget {
+  const _ScanFilterSheet();
+
+  static const _options = [
+    (0, 'Off', 'Include every audio file'),
+    (15000, '15 seconds', 'Skip voice notes and short effects'),
+    (30000, '30 seconds', 'Skip short clips and jingles'),
+    (60000, '1 minute', 'Music-only libraries'),
+    (120000, '2 minutes', 'Long-form libraries'),
+  ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(scanMinDurationProvider);
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Scan filters',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Short audio is omitted from the library. The files stay on '
+              'your device and come back when you lower the filter.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.hintColor,
+              ),
+            ),
+            const SizedBox(height: 10),
+            for (final option in _options)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: Icon(
+                  current == option.$1
+                      ? Icons.check_circle
+                      : Icons.circle_outlined,
+                  color: current == option.$1
+                      ? theme.colorScheme.primary
+                      : theme.hintColor,
+                ),
+                title: Text(option.$2),
+                subtitle: Text(option.$3),
+                onTap: () {
+                  ref.read(scanMinDurationProvider.notifier).set(option.$1);
+                  Navigator.of(context).pop();
+                },
+              ),
+            const SizedBox(height: 8),
+            FilledButton.tonalIcon(
+              onPressed: () {
+                Navigator.of(context).pop();
+                ref.read(libraryControllerProvider.notifier).rescan();
+              },
+              icon: const Icon(Icons.refresh),
+              label: const Text('Rescan now'),
             ),
           ],
         ),

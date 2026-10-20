@@ -38,7 +38,10 @@ class LibraryController extends Notifier<LibraryStatus> {
 
     final repo = ref.read(libraryRepositoryProvider);
     try {
-      final outcome = await repo.rescan();
+      // Load directly here (not only from the provider's async restore) so the
+      // very first launch scan honors an existing filter.
+      final minMs = await ref.read(scanMinDurationProvider.notifier).load();
+      final outcome = await repo.rescan(minAudioDurationMs: minMs);
       state = switch (outcome) {
         ScanOutcome.success => LibraryStatus.idle,
         ScanOutcome.empty => LibraryStatus.empty,
@@ -58,6 +61,15 @@ final libraryControllerProvider =
 /// table changes — the screen just rebuilds from this, no manual refresh.
 final tracksProvider = StreamProvider<List<Track>>((ref) {
   return ref.watch(libraryRepositoryProvider).watchTracks();
+});
+
+/// One live track row. Used by detail/edit surfaces so an in-place favorite or
+/// tag update is reflected without closing and reopening the sheet.
+final trackByIdProvider = StreamProvider.autoDispose.family<Track?, int>((
+  ref,
+  id,
+) {
+  return ref.watch(libraryRepositoryProvider).watchTrack(id);
 });
 
 // ── M4: the other five tabs ────────────────────────────────────────────────
@@ -120,6 +132,55 @@ class TabSortController extends Notifier<Map<LibraryTab, LibrarySort>> {
     }
   }
 }
+
+/// Minimum audio duration admitted by the scanner. Zero (off) is the default.
+/// Stored in milliseconds so the Kotlin filter and the Dart filter agree.
+class ScanFilterController extends Notifier<int> {
+  static const _key = 'settings.scan.minDurationMs';
+  var _restored = false;
+
+  @override
+  int build() => 0;
+
+  Future<void> restore() async {
+    if (_restored) return;
+    _restored = true;
+    await load();
+  }
+
+  /// Reads the value at scan time as well as for Settings. Returns the value
+  /// that was successfully loaded (0 on storage failure).
+  Future<int> load() async {
+    try {
+      final raw = await AppSettingsStore(ref.read(databaseProvider)).get(_key);
+      final parsed = int.tryParse(raw ?? '');
+      if (parsed != null) {
+        final clamped = parsed.clamp(0, 600000);
+        if (clamped != state) state = clamped;
+        return clamped;
+      }
+    } catch (_) {
+      // Off stands.
+    }
+    return state;
+  }
+
+  void set(int milliseconds) {
+    final next = milliseconds.clamp(0, 600000);
+    state = next;
+    try {
+      AppSettingsStore(
+        ref.read(databaseProvider),
+      ).set(_key, next.toString()).catchError((_) {});
+    } catch (_) {
+      // Session-only when storage is unavailable.
+    }
+  }
+}
+
+final scanMinDurationProvider = NotifierProvider<ScanFilterController, int>(
+  ScanFilterController.new,
+);
 
 /// Global row density (Lark's view style). Persisted since M8a (key
 /// `settings.density`).
@@ -315,6 +376,22 @@ class PlaylistController {
       // Row stays.
     }
   }
+
+  Future<void> reorder(int playlistId, List<int> orderedTrackIds) async {
+    try {
+      await _repo.reorderPlaylistTracks(playlistId, orderedTrackIds);
+    } catch (_) {
+      // The live query still shows the last persisted order.
+    }
+  }
+
+  Future<void> setCover(int playlistId, String? path) async {
+    try {
+      await _repo.setPlaylistCover(playlistId, path);
+    } catch (_) {
+      // Fallback cover stays.
+    }
+  }
 }
 
 final playlistControllerProvider = Provider<PlaylistController>((ref) {
@@ -327,4 +404,49 @@ final playlistControllerProvider = Provider<PlaylistController>((ref) {
 /// rows are NOT counted — their restore is a separate, later feature.
 final hiddenCountProvider = StreamProvider<int>((ref) {
   return ref.watch(libraryRepositoryProvider).watchHiddenCount();
+});
+
+// ── v7: likes, recents, hidden files, stats ───────────────────────────────
+
+/// Liked songs (Lark's Favorites smart list).
+final favoriteTracksProvider = StreamProvider<List<Track>>((ref) {
+  return ref.watch(libraryRepositoryProvider).watchFavoriteTracks();
+});
+
+/// Recently played, newest first.
+final recentTracksProvider = StreamProvider<List<Track>>((ref) {
+  return ref.watch(libraryRepositoryProvider).watchRecentlyPlayed();
+});
+
+/// Scanner-hidden files, shown on their own screen.
+final hiddenTracksProvider = StreamProvider<List<Track>>((ref) {
+  return ref.watch(libraryRepositoryProvider).watchHiddenTracks();
+});
+
+final hiddenFileCountProvider = StreamProvider<int>((ref) {
+  return ref.watch(libraryRepositoryProvider).watchHiddenFileCount();
+});
+
+/// User-removed ("trash") rows — per-item restore replaces the old
+/// all-or-nothing Settings button.
+final removedTracksProvider = StreamProvider<List<Track>>((ref) {
+  return ref.watch(libraryRepositoryProvider).watchUserHiddenTracks();
+});
+
+final listeningStatsProvider = FutureProvider<ListeningStats>((ref) {
+  // Touch the track table's live feed so stats refresh after a play/listen
+  // update or a restore changes the library.
+  ref.watch(tracksProvider);
+  return ref.watch(libraryRepositoryProvider).readListeningStats();
+});
+
+/// Top tracks by play count for the stats screen.
+final mostPlayedTracksProvider = StreamProvider<List<Track>>((ref) {
+  return ref
+      .watch(libraryRepositoryProvider)
+      .watchSortedTracks(LibrarySort.mostPlayed)
+      .map(
+        (rows) =>
+            rows.where((t) => t.playCount > 0).take(10).toList(growable: false),
+      );
 });

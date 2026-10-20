@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/theme_controller.dart';
+import '../../library/data/library_providers.dart';
 import '../../playback/data/playback_providers.dart';
 import '../../library/presentation/widgets/album_art.dart';
 import 'widgets/eq_panel.dart';
@@ -340,6 +344,9 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     final mediaItem = ref.watch(mediaItemProvider).value;
     final isPlaying = ref.watch(isPlayingProvider);
     final playMode = ref.watch(playModeProvider);
+    final speed = ref.watch(playbackSpeedProvider);
+    final currentTrack = ref.watch(currentTrackProvider).value;
+    final wallpaper = ref.watch(playerWallpaperProvider);
     final bottomInset = mq.viewPadding.bottom;
 
     return AnimatedBuilder(
@@ -351,6 +358,13 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
         // header fades land with the panel arrival, not before it.
         final pc = _panelCurve.transform(p.clamp(0.0, 1.0));
         final screen = mq.size;
+        final landscape = mq.orientation == Orientation.landscape;
+        // Landscape detail pages start at the top: the compact portrait
+        // header (cover thumb + thin seek) has no room in a short viewport,
+        // and every panel already owns a dismiss handle.
+        final panelTop = landscape
+            ? mq.viewPadding.top
+            : screen.height * _panelTopRatio;
         // Fullscreen routes hide the minibar/player, not the app content.
         final item = hidden ? null : mediaItem;
         final contentBottomInset =
@@ -391,7 +405,10 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                 IgnorePointer(
                   child: Opacity(
                     opacity: t.clamp(0.0, 1.0),
-                    child: ColoredBox(color: theme.colorScheme.surface),
+                    child: _PlayerBackground(
+                      wallpaperPath: wallpaper,
+                      fallback: theme.colorScheme.surface,
+                    ),
                   ),
                 ),
 
@@ -426,8 +443,9 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                             ),
                             border: Border(
                               top: BorderSide(
-                                color: theme.colorScheme.onSurface
-                                    .withValues(alpha: 0.08),
+                                color: theme.colorScheme.onSurface.withValues(
+                                  alpha: 0.08,
+                                ),
                               ),
                             ),
                           ),
@@ -473,18 +491,28 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Padding(
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 32),
+                            padding: const EdgeInsets.symmetric(horizontal: 32),
                             child: const _SeekBarBlock(),
                           ),
                           const SizedBox(height: 24),
                           FullControls(
                             isPlaying: isPlaying,
+                            isFavorite: currentTrack?.isFavorite ?? false,
                             onPlayPause: _togglePlayPause,
                             onNext: () =>
                                 ref.read(audioHandlerProvider).skipToNext(),
                             onPrevious: () =>
                                 ref.read(audioHandlerProvider).skipToPrevious(),
+                            onToggleFavorite: () {
+                              final track = currentTrack;
+                              if (track == null) return;
+                              ref
+                                  .read(libraryRepositoryProvider)
+                                  .setTrackFavorite(
+                                    track.id,
+                                    favorite: !track.isFavorite,
+                                  );
+                            },
                           ),
                         ],
                       ),
@@ -511,16 +539,37 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                           Align(
                             alignment: Alignment.centerLeft,
                             child: Padding(
-                              padding: const EdgeInsets.only(left: 16),
-                              child: _StripButton(
-                                key: const ValueKey('eq-tab'),
-                                onTap: _toggleEq,
-                                child: Icon(
-                                  Icons.equalizer,
-                                  size: 24,
-                                  color: theme.colorScheme.onSurface
-                                      .withValues(alpha: 0.6),
-                                ),
+                              padding: const EdgeInsets.only(left: 8),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _StripButton(
+                                    key: const ValueKey('eq-tab'),
+                                    onTap: _toggleEq,
+                                    child: Icon(
+                                      Icons.equalizer,
+                                      size: 24,
+                                      color: theme.colorScheme.onSurface
+                                          .withValues(alpha: 0.6),
+                                    ),
+                                  ),
+                                  _StripButton(
+                                    key: const ValueKey('speed-tab'),
+                                    onTap: () =>
+                                        _cycleSpeed(context, ref, speed),
+                                    child: Text(
+                                      _speedLabel(speed),
+                                      style: theme.textTheme.labelMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                            color: speed == 1.0
+                                                ? theme.colorScheme.onSurface
+                                                      .withValues(alpha: 0.6)
+                                                : theme.colorScheme.primary,
+                                          ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -544,9 +593,9 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                                     'Lyrics',
                                     style: theme.textTheme.labelMedium
                                         ?.copyWith(
-                                      color: theme.colorScheme.onSurface
-                                          .withValues(alpha: 0.6),
-                                    ),
+                                          color: theme.colorScheme.onSurface
+                                              .withValues(alpha: 0.6),
+                                        ),
                                   ),
                                 ],
                               ),
@@ -589,6 +638,54 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                   ),
                 ),
 
+                // Landscape full player: a dedicated two-column stage. It
+                // crossfades over the portrait morph using the same t, so
+                // rotation while expanded lands on a complete layout rather
+                // than stretching the 720-wide reference geometry.
+                if (landscape && t > 0.01)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      ignoring: t < 0.5,
+                      child: Opacity(
+                        opacity: t.clamp(0.0, 1.0),
+                        child: ColoredBox(
+                          color: theme.colorScheme.surface,
+                          child: SafeArea(
+                            child: _LandscapePlayer(
+                              item: item,
+                              isPlaying: isPlaying,
+                              isFavorite: currentTrack?.isFavorite ?? false,
+                              speed: speed,
+                              mode: playMode,
+                              onPlayPause: _togglePlayPause,
+                              onPrevious: () => ref
+                                  .read(audioHandlerProvider)
+                                  .skipToPrevious(),
+                              onNext: () =>
+                                  ref.read(audioHandlerProvider).skipToNext(),
+                              onToggleFavorite: () {
+                                final track = currentTrack;
+                                if (track == null) return;
+                                ref
+                                    .read(libraryRepositoryProvider)
+                                    .setTrackFavorite(
+                                      track.id,
+                                      favorite: !track.isFavorite,
+                                    );
+                              },
+                              onCollapse: () => _setExpanded(false),
+                              onEq: _toggleEq,
+                              onSpeed: () => _cycleSpeed(context, ref, speed),
+                              onLyrics: _openLyrics,
+                              onQueue: _toggleQueue,
+                              onMode: () => _cycleModeSnack(context, ref),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
                 // ── drag surface for collapse (over the whole screen) ──────
                 // Above the content and strip but below the header transport,
                 // handle and panels; a tap on the cover does nothing
@@ -611,17 +708,14 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                 // transport while a page covers the main controls. Fades with
                 // the panel curve; interactive only once the panel is
                 // essentially open.
-                if (pc > 0.001) ...[
+                if (!landscape && pc > 0.001) ...[
                   Positioned(
                     left: 82,
                     right: 6,
                     top: screen.height * _seekTopRatio,
                     child: IgnorePointer(
                       ignoring: p < 0.5,
-                      child: Opacity(
-                        opacity: pc,
-                        child: const _HeaderSeek(),
-                      ),
+                      child: Opacity(opacity: pc, child: const _HeaderSeek()),
                     ),
                   ),
                   Positioned(
@@ -651,33 +745,35 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                 // Fades out with the sub-page: while a page is open its own
                 // `iv_drag` row owns closing (the back key still collapses
                 // the player through didPopRoute).
-                Positioned(
-                  top: mq.viewPadding.top,
-                  left: 0,
-                  right: 0,
-                  child: IgnorePointer(
-                    ignoring: t < 0.5 || pc > 0.5,
-                    child: Opacity(
-                      opacity: ((t - 0.5) / 0.3).clamp(0.0, 1.0) * (1 - pc),
-                      child: Center(
-                        child: GestureDetector(
-                          onTap: () => _setExpanded(false),
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Icon(
-                              // Placeholder glyph; Lark ships a literal
-                              // `drag_down` drawable (§4b: no literal assets).
-                              Icons.keyboard_arrow_down,
-                              size: 32,
-                              color: theme.colorScheme.onSurface
-                                  .withValues(alpha: 0.6),
+                if (!landscape)
+                  Positioned(
+                    top: mq.viewPadding.top,
+                    left: 0,
+                    right: 0,
+                    child: IgnorePointer(
+                      ignoring: t < 0.5 || pc > 0.5,
+                      child: Opacity(
+                        opacity: ((t - 0.5) / 0.3).clamp(0.0, 1.0) * (1 - pc),
+                        child: Center(
+                          child: GestureDetector(
+                            onTap: () => _setExpanded(false),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Icon(
+                                // Placeholder glyph; Lark ships a literal
+                                // `drag_down` drawable (§4b: no literal assets).
+                                Icons.keyboard_arrow_down,
+                                size: 32,
+                                color: theme.colorScheme.onSurface.withValues(
+                                  alpha: 0.6,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
 
                 // ── queue panel (top-anchored sub-page) ─────────────────────
                 // Fills 84.4% of the view from 15.6%h down — dump
@@ -686,21 +782,20 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                 Positioned(
                   left: 0,
                   right: 0,
-                  top: screen.height * _panelTopRatio,
+                  top: panelTop,
                   bottom: 0,
                   child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, 1),
-                      end: Offset.zero,
-                    ).animate(CurvedAnimation(
-                      parent: _queue,
-                      curve: _panelCurve,
-                    )),
+                    position:
+                        Tween<Offset>(
+                          begin: const Offset(0, 1),
+                          end: Offset.zero,
+                        ).animate(
+                          CurvedAnimation(parent: _queue, curve: _panelCurve),
+                        ),
                     child: QueuePanel(
                       currentId: item.id,
-                      onSelect: (index) => ref
-                          .read(audioHandlerProvider)
-                          .skipToQueueItem(index),
+                      onSelect: (index) =>
+                          ref.read(audioHandlerProvider).skipToQueueItem(index),
                       onDismiss: () => _queue.reverse(),
                     ),
                   ),
@@ -710,16 +805,16 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                 Positioned(
                   left: 0,
                   right: 0,
-                  top: screen.height * _panelTopRatio,
+                  top: panelTop,
                   bottom: 0,
                   child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, 1),
-                      end: Offset.zero,
-                    ).animate(CurvedAnimation(
-                      parent: _lyrics,
-                      curve: _panelCurve,
-                    )),
+                    position:
+                        Tween<Offset>(
+                          begin: const Offset(0, 1),
+                          end: Offset.zero,
+                        ).animate(
+                          CurvedAnimation(parent: _lyrics, curve: _panelCurve),
+                        ),
                     child: LyricsPage(
                       itemId: item.id,
                       onDismiss: () => _lyrics.reverse(),
@@ -731,19 +826,14 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                 Positioned(
                   left: 0,
                   right: 0,
-                  top: screen.height * _panelTopRatio,
+                  top: panelTop,
                   bottom: 0,
                   child: SlideTransition(
                     position: Tween<Offset>(
                       begin: const Offset(0, 1),
                       end: Offset.zero,
-                    ).animate(CurvedAnimation(
-                      parent: _eq,
-                      curve: _panelCurve,
-                    )),
-                    child: EqPanel(
-                      onDismiss: () => _eq.reverse(),
-                    ),
+                    ).animate(CurvedAnimation(parent: _eq, curve: _panelCurve)),
+                    child: EqPanel(onDismiss: () => _eq.reverse()),
                   ),
                 ),
               ],
@@ -756,10 +846,41 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
 }
 
 IconData _modeIcon(PlayMode mode) => switch (mode) {
-      PlayMode.shuffle => Icons.shuffle,
-      PlayMode.all => Icons.repeat,
-      PlayMode.single => Icons.repeat_one,
-    };
+  PlayMode.shuffle => Icons.shuffle,
+  PlayMode.all => Icons.repeat,
+  PlayMode.single => Icons.repeat_one,
+};
+
+String _speedLabel(double speed) {
+  final text = speed == speed.roundToDouble()
+      ? speed.toStringAsFixed(1)
+      : speed.toString();
+  return '${text}x';
+}
+
+/// The shell lives above the Navigator, so it cannot host a modal sheet. Tap
+/// cycles through the common speeds; the label and a pill snackbar confirm the
+/// value. Persisted by [PlaybackSpeedController].
+void _cycleSpeed(BuildContext context, WidgetRef ref, double current) {
+  const presets = PlaybackSpeedController.presets;
+  var index = presets.indexWhere((s) => (s - current).abs() < 0.01);
+  if (index < 0) index = presets.indexOf(1.0);
+  final next = presets[(index + 1) % presets.length];
+  ref.read(playbackSpeedProvider.notifier).set(next);
+  final barHeight =
+      PlayerShell.miniBarHeight + MediaQuery.viewPaddingOf(context).bottom;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        margin: EdgeInsets.only(left: 24, right: 24, bottom: barHeight + 8),
+        shape: const StadiumBorder(),
+        content: Text('Playback speed ${_speedLabel(next)}'),
+        duration: const Duration(milliseconds: 1200),
+      ),
+    );
+}
 
 /// The pill snackbar (radius 1000) shown on every mode cycle — anchored
 /// above the minibar strip. Shared by the minibar button and the bottom
@@ -784,6 +905,223 @@ void _cycleModeSnack(BuildContext context, WidgetRef ref) {
 }
 
 /// Bottom-strip hit target (dump `action_eq`/`action_list` boxes ≈40dp).
+/// Optional photo behind the expanded player, with a readability scrim. A
+/// deleted/moved file falls back to the plain theme surface instead of showing
+/// a broken image box.
+class _PlayerBackground extends StatelessWidget {
+  const _PlayerBackground({
+    required this.wallpaperPath,
+    required this.fallback,
+  });
+
+  final String? wallpaperPath;
+  final Color fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = wallpaperPath;
+    if (path == null || path.isEmpty) return ColoredBox(color: fallback);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.file(
+          File(path),
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => ColoredBox(color: fallback),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: dark
+                  ? [
+                      Colors.black.withValues(alpha: 0.55),
+                      fallback.withValues(alpha: 0.76),
+                      fallback,
+                    ]
+                  : [
+                      fallback.withValues(alpha: 0.58),
+                      fallback.withValues(alpha: 0.88),
+                      fallback,
+                    ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The full player in landscape: artwork on the left, title/seek/transport on
+/// the right. It shares the portrait callbacks/providers, so play mode, speed,
+/// favorite state and panels behave identically after rotation.
+class _LandscapePlayer extends StatelessWidget {
+  const _LandscapePlayer({
+    required this.item,
+    required this.isPlaying,
+    required this.isFavorite,
+    required this.speed,
+    required this.mode,
+    required this.onPlayPause,
+    required this.onPrevious,
+    required this.onNext,
+    required this.onToggleFavorite,
+    required this.onCollapse,
+    required this.onEq,
+    required this.onSpeed,
+    required this.onLyrics,
+    required this.onQueue,
+    required this.onMode,
+  });
+
+  final MediaItem item;
+  final bool isPlaying;
+  final bool isFavorite;
+  final double speed;
+  final PlayMode mode;
+  final VoidCallback onPlayPause;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+  final VoidCallback onToggleFavorite;
+  final VoidCallback onCollapse;
+  final VoidCallback onEq;
+  final VoidCallback onSpeed;
+  final VoidCallback onLyrics;
+  final VoidCallback onQueue;
+  final VoidCallback onMode;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final rawAlbumId = item.extras?['albumId'];
+    final albumId = rawAlbumId is int ? rawAlbumId : null;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final artSide = (constraints.maxHeight - 32).clamp(
+          96.0,
+          constraints.maxWidth * 0.34,
+        );
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+          child: Row(
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.22),
+                      blurRadius: 24,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: AlbumArt(
+                  albumId: albumId,
+                  size: artSide,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+              ),
+              const SizedBox(width: 24),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.headlineSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              if (item.artist != null &&
+                                  item.artist!.isNotEmpty)
+                                Text(
+                                  item.artist!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: theme.colorScheme.onSurface
+                                        .withValues(alpha: 0.6),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Collapse player',
+                          onPressed: onCollapse,
+                          icon: const Icon(Icons.keyboard_arrow_down),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    const _SeekBarBlock(),
+                    const SizedBox(height: 4),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: FullControls(
+                        isPlaying: isPlaying,
+                        isFavorite: isFavorite,
+                        onPlayPause: onPlayPause,
+                        onNext: onNext,
+                        onPrevious: onPrevious,
+                        onToggleFavorite: onToggleFavorite,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 4,
+                      children: [
+                        IconButton(
+                          tooltip: 'Equalizer',
+                          onPressed: onEq,
+                          icon: const Icon(Icons.equalizer),
+                        ),
+                        TextButton(
+                          onPressed: onSpeed,
+                          child: Text(_speedLabel(speed)),
+                        ),
+                        TextButton.icon(
+                          onPressed: onLyrics,
+                          icon: const Icon(Icons.lyrics, size: 18),
+                          label: const Text('Lyrics'),
+                        ),
+                        IconButton(
+                          tooltip: 'Queue',
+                          onPressed: onQueue,
+                          icon: const Icon(Icons.queue_music),
+                        ),
+                        IconButton(
+                          tooltip: mode.label,
+                          onPressed: onMode,
+                          icon: Icon(_modeIcon(mode)),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _StripButton extends StatelessWidget {
   const _StripButton({super.key, required this.onTap, required this.child});
 
@@ -795,10 +1133,7 @@ class _StripButton extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: child,
-      ),
+      child: Padding(padding: const EdgeInsets.all(8), child: child),
     );
   }
 }
@@ -908,8 +1243,7 @@ class _MorphLayer extends ConsumerWidget {
     // Text follows the morph without extrapolating (only the cover bounces).
     final tc = t.clamp(0.0, 1.0);
     final pc = p.clamp(0.0, 1.0);
-    final barTop =
-        screen.height - bottomInset - PlayerShell.miniBarHeight;
+    final barTop = screen.height - bottomInset - PlayerShell.miniBarHeight;
 
     final miniTextLeft = 76.0;
     final miniTextWidth = (screen.width - miniTextLeft - 176).clamp(0.0, 999.0);
@@ -919,16 +1253,24 @@ class _MorphLayer extends ConsumerWidget {
     // top-right play button).
     final headerLeft = 96.0;
     final headerWidth = (screen.width - headerLeft - 72).clamp(0.0, 999.0);
-    final detailTitleRect =
-        Rect.fromLTWH(24, detailCover.bottom + 24, screen.width - 48, 26);
+    final detailTitleRect = Rect.fromLTWH(
+      24,
+      detailCover.bottom + 24,
+      screen.width - 48,
+      26,
+    );
     final headerTitleRect = Rect.fromLTWH(
       headerLeft,
       screen.height * _PlayerShellState._titleTopRatio,
       headerWidth,
       20,
     );
-    final detailArtistRect =
-        Rect.fromLTWH(24, detailCover.bottom + 54, screen.width - 48, 18);
+    final detailArtistRect = Rect.fromLTWH(
+      24,
+      detailCover.bottom + 54,
+      screen.width - 48,
+      18,
+    );
     final headerArtistRect = Rect.fromLTWH(
       headerLeft,
       screen.height * _PlayerShellState._artistTopRatio,
@@ -956,15 +1298,12 @@ class _MorphLayer extends ConsumerWidget {
     )!;
 
     // mini left → detail centred → header left (no enum-index jumps).
-    final baseAlignment = Alignment.lerp(
-          Alignment.centerLeft,
-          Alignment.center,
-          tc,
-        ) ??
+    final baseAlignment =
+        Alignment.lerp(Alignment.centerLeft, Alignment.center, tc) ??
         Alignment.center;
     final alignment =
         Alignment.lerp(baseAlignment, Alignment.centerLeft, pc) ??
-            Alignment.centerLeft;
+        Alignment.centerLeft;
 
     final side = coverRect.width;
     final radius = BorderRadius.circular(
@@ -1046,10 +1385,7 @@ class _MorphLayer extends ConsumerWidget {
           child: IgnorePointer(
             child: Opacity(
               opacity: (((tc - 0.5) / 0.3).clamp(0.0, 1.0)) * (1 - pc),
-              child: InlineLyricLine(
-                itemId: item.id,
-                width: screen.width - 48,
-              ),
+              child: InlineLyricLine(itemId: item.id, width: screen.width - 48),
             ),
           ),
         ),

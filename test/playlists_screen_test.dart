@@ -245,7 +245,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Road trip'), findsOneWidget);
-    expect(find.text('0 songs'), findsOneWidget);
+    // The two smart lists also show "0 songs"; scope the count to the new
+    // playlist row.
+    final newRow = find.ancestor(
+      of: find.text('Road trip'),
+      matching: find.byType(ListTile),
+    );
+    expect(
+      find.descendant(of: newRow, matching: find.text('0 songs')),
+      findsOneWidget,
+    );
 
     final saved = await _tabList(tester);
     expect(saved.single.name, 'Road trip');
@@ -298,10 +307,11 @@ void main() {
     expect(_handler.queues.single, hasLength(3));
     // Cover art plumbing: queue items carry the DB albumId so the player
     // morph can resolve art without DB access.
-    expect(
-      _handler.queues.single.map((m) => m.extras?['albumId']).toList(),
-      [11, 22, 33],
-    );
+    expect(_handler.queues.single.map((m) => m.extras?['albumId']).toList(), [
+      11,
+      22,
+      33,
+    ]);
     expect(_handler.shuffles.last, AudioServiceShuffleMode.none);
 
     // Tapping a row plays the playlist from that index (M4 contract).

@@ -1,31 +1,44 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/audio/audio_handler.dart';
 import '../../../core/db/app_database.dart';
+import '../../../core/platform/system_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../playback/data/playback_providers.dart';
 import '../data/library_providers.dart';
 import 'tabs/songs_tab.dart';
-import 'widgets/album_art.dart';
+import 'widgets/playlist_cover.dart';
 import 'widgets/playlist_dialogs.dart';
 import 'widgets/song_tile.dart';
+import 'widgets/track_action_sheet.dart';
 
 /// Playlist detail (Lark's `LocalPlaylistFragment`, Screen-Spec §17.1):
-/// app bar = back + name + more menu (Rename / Add songs / Delete), then
-/// the header card (cover + name + count + Play all + Shuffle — the
-/// `*_header_playlist` variants) and the members as SongTiles.
+/// app bar = back + name + arrange/more menu, then the header card (cover +
+/// name + count + Play all + Shuffle) and the members as SongTiles.
 ///
-/// Deferred to a later pass (M8 design doc): the sort icon (manual arrange
-/// = reorder UI) and manage/multi-select (M8c).
-class PlaylistDetailScreen extends ConsumerWidget {
+/// v7 adds manual arrange (drag handle mode) and a user-chosen cover.
+class PlaylistDetailScreen extends ConsumerStatefulWidget {
   const PlaylistDetailScreen({super.key, required this.playlistId});
 
   final int playlistId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PlaylistDetailScreen> createState() =>
+      _PlaylistDetailScreenState();
+}
+
+class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
+  bool _arranging = false;
+
+  /// Optimistic order while the DB write lands; null = mirror the stream.
+  List<Track>? _arranged;
+
+  @override
+  Widget build(BuildContext context) {
     final playlists = ref.watch(playlistsProvider);
 
     return playlists.when(
@@ -40,7 +53,7 @@ class PlaylistDetailScreen extends ConsumerWidget {
       data: (list) {
         PlaylistWithCount? found;
         for (final p in list) {
-          if (p.id == playlistId) {
+          if (p.id == widget.playlistId) {
             found = p;
             break;
           }
@@ -54,7 +67,9 @@ class PlaylistDetailScreen extends ConsumerWidget {
         }
         final playlist = found;
 
-        final tracksAsync = ref.watch(playlistTracksProvider(playlistId));
+        final tracksAsync = ref.watch(
+          playlistTracksProvider(widget.playlistId),
+        );
         final density = ref.watch(densityProvider);
         final palette = Theme.of(context).extension<SpotilarkPalette>();
         final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
@@ -67,23 +82,30 @@ class PlaylistDetailScreen extends ConsumerWidget {
               overflow: TextOverflow.ellipsis,
             ),
             actions: [
+              IconButton(
+                tooltip: _arranging ? 'Done arranging' : 'Arrange songs',
+                icon: Icon(_arranging ? Icons.check : Icons.swap_vert),
+                onPressed: () => setState(() => _arranging = !_arranging),
+              ),
               PopupMenuButton<_PlaylistAction>(
                 tooltip: 'More',
                 icon: const Icon(Icons.more_vert),
                 onSelected: (action) {
                   switch (action) {
+                    case _PlaylistAction.cover:
+                      _chooseCover(playlist);
                     case _PlaylistAction.rename:
                       showRenamePlaylistDialog(
                         context,
-                        playlistId: playlistId,
+                        playlistId: widget.playlistId,
                         currentName: playlist.name,
                       );
                     case _PlaylistAction.add:
-                      _openAddSongs(context);
+                      _openAddSongs();
                     case _PlaylistAction.delete:
                       showDeletePlaylistDialog(
                         context,
-                        playlistId: playlistId,
+                        playlistId: widget.playlistId,
                         name: playlist.name,
                         // The row is gone — don't strand a "not found" screen
                         // on the stack.
@@ -94,6 +116,14 @@ class PlaylistDetailScreen extends ConsumerWidget {
                   }
                 },
                 itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: _PlaylistAction.cover,
+                    child: ListTile(
+                      leading: Icon(Icons.image_outlined),
+                      title: Text('Change cover'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
                   PopupMenuItem(
                     value: _PlaylistAction.rename,
                     child: ListTile(
@@ -126,91 +156,26 @@ class PlaylistDetailScreen extends ConsumerWidget {
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (e, _) => Center(child: Text('Failed to load: $e')),
             data: (tracks) {
+              final display = _displayOrder(tracks);
               final nowPlaying = ref.watch(mediaItemProvider).value;
               final playing = ref.watch(isPlayingProvider);
 
-              return ListView(
-                padding: EdgeInsets.only(
-                  bottom: MediaQuery.paddingOf(context).bottom + 16,
-                ),
-                children: [
-                  // Header card — the `*_header_playlist` shape: cover +
-                  // title + count, then Play all / Shuffle.
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 72,
-                          height: 72,
-                          decoration: BoxDecoration(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                            Icons.queue_music,
-                            size: 36,
-                            color: accent,
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                playlist.name,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleLarge,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${playlist.count} '
-                                '${playlist.count == 1 ? 'song' : 'songs'}',
-                                style: Theme.of(
-                                  context,
-                                ).textTheme.bodyMedium?.copyWith(color: accent),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+              final header = _PlaylistHeader(
+                playlist: playlist,
+                accent: accent,
+                onPlay: display.isEmpty ? null : () => playTracks(ref, display),
+                onShuffle: display.isEmpty
+                    ? null
+                    : () => playTracks(ref, display, shuffle: true),
+              );
+
+              if (display.isEmpty) {
+                return ListView(
+                  padding: EdgeInsets.only(
+                    bottom: MediaQuery.paddingOf(context).bottom + 16,
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: accent,
-                              foregroundColor: Colors.black,
-                            ),
-                            onPressed: tracks.isEmpty
-                                ? null
-                                : () => playTracks(ref, tracks),
-                            icon: const Icon(Icons.play_arrow),
-                            label: const Text('Play all'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: FilledButton.tonalIcon(
-                            onPressed: tracks.isEmpty
-                                ? null
-                                : () => playTracks(ref, tracks, shuffle: true),
-                            icon: const Icon(Icons.shuffle),
-                            label: const Text('Shuffle'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (tracks.isEmpty)
+                  children: [
+                    header,
                     Padding(
                       padding: const EdgeInsets.all(32),
                       child: Column(
@@ -227,46 +192,106 @@ class PlaylistDetailScreen extends ConsumerWidget {
                               backgroundColor: accent,
                               foregroundColor: Colors.black,
                             ),
-                            onPressed: () => _openAddSongs(context),
+                            onPressed: _openAddSongs,
                             child: const Text('Add songs'),
                           ),
                         ],
                       ),
                     ),
-                  for (var i = 0; i < tracks.length; i++)
+                  ],
+                );
+              }
+
+              if (_arranging) {
+                return ReorderableListView.builder(
+                  header: header,
+                  buildDefaultDragHandles: false,
+                  padding: EdgeInsets.only(
+                    bottom: MediaQuery.paddingOf(context).bottom + 16,
+                  ),
+                  itemCount: display.length,
+                  onReorderItem: (oldIndex, newIndex) =>
+                      _onReorder(display, oldIndex, newIndex),
+                  itemBuilder: (context, index) {
+                    final track = display[index];
+                    final isCurrent =
+                        nowPlaying != null &&
+                        nowPlaying.id ==
+                            PlaybackHandler.sourceForTrackId(
+                              track.id,
+                            ).toString();
+                    return SongTile.fromTrack(
+                      track,
+                      key: ValueKey('arrange-${track.id}'),
+                      density: density,
+                      isPlaying: isCurrent,
+                      playing: playing,
+                      onTap: () => playTracks(ref, display, startIndex: index),
+                      trailing: ReorderableDragStartListener(
+                        index: index,
+                        child: const Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Icon(Icons.drag_handle),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              }
+
+              return ListView(
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.paddingOf(context).bottom + 16,
+                ),
+                children: [
+                  header,
+                  for (var i = 0; i < display.length; i++)
                     SongTile.fromTrack(
-                      tracks[i],
+                      display[i],
                       density: density,
                       isPlaying:
                           nowPlaying != null &&
                           nowPlaying.id ==
                               PlaybackHandler.sourceForTrackId(
-                                tracks[i].id,
+                                display[i].id,
                               ).toString(),
                       playing: playing,
-                      onTap: () => playTracks(ref, tracks, startIndex: i),
-                      onLongPress: () =>
-                          _showTrackSheet(context, ref, tracks[i]),
+                      onTap: () => playTracks(ref, display, startIndex: i),
+                      onLongPress: () => showTrackActionSheet(
+                        context,
+                        ref,
+                        display[i],
+                        playlistId: widget.playlistId,
+                        showRemoveFromPlaylist: true,
+                      ),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.more_vert),
+                        onPressed: () => showTrackActionSheet(
+                          context,
+                          ref,
+                          display[i],
+                          playlistId: widget.playlistId,
+                          showRemoveFromPlaylist: true,
+                        ),
+                      ),
                     ),
                   // Lark reaches "Add songs" from the empty state and the
-                  // toolbar menu; ours also gets a list-end row so it's one
-                  // tap away with a full playlist.
-                  if (tracks.isNotEmpty)
-                    ListTile(
-                      leading: Container(
-                        width: density.artSize,
-                        height: density.artSize,
-                        decoration: BoxDecoration(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(Icons.add, color: accent),
+                  // toolbar menu; ours also keeps a list-end row one tap away.
+                  ListTile(
+                    leading: Container(
+                      width: density.artSize,
+                      height: density.artSize,
+                      decoration: BoxDecoration(
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                      title: const Text('Add songs'),
-                      onTap: () => _openAddSongs(context),
+                      child: Icon(Icons.add, color: accent),
                     ),
+                    title: const Text('Add songs'),
+                    onTap: _openAddSongs,
+                  ),
                 ],
               );
             },
@@ -276,58 +301,131 @@ class PlaylistDetailScreen extends ConsumerWidget {
     );
   }
 
-  void _openAddSongs(BuildContext context) {
-    context.pushNamed('playlist-add', pathParameters: {'id': '$playlistId'});
+  /// Keep the optimistic order only while it still describes the same set of
+  /// tracks; an add/remove elsewhere falls back to the stream's truth.
+  List<Track> _displayOrder(List<Track> tracks) {
+    final arranged = _arranged;
+    if (arranged == null) return tracks;
+    if (arranged.length != tracks.length) return tracks;
+    final ids = tracks.map((t) => t.id).toSet();
+    if (!arranged.every((t) => ids.contains(t.id))) return tracks;
+    return arranged;
   }
 
-  /// Lark's `dialog_ope_panel` (cover + title + action rows) — v1 offers the
-  /// one action that applies to a member row: remove.
-  void _showTrackSheet(BuildContext context, WidgetRef ref, Track track) {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ListTile(
-              leading: AlbumArt(albumId: track.albumId, size: 40),
-              title: Text(
-                track.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+  void _onReorder(List<Track> display, int oldIndex, int newIndex) {
+    // `onReorderItem` already compensates for the removed row.
+    final target = newIndex;
+    if (target == oldIndex) return;
+    final next = [...display];
+    final moved = next.removeAt(oldIndex);
+    next.insert(target, moved);
+    setState(() => _arranged = next);
+    unawaited(
+      ref
+          .read(playlistControllerProvider)
+          .reorder(widget.playlistId, next.map((t) => t.id).toList()),
+    );
+  }
+
+  void _openAddSongs() {
+    context.pushNamed(
+      'playlist-add',
+      pathParameters: {'id': '${widget.playlistId}'},
+    );
+  }
+
+  Future<void> _chooseCover(PlaylistWithCount playlist) async {
+    final path = await ref.read(fileChannelProvider).pickImageCopy();
+    if (path == null) return;
+    await ref
+        .read(playlistControllerProvider)
+        .setCover(widget.playlistId, path);
+  }
+}
+
+class _PlaylistHeader extends StatelessWidget {
+  const _PlaylistHeader({
+    required this.playlist,
+    required this.accent,
+    required this.onPlay,
+    required this.onShuffle,
+  });
+
+  final PlaylistWithCount playlist;
+  final Color accent;
+  final VoidCallback? onPlay;
+  final VoidCallback? onShuffle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Row(
+            children: [
+              PlaylistCover(
+                coverPath: playlist.coverPath,
+                size: 72,
+                borderRadius: 12,
               ),
-              subtitle: track.artist.isEmpty
-                  ? null
-                  : Text(
-                      track.artist,
-                      maxLines: 1,
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      playlist.name,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
-            ),
-            ListTile(
-              leading: Icon(
-                Icons.remove_circle_outline,
-                color: Theme.of(sheetContext).colorScheme.error,
+                    const SizedBox(height: 4),
+                    Text(
+                      '${playlist.count} '
+                      '${playlist.count == 1 ? 'song' : 'songs'}',
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodyMedium?.copyWith(color: accent),
+                    ),
+                  ],
+                ),
               ),
-              title: const Text('Remove from playlist'),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                ref
-                    .read(playlistControllerProvider)
-                    .removeTrack(playlistId, track.id);
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
+            ],
+          ),
         ),
-      ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: Colors.black,
+                  ),
+                  onPressed: onPlay,
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Play all'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: onShuffle,
+                  icon: const Icon(Icons.shuffle),
+                  label: const Text('Shuffle'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
 
-enum _PlaylistAction { rename, add, delete }
+enum _PlaylistAction { cover, rename, add, delete }
 
 /// Add-songs screen (Lark's `fragment_add_songs`, Screen-Spec §17.1):
 /// toolbar + every library song with a tick box + the bottom "Add" button.

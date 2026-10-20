@@ -249,6 +249,71 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, Track> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _isFavoriteMeta = const VerificationMeta(
+    'isFavorite',
+  );
+  @override
+  late final GeneratedColumn<bool> isFavorite = GeneratedColumn<bool>(
+    'is_favorite',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_favorite" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _favoritedAtMsMeta = const VerificationMeta(
+    'favoritedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> favoritedAtMs = GeneratedColumn<int>(
+    'favorited_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _lastPlayedAtMsMeta = const VerificationMeta(
+    'lastPlayedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> lastPlayedAtMs = GeneratedColumn<int>(
+    'last_played_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _listenedMsMeta = const VerificationMeta(
+    'listenedMs',
+  );
+  @override
+  late final GeneratedColumn<int> listenedMs = GeneratedColumn<int>(
+    'listened_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _isHiddenSuppressedMeta =
+      const VerificationMeta('isHiddenSuppressed');
+  @override
+  late final GeneratedColumn<bool> isHiddenSuppressed = GeneratedColumn<bool>(
+    'is_hidden_suppressed',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_hidden_suppressed" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _isDeletedMeta = const VerificationMeta(
     'isDeleted',
   );
@@ -287,6 +352,11 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, Track> {
     isHidden,
     isUserHidden,
     playCount,
+    isFavorite,
+    favoritedAtMs,
+    lastPlayedAtMs,
+    listenedMs,
+    isHiddenSuppressed,
     isDeleted,
   ];
   @override
@@ -441,6 +511,45 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, Track> {
         playCount.isAcceptableOrUnknown(data['play_count']!, _playCountMeta),
       );
     }
+    if (data.containsKey('is_favorite')) {
+      context.handle(
+        _isFavoriteMeta,
+        isFavorite.isAcceptableOrUnknown(data['is_favorite']!, _isFavoriteMeta),
+      );
+    }
+    if (data.containsKey('favorited_at_ms')) {
+      context.handle(
+        _favoritedAtMsMeta,
+        favoritedAtMs.isAcceptableOrUnknown(
+          data['favorited_at_ms']!,
+          _favoritedAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_played_at_ms')) {
+      context.handle(
+        _lastPlayedAtMsMeta,
+        lastPlayedAtMs.isAcceptableOrUnknown(
+          data['last_played_at_ms']!,
+          _lastPlayedAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('listened_ms')) {
+      context.handle(
+        _listenedMsMeta,
+        listenedMs.isAcceptableOrUnknown(data['listened_ms']!, _listenedMsMeta),
+      );
+    }
+    if (data.containsKey('is_hidden_suppressed')) {
+      context.handle(
+        _isHiddenSuppressedMeta,
+        isHiddenSuppressed.isAcceptableOrUnknown(
+          data['is_hidden_suppressed']!,
+          _isHiddenSuppressedMeta,
+        ),
+      );
+    }
     if (data.containsKey('is_deleted')) {
       context.handle(
         _isDeletedMeta,
@@ -540,6 +649,26 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, Track> {
         DriftSqlType.int,
         data['${effectivePrefix}play_count'],
       )!,
+      isFavorite: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_favorite'],
+      )!,
+      favoritedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}favorited_at_ms'],
+      )!,
+      lastPlayedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_played_at_ms'],
+      )!,
+      listenedMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}listened_ms'],
+      )!,
+      isHiddenSuppressed: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_hidden_suppressed'],
+      )!,
       isDeleted: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}is_deleted'],
@@ -603,6 +732,27 @@ class Track extends DataClass implements Insertable<Track> {
   /// only the scanned columns it receives, and companions leave this one out.
   final int playCount;
 
+  /// Favorite / "Liked" flag (schema v7). Kept on the track row so a rescan
+  /// cannot lose it; `favoritedAtMs` provides newest-first ordering for the
+  /// Liked smart list.
+  final bool isFavorite;
+  final int favoritedAtMs;
+
+  /// Last time the track actually started (epoch ms). Powers the Recently
+  /// played smart list; zero means it has never played.
+  final int lastPlayedAtMs;
+
+  /// Accumulated audible listening time (milliseconds). The handler only adds
+  /// deltas while the player is actually running, so leaving a song paused
+  /// never inflates this.
+  final int listenedMs;
+
+  /// User override for a scanner-hidden file: when true, `isHidden` rows are
+  /// allowed back into the normal library without touching the file or
+  /// MediaStore. `applyScan` rewrites `isHidden` but never this column, so an
+  /// unhide survives a rescan.
+  final bool isHiddenSuppressed;
+
   /// Soft-delete: a file that vanished from the device keeps its row (and its
   /// playlist membership) but disappears from the library. A rescan flips it
   /// back if the file returns.
@@ -629,6 +779,11 @@ class Track extends DataClass implements Insertable<Track> {
     required this.isHidden,
     required this.isUserHidden,
     required this.playCount,
+    required this.isFavorite,
+    required this.favoritedAtMs,
+    required this.lastPlayedAtMs,
+    required this.listenedMs,
+    required this.isHiddenSuppressed,
     required this.isDeleted,
   });
   @override
@@ -667,6 +822,11 @@ class Track extends DataClass implements Insertable<Track> {
     map['is_hidden'] = Variable<bool>(isHidden);
     map['is_user_hidden'] = Variable<bool>(isUserHidden);
     map['play_count'] = Variable<int>(playCount);
+    map['is_favorite'] = Variable<bool>(isFavorite);
+    map['favorited_at_ms'] = Variable<int>(favoritedAtMs);
+    map['last_played_at_ms'] = Variable<int>(lastPlayedAtMs);
+    map['listened_ms'] = Variable<int>(listenedMs);
+    map['is_hidden_suppressed'] = Variable<bool>(isHiddenSuppressed);
     map['is_deleted'] = Variable<bool>(isDeleted);
     return map;
   }
@@ -704,6 +864,11 @@ class Track extends DataClass implements Insertable<Track> {
       isHidden: Value(isHidden),
       isUserHidden: Value(isUserHidden),
       playCount: Value(playCount),
+      isFavorite: Value(isFavorite),
+      favoritedAtMs: Value(favoritedAtMs),
+      lastPlayedAtMs: Value(lastPlayedAtMs),
+      listenedMs: Value(listenedMs),
+      isHiddenSuppressed: Value(isHiddenSuppressed),
       isDeleted: Value(isDeleted),
     );
   }
@@ -735,6 +900,11 @@ class Track extends DataClass implements Insertable<Track> {
       isHidden: serializer.fromJson<bool>(json['isHidden']),
       isUserHidden: serializer.fromJson<bool>(json['isUserHidden']),
       playCount: serializer.fromJson<int>(json['playCount']),
+      isFavorite: serializer.fromJson<bool>(json['isFavorite']),
+      favoritedAtMs: serializer.fromJson<int>(json['favoritedAtMs']),
+      lastPlayedAtMs: serializer.fromJson<int>(json['lastPlayedAtMs']),
+      listenedMs: serializer.fromJson<int>(json['listenedMs']),
+      isHiddenSuppressed: serializer.fromJson<bool>(json['isHiddenSuppressed']),
       isDeleted: serializer.fromJson<bool>(json['isDeleted']),
     );
   }
@@ -763,6 +933,11 @@ class Track extends DataClass implements Insertable<Track> {
       'isHidden': serializer.toJson<bool>(isHidden),
       'isUserHidden': serializer.toJson<bool>(isUserHidden),
       'playCount': serializer.toJson<int>(playCount),
+      'isFavorite': serializer.toJson<bool>(isFavorite),
+      'favoritedAtMs': serializer.toJson<int>(favoritedAtMs),
+      'lastPlayedAtMs': serializer.toJson<int>(lastPlayedAtMs),
+      'listenedMs': serializer.toJson<int>(listenedMs),
+      'isHiddenSuppressed': serializer.toJson<bool>(isHiddenSuppressed),
       'isDeleted': serializer.toJson<bool>(isDeleted),
     };
   }
@@ -789,6 +964,11 @@ class Track extends DataClass implements Insertable<Track> {
     bool? isHidden,
     bool? isUserHidden,
     int? playCount,
+    bool? isFavorite,
+    int? favoritedAtMs,
+    int? lastPlayedAtMs,
+    int? listenedMs,
+    bool? isHiddenSuppressed,
     bool? isDeleted,
   }) => Track(
     id: id ?? this.id,
@@ -812,6 +992,11 @@ class Track extends DataClass implements Insertable<Track> {
     isHidden: isHidden ?? this.isHidden,
     isUserHidden: isUserHidden ?? this.isUserHidden,
     playCount: playCount ?? this.playCount,
+    isFavorite: isFavorite ?? this.isFavorite,
+    favoritedAtMs: favoritedAtMs ?? this.favoritedAtMs,
+    lastPlayedAtMs: lastPlayedAtMs ?? this.lastPlayedAtMs,
+    listenedMs: listenedMs ?? this.listenedMs,
+    isHiddenSuppressed: isHiddenSuppressed ?? this.isHiddenSuppressed,
     isDeleted: isDeleted ?? this.isDeleted,
   );
   Track copyWithCompanion(TracksCompanion data) {
@@ -851,6 +1036,21 @@ class Track extends DataClass implements Insertable<Track> {
           ? data.isUserHidden.value
           : this.isUserHidden,
       playCount: data.playCount.present ? data.playCount.value : this.playCount,
+      isFavorite: data.isFavorite.present
+          ? data.isFavorite.value
+          : this.isFavorite,
+      favoritedAtMs: data.favoritedAtMs.present
+          ? data.favoritedAtMs.value
+          : this.favoritedAtMs,
+      lastPlayedAtMs: data.lastPlayedAtMs.present
+          ? data.lastPlayedAtMs.value
+          : this.lastPlayedAtMs,
+      listenedMs: data.listenedMs.present
+          ? data.listenedMs.value
+          : this.listenedMs,
+      isHiddenSuppressed: data.isHiddenSuppressed.present
+          ? data.isHiddenSuppressed.value
+          : this.isHiddenSuppressed,
       isDeleted: data.isDeleted.present ? data.isDeleted.value : this.isDeleted,
     );
   }
@@ -879,6 +1079,11 @@ class Track extends DataClass implements Insertable<Track> {
           ..write('isHidden: $isHidden, ')
           ..write('isUserHidden: $isUserHidden, ')
           ..write('playCount: $playCount, ')
+          ..write('isFavorite: $isFavorite, ')
+          ..write('favoritedAtMs: $favoritedAtMs, ')
+          ..write('lastPlayedAtMs: $lastPlayedAtMs, ')
+          ..write('listenedMs: $listenedMs, ')
+          ..write('isHiddenSuppressed: $isHiddenSuppressed, ')
           ..write('isDeleted: $isDeleted')
           ..write(')'))
         .toString();
@@ -907,6 +1112,11 @@ class Track extends DataClass implements Insertable<Track> {
     isHidden,
     isUserHidden,
     playCount,
+    isFavorite,
+    favoritedAtMs,
+    lastPlayedAtMs,
+    listenedMs,
+    isHiddenSuppressed,
     isDeleted,
   ]);
   @override
@@ -934,6 +1144,11 @@ class Track extends DataClass implements Insertable<Track> {
           other.isHidden == this.isHidden &&
           other.isUserHidden == this.isUserHidden &&
           other.playCount == this.playCount &&
+          other.isFavorite == this.isFavorite &&
+          other.favoritedAtMs == this.favoritedAtMs &&
+          other.lastPlayedAtMs == this.lastPlayedAtMs &&
+          other.listenedMs == this.listenedMs &&
+          other.isHiddenSuppressed == this.isHiddenSuppressed &&
           other.isDeleted == this.isDeleted);
 }
 
@@ -959,6 +1174,11 @@ class TracksCompanion extends UpdateCompanion<Track> {
   final Value<bool> isHidden;
   final Value<bool> isUserHidden;
   final Value<int> playCount;
+  final Value<bool> isFavorite;
+  final Value<int> favoritedAtMs;
+  final Value<int> lastPlayedAtMs;
+  final Value<int> listenedMs;
+  final Value<bool> isHiddenSuppressed;
   final Value<bool> isDeleted;
   const TracksCompanion({
     this.id = const Value.absent(),
@@ -982,6 +1202,11 @@ class TracksCompanion extends UpdateCompanion<Track> {
     this.isHidden = const Value.absent(),
     this.isUserHidden = const Value.absent(),
     this.playCount = const Value.absent(),
+    this.isFavorite = const Value.absent(),
+    this.favoritedAtMs = const Value.absent(),
+    this.lastPlayedAtMs = const Value.absent(),
+    this.listenedMs = const Value.absent(),
+    this.isHiddenSuppressed = const Value.absent(),
     this.isDeleted = const Value.absent(),
   });
   TracksCompanion.insert({
@@ -1006,6 +1231,11 @@ class TracksCompanion extends UpdateCompanion<Track> {
     this.isHidden = const Value.absent(),
     this.isUserHidden = const Value.absent(),
     this.playCount = const Value.absent(),
+    this.isFavorite = const Value.absent(),
+    this.favoritedAtMs = const Value.absent(),
+    this.lastPlayedAtMs = const Value.absent(),
+    this.listenedMs = const Value.absent(),
+    this.isHiddenSuppressed = const Value.absent(),
     this.isDeleted = const Value.absent(),
   }) : title = Value(title);
   static Insertable<Track> custom({
@@ -1030,6 +1260,11 @@ class TracksCompanion extends UpdateCompanion<Track> {
     Expression<bool>? isHidden,
     Expression<bool>? isUserHidden,
     Expression<int>? playCount,
+    Expression<bool>? isFavorite,
+    Expression<int>? favoritedAtMs,
+    Expression<int>? lastPlayedAtMs,
+    Expression<int>? listenedMs,
+    Expression<bool>? isHiddenSuppressed,
     Expression<bool>? isDeleted,
   }) {
     return RawValuesInsertable({
@@ -1054,6 +1289,12 @@ class TracksCompanion extends UpdateCompanion<Track> {
       if (isHidden != null) 'is_hidden': isHidden,
       if (isUserHidden != null) 'is_user_hidden': isUserHidden,
       if (playCount != null) 'play_count': playCount,
+      if (isFavorite != null) 'is_favorite': isFavorite,
+      if (favoritedAtMs != null) 'favorited_at_ms': favoritedAtMs,
+      if (lastPlayedAtMs != null) 'last_played_at_ms': lastPlayedAtMs,
+      if (listenedMs != null) 'listened_ms': listenedMs,
+      if (isHiddenSuppressed != null)
+        'is_hidden_suppressed': isHiddenSuppressed,
       if (isDeleted != null) 'is_deleted': isDeleted,
     });
   }
@@ -1080,6 +1321,11 @@ class TracksCompanion extends UpdateCompanion<Track> {
     Value<bool>? isHidden,
     Value<bool>? isUserHidden,
     Value<int>? playCount,
+    Value<bool>? isFavorite,
+    Value<int>? favoritedAtMs,
+    Value<int>? lastPlayedAtMs,
+    Value<int>? listenedMs,
+    Value<bool>? isHiddenSuppressed,
     Value<bool>? isDeleted,
   }) {
     return TracksCompanion(
@@ -1104,6 +1350,11 @@ class TracksCompanion extends UpdateCompanion<Track> {
       isHidden: isHidden ?? this.isHidden,
       isUserHidden: isUserHidden ?? this.isUserHidden,
       playCount: playCount ?? this.playCount,
+      isFavorite: isFavorite ?? this.isFavorite,
+      favoritedAtMs: favoritedAtMs ?? this.favoritedAtMs,
+      lastPlayedAtMs: lastPlayedAtMs ?? this.lastPlayedAtMs,
+      listenedMs: listenedMs ?? this.listenedMs,
+      isHiddenSuppressed: isHiddenSuppressed ?? this.isHiddenSuppressed,
       isDeleted: isDeleted ?? this.isDeleted,
     );
   }
@@ -1174,6 +1425,21 @@ class TracksCompanion extends UpdateCompanion<Track> {
     if (playCount.present) {
       map['play_count'] = Variable<int>(playCount.value);
     }
+    if (isFavorite.present) {
+      map['is_favorite'] = Variable<bool>(isFavorite.value);
+    }
+    if (favoritedAtMs.present) {
+      map['favorited_at_ms'] = Variable<int>(favoritedAtMs.value);
+    }
+    if (lastPlayedAtMs.present) {
+      map['last_played_at_ms'] = Variable<int>(lastPlayedAtMs.value);
+    }
+    if (listenedMs.present) {
+      map['listened_ms'] = Variable<int>(listenedMs.value);
+    }
+    if (isHiddenSuppressed.present) {
+      map['is_hidden_suppressed'] = Variable<bool>(isHiddenSuppressed.value);
+    }
     if (isDeleted.present) {
       map['is_deleted'] = Variable<bool>(isDeleted.value);
     }
@@ -1204,6 +1470,11 @@ class TracksCompanion extends UpdateCompanion<Track> {
           ..write('isHidden: $isHidden, ')
           ..write('isUserHidden: $isUserHidden, ')
           ..write('playCount: $playCount, ')
+          ..write('isFavorite: $isFavorite, ')
+          ..write('favoritedAtMs: $favoritedAtMs, ')
+          ..write('lastPlayedAtMs: $lastPlayedAtMs, ')
+          ..write('listenedMs: $listenedMs, ')
+          ..write('isHiddenSuppressed: $isHiddenSuppressed, ')
           ..write('isDeleted: $isDeleted')
           ..write(')'))
         .toString();
@@ -1458,8 +1729,19 @@ class $PlaylistsTable extends Playlists
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _coverPathMeta = const VerificationMeta(
+    'coverPath',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, name, createdAtMs];
+  late final GeneratedColumn<String> coverPath = GeneratedColumn<String>(
+    'cover_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, name, createdAtMs, coverPath];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -1492,6 +1774,12 @@ class $PlaylistsTable extends Playlists
         ),
       );
     }
+    if (data.containsKey('cover_path')) {
+      context.handle(
+        _coverPathMeta,
+        coverPath.isAcceptableOrUnknown(data['cover_path']!, _coverPathMeta),
+      );
+    }
     return context;
   }
 
@@ -1513,6 +1801,10 @@ class $PlaylistsTable extends Playlists
         DriftSqlType.int,
         data['${effectivePrefix}created_at_ms'],
       )!,
+      coverPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cover_path'],
+      ),
     );
   }
 
@@ -1531,10 +1823,15 @@ class Playlist extends DataClass implements Insertable<Playlist> {
 
   /// Epoch ms — "Newest" sort for the Playlists tab.
   final int createdAtMs;
+
+  /// Absolute path to a user-chosen cover copied into app-private storage
+  /// (schema v7). Null keeps Lark's first-member artwork / placeholder.
+  final String? coverPath;
   const Playlist({
     required this.id,
     required this.name,
     required this.createdAtMs,
+    this.coverPath,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1542,6 +1839,9 @@ class Playlist extends DataClass implements Insertable<Playlist> {
     map['id'] = Variable<int>(id);
     map['name'] = Variable<String>(name);
     map['created_at_ms'] = Variable<int>(createdAtMs);
+    if (!nullToAbsent || coverPath != null) {
+      map['cover_path'] = Variable<String>(coverPath);
+    }
     return map;
   }
 
@@ -1550,6 +1850,9 @@ class Playlist extends DataClass implements Insertable<Playlist> {
       id: Value(id),
       name: Value(name),
       createdAtMs: Value(createdAtMs),
+      coverPath: coverPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(coverPath),
     );
   }
 
@@ -1562,6 +1865,7 @@ class Playlist extends DataClass implements Insertable<Playlist> {
       id: serializer.fromJson<int>(json['id']),
       name: serializer.fromJson<String>(json['name']),
       createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+      coverPath: serializer.fromJson<String?>(json['coverPath']),
     );
   }
   @override
@@ -1571,13 +1875,20 @@ class Playlist extends DataClass implements Insertable<Playlist> {
       'id': serializer.toJson<int>(id),
       'name': serializer.toJson<String>(name),
       'createdAtMs': serializer.toJson<int>(createdAtMs),
+      'coverPath': serializer.toJson<String?>(coverPath),
     };
   }
 
-  Playlist copyWith({int? id, String? name, int? createdAtMs}) => Playlist(
+  Playlist copyWith({
+    int? id,
+    String? name,
+    int? createdAtMs,
+    Value<String?> coverPath = const Value.absent(),
+  }) => Playlist(
     id: id ?? this.id,
     name: name ?? this.name,
     createdAtMs: createdAtMs ?? this.createdAtMs,
+    coverPath: coverPath.present ? coverPath.value : this.coverPath,
   );
   Playlist copyWithCompanion(PlaylistsCompanion data) {
     return Playlist(
@@ -1586,6 +1897,7 @@ class Playlist extends DataClass implements Insertable<Playlist> {
       createdAtMs: data.createdAtMs.present
           ? data.createdAtMs.value
           : this.createdAtMs,
+      coverPath: data.coverPath.present ? data.coverPath.value : this.coverPath,
     );
   }
 
@@ -1594,45 +1906,52 @@ class Playlist extends DataClass implements Insertable<Playlist> {
     return (StringBuffer('Playlist(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('createdAtMs: $createdAtMs')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('coverPath: $coverPath')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, createdAtMs);
+  int get hashCode => Object.hash(id, name, createdAtMs, coverPath);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is Playlist &&
           other.id == this.id &&
           other.name == this.name &&
-          other.createdAtMs == this.createdAtMs);
+          other.createdAtMs == this.createdAtMs &&
+          other.coverPath == this.coverPath);
 }
 
 class PlaylistsCompanion extends UpdateCompanion<Playlist> {
   final Value<int> id;
   final Value<String> name;
   final Value<int> createdAtMs;
+  final Value<String?> coverPath;
   const PlaylistsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.createdAtMs = const Value.absent(),
+    this.coverPath = const Value.absent(),
   });
   PlaylistsCompanion.insert({
     this.id = const Value.absent(),
     required String name,
     this.createdAtMs = const Value.absent(),
+    this.coverPath = const Value.absent(),
   }) : name = Value(name);
   static Insertable<Playlist> custom({
     Expression<int>? id,
     Expression<String>? name,
     Expression<int>? createdAtMs,
+    Expression<String>? coverPath,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (coverPath != null) 'cover_path': coverPath,
     });
   }
 
@@ -1640,11 +1959,13 @@ class PlaylistsCompanion extends UpdateCompanion<Playlist> {
     Value<int>? id,
     Value<String>? name,
     Value<int>? createdAtMs,
+    Value<String?>? coverPath,
   }) {
     return PlaylistsCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
       createdAtMs: createdAtMs ?? this.createdAtMs,
+      coverPath: coverPath ?? this.coverPath,
     );
   }
 
@@ -1660,6 +1981,9 @@ class PlaylistsCompanion extends UpdateCompanion<Playlist> {
     if (createdAtMs.present) {
       map['created_at_ms'] = Variable<int>(createdAtMs.value);
     }
+    if (coverPath.present) {
+      map['cover_path'] = Variable<String>(coverPath.value);
+    }
     return map;
   }
 
@@ -1668,7 +1992,8 @@ class PlaylistsCompanion extends UpdateCompanion<Playlist> {
     return (StringBuffer('PlaylistsCompanion(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('createdAtMs: $createdAtMs')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('coverPath: $coverPath')
           ..write(')'))
         .toString();
   }
@@ -1982,6 +2307,11 @@ typedef $$TracksTableCreateCompanionBuilder =
       Value<bool> isHidden,
       Value<bool> isUserHidden,
       Value<int> playCount,
+      Value<bool> isFavorite,
+      Value<int> favoritedAtMs,
+      Value<int> lastPlayedAtMs,
+      Value<int> listenedMs,
+      Value<bool> isHiddenSuppressed,
       Value<bool> isDeleted,
     });
 typedef $$TracksTableUpdateCompanionBuilder =
@@ -2007,6 +2337,11 @@ typedef $$TracksTableUpdateCompanionBuilder =
       Value<bool> isHidden,
       Value<bool> isUserHidden,
       Value<int> playCount,
+      Value<bool> isFavorite,
+      Value<int> favoritedAtMs,
+      Value<int> lastPlayedAtMs,
+      Value<int> listenedMs,
+      Value<bool> isHiddenSuppressed,
       Value<bool> isDeleted,
     });
 
@@ -2121,6 +2456,31 @@ class $$TracksTableFilterComposer
 
   ColumnFilters<int> get playCount => $composableBuilder(
     column: $table.playCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isFavorite => $composableBuilder(
+    column: $table.isFavorite,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get favoritedAtMs => $composableBuilder(
+    column: $table.favoritedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastPlayedAtMs => $composableBuilder(
+    column: $table.lastPlayedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get listenedMs => $composableBuilder(
+    column: $table.listenedMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isHiddenSuppressed => $composableBuilder(
+    column: $table.isHiddenSuppressed,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2244,6 +2604,31 @@ class $$TracksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get isFavorite => $composableBuilder(
+    column: $table.isFavorite,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get favoritedAtMs => $composableBuilder(
+    column: $table.favoritedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastPlayedAtMs => $composableBuilder(
+    column: $table.lastPlayedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get listenedMs => $composableBuilder(
+    column: $table.listenedMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isHiddenSuppressed => $composableBuilder(
+    column: $table.isHiddenSuppressed,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get isDeleted => $composableBuilder(
     column: $table.isDeleted,
     builder: (column) => ColumnOrderings(column),
@@ -2336,6 +2721,31 @@ class $$TracksTableAnnotationComposer
   GeneratedColumn<int> get playCount =>
       $composableBuilder(column: $table.playCount, builder: (column) => column);
 
+  GeneratedColumn<bool> get isFavorite => $composableBuilder(
+    column: $table.isFavorite,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get favoritedAtMs => $composableBuilder(
+    column: $table.favoritedAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lastPlayedAtMs => $composableBuilder(
+    column: $table.lastPlayedAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get listenedMs => $composableBuilder(
+    column: $table.listenedMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isHiddenSuppressed => $composableBuilder(
+    column: $table.isHiddenSuppressed,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<bool> get isDeleted =>
       $composableBuilder(column: $table.isDeleted, builder: (column) => column);
 }
@@ -2389,6 +2799,11 @@ class $$TracksTableTableManager
                 Value<bool> isHidden = const Value.absent(),
                 Value<bool> isUserHidden = const Value.absent(),
                 Value<int> playCount = const Value.absent(),
+                Value<bool> isFavorite = const Value.absent(),
+                Value<int> favoritedAtMs = const Value.absent(),
+                Value<int> lastPlayedAtMs = const Value.absent(),
+                Value<int> listenedMs = const Value.absent(),
+                Value<bool> isHiddenSuppressed = const Value.absent(),
                 Value<bool> isDeleted = const Value.absent(),
               }) => TracksCompanion(
                 id: id,
@@ -2412,6 +2827,11 @@ class $$TracksTableTableManager
                 isHidden: isHidden,
                 isUserHidden: isUserHidden,
                 playCount: playCount,
+                isFavorite: isFavorite,
+                favoritedAtMs: favoritedAtMs,
+                lastPlayedAtMs: lastPlayedAtMs,
+                listenedMs: listenedMs,
+                isHiddenSuppressed: isHiddenSuppressed,
                 isDeleted: isDeleted,
               ),
           createCompanionCallback:
@@ -2437,6 +2857,11 @@ class $$TracksTableTableManager
                 Value<bool> isHidden = const Value.absent(),
                 Value<bool> isUserHidden = const Value.absent(),
                 Value<int> playCount = const Value.absent(),
+                Value<bool> isFavorite = const Value.absent(),
+                Value<int> favoritedAtMs = const Value.absent(),
+                Value<int> lastPlayedAtMs = const Value.absent(),
+                Value<int> listenedMs = const Value.absent(),
+                Value<bool> isHiddenSuppressed = const Value.absent(),
                 Value<bool> isDeleted = const Value.absent(),
               }) => TracksCompanion.insert(
                 id: id,
@@ -2460,6 +2885,11 @@ class $$TracksTableTableManager
                 isHidden: isHidden,
                 isUserHidden: isUserHidden,
                 playCount: playCount,
+                isFavorite: isFavorite,
+                favoritedAtMs: favoritedAtMs,
+                lastPlayedAtMs: lastPlayedAtMs,
+                listenedMs: listenedMs,
+                isHiddenSuppressed: isHiddenSuppressed,
                 isDeleted: isDeleted,
               ),
           withReferenceMapper: (p0) => p0
@@ -2628,12 +3058,14 @@ typedef $$PlaylistsTableCreateCompanionBuilder =
       Value<int> id,
       required String name,
       Value<int> createdAtMs,
+      Value<String?> coverPath,
     });
 typedef $$PlaylistsTableUpdateCompanionBuilder =
     PlaylistsCompanion Function({
       Value<int> id,
       Value<String> name,
       Value<int> createdAtMs,
+      Value<String?> coverPath,
     });
 
 class $$PlaylistsTableFilterComposer
@@ -2657,6 +3089,11 @@ class $$PlaylistsTableFilterComposer
 
   ColumnFilters<int> get createdAtMs => $composableBuilder(
     column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get coverPath => $composableBuilder(
+    column: $table.coverPath,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -2684,6 +3121,11 @@ class $$PlaylistsTableOrderingComposer
     column: $table.createdAtMs,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get coverPath => $composableBuilder(
+    column: $table.coverPath,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$PlaylistsTableAnnotationComposer
@@ -2705,6 +3147,9 @@ class $$PlaylistsTableAnnotationComposer
     column: $table.createdAtMs,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get coverPath =>
+      $composableBuilder(column: $table.coverPath, builder: (column) => column);
 }
 
 class $$PlaylistsTableTableManager
@@ -2738,20 +3183,24 @@ class $$PlaylistsTableTableManager
                 Value<int> id = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<int> createdAtMs = const Value.absent(),
+                Value<String?> coverPath = const Value.absent(),
               }) => PlaylistsCompanion(
                 id: id,
                 name: name,
                 createdAtMs: createdAtMs,
+                coverPath: coverPath,
               ),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
                 required String name,
                 Value<int> createdAtMs = const Value.absent(),
+                Value<String?> coverPath = const Value.absent(),
               }) => PlaylistsCompanion.insert(
                 id: id,
                 name: name,
                 createdAtMs: createdAtMs,
+                coverPath: coverPath,
               ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))

@@ -379,3 +379,54 @@ the design source of truth; the old Spotilark is the feature-memory source of tr
 ---
 
 *Created 2026-10-16. Supersessions are appended with dates; nothing here is removed.*
+
+---
+
+## 8. v1 close-out — offline feature freeze (2026-10-20)
+
+This section supersedes the language promise in the §4.1 settings row and the
+"export/restore is v3" note in §6b.10. v1 is deliberately **offline-only**:
+cloud/auth/uploads/streaming, YouTube/downloads, Google Drive, Connect and
+social/admin stay out until the online version.
+
+### 8.1 English-only v1 (decision)
+
+The v1 UI ships **in English only**. There is no language picker, no translated
+string catalogue and no locale switch. This is an explicit scope decision, not
+a missing row: adding one language after release means a second review pass over
+every screen and every screenshot, which is not part of the offline ship.
+Localization is v2 work. The Settings hub therefore exposes theme, playback,
+library and About rows only — no inert "Language" entry.
+
+### 8.2 Offline features closed in this pass
+
+| Area | Shipped behaviour |
+|---|---|
+| Likes / recents | Favorite heart in the player + multi-select Like; Liked songs and Recently played smart lists; favorites survive rescans |
+| Playlists | Drag reorder (persisted), custom covers via SAF, cover/rename/delete sheet, add songs, play/shuffle |
+| Queue | Drag reorder, remove one, clear, save current queue as a playlist; play-next / add-to-queue per track |
+| Hidden files / trash | Scanner-hidden vault with per-file restore; user-hidden "Removed songs" screen; listening stats/playtime screen |
+| Backup | Versioned JSON export/import through Android SAF; playlists, likes, recents, hidden state, play counts, listening time and settings; same-device merge |
+| Media info / tags | Read-only file details plus "Edit library tags" for title/artist/album/year/track; edits go to MediaStore and survive rescans |
+| Ringtone | "Set as ringtone" on the per-track sheet; Android's Modify-system-settings grant is opened when needed |
+| Lyrics | Synced LRC, seek-on-tap, session ±0.5 s offset controls, inline editor with save; online fetch remains optional |
+| Search | Local title/artist/album **and folder/file-name** matching; multi-token AND, case-insensitive |
+| Player experience | Landscape two-column player (artwork + transport), player wallpaper, app font-size setting, waveform/cover-shape polish |
+| First run | Three-card onboarding overlay; one-time marker persisted; existing installs never flash it |
+| Scan filters | Minimum audio duration (off/15 s/30 s/1 min/2 min); files stay on device and return when lowered; "Rescan now" |
+| About / feedback | Version/build/licenses, share diagnostics, copy diagnostics |
+
+### 8.3 Honest v1 limitations (do not silently "fix" these in v1)
+
+| Limit | Why / what v1 does |
+|---|---|
+| **Tag edits are library-index edits** | Title/artist/album/year/track are written to Android MediaStore, not embedded ID3/Vorbis blocks. Some third-party players read the file tags and will show the old values. Android 10+ also rejects edits to files Spotilark does not own; the editor reports that instead of pretending success. Embedded-tag writing needs a native TagLib-style dependency and is post-v1. |
+| **No ringtone trimmer** | v1 sets the **full track** as the ringtone. Cutting compressed MP3/AAC requires decode + re-encode (MediaMuxer cannot cut MP3), which is a real audio-editor pipeline. Trimming stays in the later editor milestone. |
+| **No crossfade; gapless is engine-owned** | ExoPlayer already provides gapless playback for files with gapless metadata; there is no toggle. Crossfade needs a custom audio pipeline and is deferred rather than shown as a fake switch. |
+| **Backup is same-device** | Track ids are MediaStore ids. Restore merges into the current library and never overwrites local scan metadata. Covers/wallpaper are app-private files: they restore only if that copied file still exists (a reinstall loses them). |
+| **Wallpaper is player-only** | The theme sheet changes accent/mode/font and the expanded-player background; it does not recolor the library with a photo background. This keeps text contrast and video surfaces predictable. |
+| **English only** | See §8.1. No localization catalogue ships in v1. |
+
+**Release gate:** the feature work above is Dart/Kotlin-only and covered by
+`flutter analyze` + the test suite; the user still owns the physical-device/UI
+pass and the signed `flutter build apk --release`.

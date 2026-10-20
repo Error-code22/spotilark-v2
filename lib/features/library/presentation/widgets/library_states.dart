@@ -11,15 +11,15 @@ class LibraryMessage extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.message,
-    required this.buttonLabel,
-    required this.onPressed,
+    this.buttonLabel,
+    this.onPressed,
   });
 
   final IconData icon;
   final String title;
   final String message;
-  final String buttonLabel;
-  final VoidCallback onPressed;
+  final String? buttonLabel;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -45,12 +45,14 @@ class LibraryMessage extends StatelessWidget {
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
-            const SizedBox(height: 24),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: accent),
-              onPressed: onPressed,
-              child: Text(buttonLabel),
-            ),
+            if (buttonLabel != null && onPressed != null) ...[
+              const SizedBox(height: 24),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: accent),
+                onPressed: onPressed,
+                child: Text(buttonLabel!),
+              ),
+            ],
           ],
         ),
       ),

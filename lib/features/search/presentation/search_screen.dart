@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../library/data/library_providers.dart';
 import '../../library/presentation/tabs/songs_tab.dart';
 import '../../library/presentation/widgets/song_tile.dart';
+import '../../library/presentation/widgets/track_action_sheet.dart';
 import '../../playback/data/playback_providers.dart';
 import '../data/song_search.dart';
 
@@ -110,6 +111,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 isPlaying: isCurrent,
                 playing: playing,
                 onTap: () => playTracks(ref, results, startIndex: index),
+                onLongPress: () => showTrackActionSheet(context, ref, track),
+                trailing: IconButton(
+                  icon: const Icon(Icons.more_vert),
+                  onPressed: () => showTrackActionSheet(context, ref, track),
+                ),
               );
             },
           );

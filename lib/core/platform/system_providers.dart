@@ -2,12 +2,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../db/app_settings_store.dart';
 import '../db/database_provider.dart';
+import 'file_channel.dart';
 import 'system_channel.dart';
 
 /// M8f — Android system integration shared by Settings and playback.
 final systemChannelProvider = Provider<SystemChannel>(
   (ref) => const SystemChannel(),
 );
+
+/// v7 — SAF-backed backup / cover picker. A plain provider so widget tests can
+/// override it with an in-memory fake.
+final fileChannelProvider = Provider<FileChannel>((ref) => const FileChannel());
 
 /// Battery-optimization exemption state (PLAN.md §4 risk 1). Re-read after a
 /// request and when the app resumes — the system dialog is another activity.

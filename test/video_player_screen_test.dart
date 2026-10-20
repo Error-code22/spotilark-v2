@@ -33,6 +33,11 @@ Track _video(int id, String fileName) => Track(
   fileName: fileName,
   isHidden: false,
   isUserHidden: false,
+  isFavorite: false,
+  favoritedAtMs: 0,
+  lastPlayedAtMs: 0,
+  listenedMs: 0,
+  isHiddenSuppressed: false,
   playCount: 0,
   isDeleted: false,
 );

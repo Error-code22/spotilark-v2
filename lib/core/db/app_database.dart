@@ -67,6 +67,28 @@ class Tracks extends Table {
   /// only the scanned columns it receives, and companions leave this one out.
   IntColumn get playCount => integer().withDefault(const Constant(0))();
 
+  /// Favorite / "Liked" flag (schema v7). Kept on the track row so a rescan
+  /// cannot lose it; `favoritedAtMs` provides newest-first ordering for the
+  /// Liked smart list.
+  BoolColumn get isFavorite => boolean().withDefault(const Constant(false))();
+  IntColumn get favoritedAtMs => integer().withDefault(const Constant(0))();
+
+  /// Last time the track actually started (epoch ms). Powers the Recently
+  /// played smart list; zero means it has never played.
+  IntColumn get lastPlayedAtMs => integer().withDefault(const Constant(0))();
+
+  /// Accumulated audible listening time (milliseconds). The handler only adds
+  /// deltas while the player is actually running, so leaving a song paused
+  /// never inflates this.
+  IntColumn get listenedMs => integer().withDefault(const Constant(0))();
+
+  /// User override for a scanner-hidden file: when true, `isHidden` rows are
+  /// allowed back into the normal library without touching the file or
+  /// MediaStore. `applyScan` rewrites `isHidden` but never this column, so an
+  /// unhide survives a rescan.
+  BoolColumn get isHiddenSuppressed =>
+      boolean().withDefault(const Constant(false))();
+
   /// Soft-delete: a file that vanished from the device keeps its row (and its
   /// playlist membership) but disappears from the library. A rescan flips it
   /// back if the file returns.
@@ -103,6 +125,10 @@ class Playlists extends Table {
 
   /// Epoch ms — "Newest" sort for the Playlists tab.
   IntColumn get createdAtMs => integer().withDefault(const Constant(0))();
+
+  /// Absolute path to a user-chosen cover copied into app-private storage
+  /// (schema v7). Null keeps Lark's first-member artwork / placeholder.
+  TextColumn get coverPath => text().nullable()();
 }
 
 /// Join table (M8b): which tracks are in which playlist, in which order —
@@ -129,9 +155,11 @@ class AppDatabase extends _$AppDatabase {
   /// v2 is the real schema; v3 adds playCount (M4 "Most played");
   /// v4 adds app_settings (M6 EQ persistence); v5 adds the playlist tables
   /// (M8b); v6 adds isUserHidden (M8c multi-select delete — kept apart from
-  /// the scanner's isHidden so rescans can't un-delete anything).
+  /// the scanner's isHidden so rescans can't un-delete anything);
+  /// v7 closes the offline-v1 feature gaps: favorites, recents, listening
+  /// time, per-file hidden override and playlist covers.
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -161,6 +189,16 @@ class AppDatabase extends _$AppDatabase {
           // upgrade; the scanner's is_hidden column is independent.
           await m.addColumn(tracks, tracks.isUserHidden);
         }
+        if (from < 7) {
+          // Offline-v1 closeout — all additive, every new flag defaults off /
+          // zero, so upgrading users see an unchanged library.
+          await m.addColumn(tracks, tracks.isFavorite);
+          await m.addColumn(tracks, tracks.favoritedAtMs);
+          await m.addColumn(tracks, tracks.lastPlayedAtMs);
+          await m.addColumn(tracks, tracks.listenedMs);
+          await m.addColumn(tracks, tracks.isHiddenSuppressed);
+          await m.addColumn(playlists, playlists.coverPath);
+        }
       }
     },
   );
@@ -183,7 +221,11 @@ class AppDatabase extends _$AppDatabase {
       );
 
     if (!includeHidden) {
-      query.where((t) => t.isHidden.equals(false));
+      // A scanner-hidden file the user explicitly restored stays visible:
+      // `isHidden` is the filesystem's view, `isHiddenSuppressed` ours.
+      query.where(
+        (t) => t.isHidden.equals(false) | t.isHiddenSuppressed.equals(true),
+      );
     }
 
     query.orderBy([
@@ -207,7 +249,9 @@ class AppDatabase extends _$AppDatabase {
       );
 
     if (!includeHidden) {
-      query.where((t) => t.isHidden.equals(false));
+      query.where(
+        (t) => t.isHidden.equals(false) | t.isHiddenSuppressed.equals(true),
+      );
     }
 
     query.orderBy([(t) => _orderBy(sort, t)]);
@@ -220,7 +264,8 @@ class AppDatabase extends _$AppDatabase {
       ..addColumns([c])
       ..where(
         tracks.isDeleted.equals(false) &
-            tracks.isHidden.equals(false) &
+            (tracks.isHidden.equals(false) |
+                tracks.isHiddenSuppressed.equals(true)) &
             tracks.isUserHidden.equals(false),
       );
     final row = await q.getSingle();
@@ -237,7 +282,7 @@ class AppDatabase extends _$AppDatabase {
         (t) =>
             t.isVideo.equals(true) &
             t.isDeleted.equals(false) &
-            t.isHidden.equals(false) &
+            (t.isHidden.equals(false) | t.isHiddenSuppressed.equals(true)) &
             t.isUserHidden.equals(false),
       );
     query.orderBy([(t) => _orderBy(sort, t)]);
@@ -284,8 +329,8 @@ class AppDatabase extends _$AppDatabase {
   };
 
   static const _groupWhere =
-      'is_deleted = 0 AND is_hidden = 0 AND is_user_hidden = 0 '
-      'AND is_video = 0';
+      'is_deleted = 0 AND (is_hidden = 0 OR is_hidden_suppressed = 1) '
+      'AND is_user_hidden = 0 AND is_video = 0';
 
   /// Artists tab: GROUP BY artist with count / newest / plays and a sample
   /// albumId for the row art. Empty `artist` groups as "Unknown artist" in
@@ -361,7 +406,7 @@ class AppDatabase extends _$AppDatabase {
       ..where(
         (t) =>
             t.isDeleted.equals(false) &
-            t.isHidden.equals(false) &
+            (t.isHidden.equals(false) | t.isHiddenSuppressed.equals(true)) &
             t.isUserHidden.equals(false) &
             t.isVideo.equals(false),
       );
@@ -387,12 +432,214 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// Called by the playback handler when a track starts (M4 play counting).
+  /// v7 also stamps the Recently-played clock in the same statement.
   Future<void> recordPlay(int trackId) {
     return customUpdate(
-      'UPDATE tracks SET play_count = play_count + 1 WHERE id = ?',
-      variables: [Variable.withInt(trackId)],
+      'UPDATE tracks SET play_count = play_count + 1, '
+      'last_played_at_ms = ? WHERE id = ?',
+      variables: [
+        Variable.withInt(DateTime.now().millisecondsSinceEpoch),
+        Variable.withInt(trackId),
+      ],
       updates: {tracks},
       updateKind: UpdateKind.update,
+    );
+  }
+
+  /// Adds actual audible playback time (v7). Negative/zero deltas are ignored
+  /// so a seek or a clock glitch can never reduce the total.
+  Future<void> recordListened(int trackId, int deltaMs) {
+    if (deltaMs <= 0) return Future.value();
+    return customUpdate(
+      'UPDATE tracks SET listened_ms = listened_ms + ? WHERE id = ?',
+      variables: [Variable.withInt(deltaMs), Variable.withInt(trackId)],
+      updates: {tracks},
+      updateKind: UpdateKind.update,
+    );
+  }
+
+  // ── v7: favorites, recents, hidden files, stats ─────────────────────────
+
+  /// Live single-track row for the player's like button / media info sheet.
+  Stream<Track?> watchTrack(int id) {
+    return (select(tracks)..where((t) => t.id.equals(id))).watchSingleOrNull();
+  }
+
+  /// Liked songs smart list (Lark's Favorites), newest-like first. Missing
+  /// rows are filtered out exactly like the normal library.
+  Stream<List<Track>> watchFavoriteTracks() {
+    final query = select(tracks)
+      ..where(
+        (t) =>
+            t.isDeleted.equals(false) &
+            t.isVideo.equals(false) &
+            t.isUserHidden.equals(false) &
+            (t.isHidden.equals(false) | t.isHiddenSuppressed.equals(true)) &
+            t.isFavorite.equals(true),
+      )
+      ..orderBy([
+        (t) =>
+            OrderingTerm(expression: t.favoritedAtMs, mode: OrderingMode.desc),
+      ]);
+    return query.watch();
+  }
+
+  /// Recently played smart list, one row per track, most recent first.
+  Stream<List<Track>> watchRecentlyPlayed({int limit = 100}) {
+    final query = select(tracks)
+      ..where(
+        (t) =>
+            t.isDeleted.equals(false) &
+            t.isVideo.equals(false) &
+            t.isUserHidden.equals(false) &
+            (t.isHidden.equals(false) | t.isHiddenSuppressed.equals(true)) &
+            t.lastPlayedAtMs.isBiggerThanValue(0),
+      )
+      ..orderBy([
+        (t) =>
+            OrderingTerm(expression: t.lastPlayedAtMs, mode: OrderingMode.desc),
+      ])
+      ..limit(limit);
+    return query.watch();
+  }
+
+  /// Scanner-hidden files (the "hidden vault"). These are shown on their own
+  /// screen so the user can choose which ones rejoin the normal library.
+  Stream<List<Track>> watchHiddenTracks() {
+    final query = select(tracks)
+      ..where(
+        (t) =>
+            t.isDeleted.equals(false) &
+            t.isUserHidden.equals(false) &
+            t.isHidden.equals(true) &
+            t.isHiddenSuppressed.equals(false),
+      )
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.title.collate(Collate.noCase)),
+      ]);
+    return query.watch();
+  }
+
+  Stream<int> watchHiddenFileCount() {
+    final c = countAll();
+    final q = selectOnly(tracks)
+      ..addColumns([c])
+      ..where(
+        tracks.isDeleted.equals(false) &
+            tracks.isUserHidden.equals(false) &
+            tracks.isHidden.equals(true) &
+            tracks.isHiddenSuppressed.equals(false),
+      );
+    return q.watchSingle().map((row) => row.read(c) ?? 0);
+  }
+
+  /// All rows removed via multi-select, for the per-song restore screen.
+  Stream<List<Track>> watchUserHiddenTracks() {
+    final query = select(tracks)
+      ..where((t) => t.isDeleted.equals(false) & t.isUserHidden.equals(true))
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.title.collate(Collate.noCase)),
+      ]);
+    return query.watch();
+  }
+
+  /// Saves the user-editable MediaStore fields after the platform write
+  /// succeeded. Only columns the scanner reads back are included, so a rescan
+  /// cannot silently undo the edit.
+  Future<void> updateTrackTags(
+    int id, {
+    required String title,
+    required String artist,
+    required String album,
+    required int? year,
+    required int? trackNumber,
+  }) {
+    return (update(tracks)..where((t) => t.id.equals(id))).write(
+      TracksCompanion(
+        title: Value(title),
+        artist: Value(artist),
+        album: Value(album),
+        year: Value(year),
+        trackNumber: Value(trackNumber),
+      ),
+    );
+  }
+
+  Future<void> setTrackFavorite(int id, {required bool favorite}) {
+    return (update(tracks)..where((t) => t.id.equals(id))).write(
+      TracksCompanion(
+        isFavorite: Value(favorite),
+        favoritedAtMs: Value(
+          favorite ? DateTime.now().millisecondsSinceEpoch : 0,
+        ),
+      ),
+    );
+  }
+
+  Future<void> setTracksFavorite(List<int> ids, {required bool favorite}) {
+    if (ids.isEmpty) return Future.value();
+    return (update(tracks)..where((t) => t.id.isIn(ids))).write(
+      TracksCompanion(
+        isFavorite: Value(favorite),
+        favoritedAtMs: Value(
+          favorite ? DateTime.now().millisecondsSinceEpoch : 0,
+        ),
+      ),
+    );
+  }
+
+  /// Restores a scanner-hidden file to the normal feeds (or hides it again).
+  Future<void> setHiddenSuppressed(int id, {required bool suppressed}) {
+    return (update(tracks)..where((t) => t.id.equals(id))).write(
+      TracksCompanion(isHiddenSuppressed: Value(suppressed)),
+    );
+  }
+
+  Future<void> restoreUserHiddenTrack(int id) {
+    return (update(tracks)..where((t) => t.id.equals(id))).write(
+      const TracksCompanion(isUserHidden: Value(false)),
+    );
+  }
+
+  /// Aggregate listening stats for Settings → Listening stats.
+  Future<ListeningStats> readListeningStats() async {
+    final row = await customSelect(
+      'SELECT COUNT(*) AS tracks, COALESCE(SUM(play_count), 0) AS plays, '
+      'COALESCE(SUM(listened_ms), 0) AS listened_ms, '
+      'COALESCE(SUM(duration_ms), 0) AS library_ms '
+      'FROM tracks WHERE is_video = 0 AND is_deleted = 0',
+      readsFrom: {tracks},
+    ).getSingle();
+    return ListeningStats(
+      trackCount: row.read<int>('tracks'),
+      totalPlays: row.read<int>('plays'),
+      listenedMs: row.read<int>('listened_ms'),
+      libraryMs: row.read<int>('library_ms'),
+    );
+  }
+
+  /// Persists a manual playlist arrange. Only rows that are still members are
+  /// touched; unknown ids are ignored.
+  Future<void> reorderPlaylistTracks(
+    int playlistId,
+    List<int> orderedTrackIds,
+  ) async {
+    if (orderedTrackIds.isEmpty) return;
+    await transaction(() async {
+      for (var i = 0; i < orderedTrackIds.length; i++) {
+        await (update(playlistTracks)..where(
+              (pt) =>
+                  pt.playlistId.equals(playlistId) &
+                  pt.trackId.equals(orderedTrackIds[i]),
+            ))
+            .write(PlaylistTracksCompanion(position: Value(i)));
+      }
+    });
+  }
+
+  Future<void> setPlaylistCover(int id, String? path) {
+    return (update(playlists)..where((p) => p.id.equals(id))).write(
+      PlaylistsCompanion(coverPath: Value(path)),
     );
   }
 
@@ -411,7 +658,8 @@ class AppDatabase extends _$AppDatabase {
     };
     return customSelect(
       'SELECT p.id AS id, p.name AS name, p.created_at_ms AS created_at_ms, '
-      'COUNT(pt.track_id) AS cnt FROM playlists AS p '
+      'p.cover_path AS cover_path, COUNT(pt.track_id) AS cnt '
+      'FROM playlists AS p '
       'LEFT JOIN playlist_tracks AS pt ON pt.playlist_id = p.id '
       'GROUP BY p.id ORDER BY $order',
       readsFrom: {playlists, playlistTracks},
@@ -424,6 +672,7 @@ class AppDatabase extends _$AppDatabase {
         name: row.read<String>('name'),
         createdAtMs: row.read<int>('created_at_ms'),
         count: row.read<int>('cnt'),
+        coverPath: row.readNullable<String>('cover_path'),
       );
 
   /// One playlist's members in add order — the detail screen's feed.
@@ -676,10 +925,29 @@ class PlaylistWithCount {
     required this.name,
     required this.createdAtMs,
     required this.count,
+    this.coverPath,
   });
 
   final int id;
   final String name;
   final int createdAtMs;
   final int count;
+
+  /// User-chosen cover copied into app storage, or null for the fallback.
+  final String? coverPath;
+}
+
+/// Aggregate numbers for the offline Listening stats screen.
+class ListeningStats {
+  const ListeningStats({
+    required this.trackCount,
+    required this.totalPlays,
+    required this.listenedMs,
+    required this.libraryMs,
+  });
+
+  final int trackCount;
+  final int totalPlays;
+  final int listenedMs;
+  final int libraryMs;
 }

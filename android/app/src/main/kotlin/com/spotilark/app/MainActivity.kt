@@ -1,11 +1,14 @@
 ﻿package com.spotilark.app
 
 import android.Manifest
+import android.app.Activity
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.media.RingtoneManager
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
@@ -23,6 +26,7 @@ import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 /**
  * MediaStore access for the library (M1 audio scan; M4 video scan + art) and
@@ -38,14 +42,22 @@ class MainActivity : AudioServiceActivity() {
     private val channelName = "spotilark/media_store"
     private val eqChannelName = "spotilark/equalizer"
     private val systemChannelName = "spotilark/system"
+    private val filesChannelName = "spotilark/files"
     private val reqAudioPermission = 4242
     private val reqVideoPermission = 4243
     private val reqNotificationPermission = 4244
+    private val reqExportText = 4245
+    private val reqImportText = 4246
+    private val reqPickCover = 4247
 
     /** Held while a permission dialog is on screen, resolved in the callback. */
     private var pendingAudioResult: MethodChannel.Result? = null
     private var pendingVideoResult: MethodChannel.Result? = null
     private var pendingNotificationResult: MethodChannel.Result? = null
+
+    /** One SAF operation at a time; its result/args are kept across the picker. */
+    private var pendingFileResult: MethodChannel.Result? = null
+    private var pendingExportText: String? = null
 
     // ── M6 audiofx stack — attached to just_audio's session id (from Dart) ──
     private var eq: Equalizer? = null
@@ -68,6 +80,12 @@ class MainActivity : AudioServiceActivity() {
                     "scanVideo" -> scanVideo(result)
                     "albumArt" -> albumArt(result, (call.arguments as Number).toLong())
                     "videoThumb" -> videoThumb(result, (call.arguments as Number).toLong())
+                    "updateAudioTags" -> {
+                        updateAudioTags(call.arguments as Map<*, *>, result)
+                    }
+                    "setRingtone" -> {
+                        setRingtone((call.arguments as Number).toLong(), result)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -91,6 +109,46 @@ class MainActivity : AudioServiceActivity() {
                     }
                 } catch (t: Throwable) {
                     result.error("system_error", t.message, null)
+                }
+            }
+
+        // v7 — file/document pickers for backup + playlist covers. SAF keeps
+        // the app free of broad-storage permissions: the user grants access
+        // to exactly one URI, and we read/write only that URI.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, filesChannelName)
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "exportText" -> exportText(call.arguments as Map<*, *>, result)
+                        "importText" -> importText(result)
+                        "pickImageCopy" -> pickImageCopy(result)
+                        "openEmail" -> {
+                            val args = call.arguments as Map<*, *>
+                            openEmail(
+                                args["to"] as? String ?: "",
+                                args["subject"] as? String ?: "",
+                                args["body"] as? String ?: ""
+                            )
+                            result.success(null)
+                        }
+                        "openUrl" -> {
+                            openUrl(call.arguments as String)
+                            result.success(null)
+                        }
+                        "shareText" -> {
+                            val args = call.arguments as Map<*, *>
+                            shareText(
+                                args["subject"] as? String ?: "Spotilark",
+                                args["text"] as? String ?: ""
+                            )
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (t: Throwable) {
+                    pendingFileResult = null
+                    pendingExportText = null
+                    result.error("file_error", t.message, null)
                 }
             }
 
@@ -304,6 +362,182 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    // ── v7: Storage Access Framework (backup JSON + playlist covers) ───────
+
+    private fun beginFileIntent(
+        intent: Intent,
+        requestCode: Int,
+        result: MethodChannel.Result,
+        exportText: String? = null
+    ) {
+        if (pendingFileResult != null) {
+            result.error("BUSY", "A file picker is already open.", null)
+            return
+        }
+        pendingFileResult = result
+        pendingExportText = exportText
+        try {
+            startActivityForResult(intent, requestCode)
+        } catch (t: Throwable) {
+            pendingFileResult = null
+            pendingExportText = null
+            result.error("file_error", t.message, null)
+        }
+    }
+
+    private fun exportText(args: Map<*, *>, result: MethodChannel.Result) {
+        val name = (args["fileName"] as? String)?.takeIf { it.isNotBlank() }
+            ?: "spotilark-backup.json"
+        val text = args["text"] as? String ?: ""
+        beginFileIntent(
+            Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json")
+                .putExtra(Intent.EXTRA_TITLE, name),
+            reqExportText,
+            result,
+            text
+        )
+    }
+
+    private fun importText(result: MethodChannel.Result) {
+        beginFileIntent(
+            Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*")
+                .putExtra(
+                    Intent.EXTRA_MIME_TYPES,
+                    arrayOf("application/json", "text/plain")
+                ),
+            reqImportText,
+            result
+        )
+    }
+
+    private fun pickImageCopy(result: MethodChannel.Result) {
+        beginFileIntent(
+            Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/*"),
+            reqPickCover,
+            result
+        )
+    }
+
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != reqExportText &&
+            requestCode != reqImportText &&
+            requestCode != reqPickCover
+        ) return
+
+        val result = pendingFileResult
+        val exportText = pendingExportText
+        pendingFileResult = null
+        pendingExportText = null
+        if (result == null) return
+
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.success(if (requestCode == reqExportText) false else null)
+            return
+        }
+
+        when (requestCode) {
+            reqExportText -> Thread {
+                try {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write((exportText ?: "").toByteArray(Charsets.UTF_8))
+                    } ?: throw IllegalStateException("Cannot open output.")
+                    runOnUiThread { result.success(true) }
+                } catch (t: Throwable) {
+                    runOnUiThread {
+                        result.error("file_write", t.message, null)
+                    }
+                }
+            }.start()
+
+            reqImportText -> Thread {
+                try {
+                    val text = contentResolver.openInputStream(uri)?.use { input ->
+                        input.bufferedReader(Charsets.UTF_8).readText()
+                    }
+                    runOnUiThread { result.success(text) }
+                } catch (t: Throwable) {
+                    runOnUiThread {
+                        result.error("file_read", t.message, null)
+                    }
+                }
+            }.start()
+
+            reqPickCover -> Thread {
+                try {
+                    val mime = contentResolver.getType(uri) ?: "image/jpeg"
+                    val ext = when {
+                        mime.contains("png") -> "png"
+                        mime.contains("webp") -> "webp"
+                        mime.contains("gif") -> "gif"
+                        else -> "jpg"
+                    }
+                    val dir = File(filesDir, "covers")
+                    if (!dir.exists() && !dir.mkdirs()) {
+                        throw IllegalStateException("Cannot create cover folder.")
+                    }
+                    val file = File(
+                        dir,
+                        "cover_${System.currentTimeMillis()}.$ext"
+                    )
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        file.outputStream().use { output -> input.copyTo(output) }
+                    } ?: throw IllegalStateException("Cannot open image.")
+                    runOnUiThread { result.success(file.absolutePath) }
+                } catch (t: Throwable) {
+                    runOnUiThread {
+                        result.error("file_copy", t.message, null)
+                    }
+                }
+            }.start()
+        }
+    }
+
+    private fun openEmail(to: String, subject: String, body: String) {
+        val intent = Intent(Intent.ACTION_SENDTO).apply {
+            data = Uri.parse("mailto:$to")
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Throwable) {
+            // No mail app — the Settings row's snackbar explains the fallback.
+        }
+    }
+
+    private fun openUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Throwable) {
+            // Best effort.
+        }
+    }
+
+    private fun shareText(subject: String, text: String) {
+        try {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            startActivity(Intent.createChooser(send, subject))
+        } catch (_: Throwable) {
+            // No share target — Settings offers Copy diagnostics as a fallback.
+        }
+    }
+
     // ── Scan ───────────────────────────────────────────────────────────────
 
     /**
@@ -398,6 +632,98 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
         }.start()
+    }
+
+    /**
+     * Updates the user-editable MediaStore row for one audio file. MediaStore
+     * is the library index, not the file's ID3/Vorbis tag block: on Android 10+
+     * apps may only modify rows they own, so a SecurityException is surfaced
+     * to Dart instead of being silently swallowed. The next scan keeps these
+     * values because the scanner reads the same columns.
+     */
+    private fun updateAudioTags(args: Map<*, *>, result: MethodChannel.Result) {
+        val id = (args["id"] as? Number)?.toLong()
+            ?: throw IllegalArgumentException("Missing track id")
+        val values = ContentValues()
+        (args["title"] as? String)?.let {
+            values.put(MediaStore.Audio.Media.TITLE, it)
+        }
+        (args["artist"] as? String)?.let {
+            values.put(MediaStore.Audio.Media.ARTIST, it)
+        }
+        (args["album"] as? String)?.let {
+            values.put(MediaStore.Audio.Media.ALBUM, it)
+        }
+        if (args.containsKey("year")) {
+            val year = (args["year"] as? Number)?.toInt()
+            if (year == null) values.putNull(MediaStore.Audio.Media.YEAR)
+            else values.put(MediaStore.Audio.Media.YEAR, year)
+        }
+        if (args.containsKey("trackNumber")) {
+            val track = (args["trackNumber"] as? Number)?.toInt()
+            if (track == null) values.putNull(MediaStore.Audio.Media.TRACK)
+            else values.put(MediaStore.Audio.Media.TRACK, track)
+        }
+        if (values.size() == 0) {
+            result.success(false)
+            return
+        }
+        val uri = ContentUris.withAppendedId(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            id
+        )
+        try {
+            result.success(contentResolver.update(uri, values, null, null) > 0)
+        } catch (se: SecurityException) {
+            result.error(
+                "SECURITY",
+                "Android does not allow Spotilark to edit this file's library tags.",
+                null
+            )
+        }
+    }
+
+    /**
+     * Sets the full audio file as the default ringtone. Android treats
+     * WRITE_SETTINGS as a special permission: when it is missing we open the
+     * per-app grant screen and let Dart tell the user to try again.
+     *
+     * Trimming is deliberately not faked here. Cutting MP3/AAC without a full
+     * decode+re-encode stack is not something MediaMuxer can do, so v1 sets
+     * the full track and leaves trimming for the later audio-editor work.
+     */
+    private fun setRingtone(id: Long, result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            !Settings.System.canWrite(this)
+        ) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                Uri.parse("package:$packageName")
+            )
+            try {
+                startActivity(intent)
+                result.success("permission")
+            } catch (t: Throwable) {
+                result.error("ringtone_settings", t.message, null)
+            }
+            return
+        }
+        val uri = ContentUris.withAppendedId(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            id
+        )
+        try {
+            RingtoneManager.setActualDefaultRingtoneUri(
+                this,
+                RingtoneManager.TYPE_RINGTONE,
+                uri
+            )
+            result.success("ok")
+        } catch (se: SecurityException) {
+            result.success("permission")
+        } catch (t: Throwable) {
+            result.error("ringtone_error", t.message, null)
+        }
     }
 
     // ── Video scan (M4) ────────────────────────────────────────────────────

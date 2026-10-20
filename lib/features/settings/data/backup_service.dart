@@ -1,0 +1,321 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+
+import '../../../core/db/app_database.dart';
+
+/// Versioned, human-readable local backup. Everything stays on the device:
+/// the JSON is written through Android's Storage Access Framework.
+///
+/// What is included:
+///  - the full track table (so playlists keep their names/artists if the
+///    library has not been rescanned yet),
+///  - playlists with their member order,
+///  - favorites / recents / hidden / listening counters,
+///  - every app setting except the active sleep timer and the one-time
+///    notification prompt marker.
+///
+/// Track ids are MediaStore ids. A backup is therefore a same-device restore
+/// (after an uninstall, or before a risky update), not a cross-device sync.
+class BackupService {
+  BackupService(this._db);
+
+  final AppDatabase _db;
+
+  static const format = 'spotilark-backup';
+  static const version = 1;
+
+  Future<String> exportJson() async {
+    final trackRows = await _db.select(_db.tracks).get();
+    final playlistRows = await _db.select(_db.playlists).get();
+    final memberRows =
+        await (_db.select(_db.playlistTracks)..orderBy([
+              (pt) => OrderingTerm(expression: pt.playlistId),
+              (pt) => OrderingTerm(expression: pt.position),
+            ]))
+            .get();
+    final settingRows = await _db.select(_db.appSettings).get();
+
+    final members = <int, List<int>>{};
+    for (final row in memberRows) {
+      members.putIfAbsent(row.playlistId, () => []).add(row.trackId);
+    }
+
+    final payload = <String, Object?>{
+      'format': format,
+      'version': version,
+      'exportedAt': DateTime.now().toUtc().toIso8601String(),
+      'tracks': trackRows.map(_trackToJson).toList(growable: false),
+      'playlists': [
+        for (final playlist in playlistRows)
+          {
+            'name': playlist.name,
+            'createdAtMs': playlist.createdAtMs,
+            'coverPath': playlist.coverPath,
+            'trackIds': members[playlist.id] ?? const <int>[],
+          },
+      ],
+      'settings': {for (final row in settingRows) row.key: row.value},
+    };
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  /// Restores a backup produced by [exportJson]. Existing tracks are merged
+  /// (only user-state columns change, never title/path/scan metadata); missing
+  /// tracks are inserted so the restored playlists are not empty. A playlist
+  /// with the same name is reused rather than duplicated.
+  Future<RestoreSummary> restoreJson(String text) async {
+    final decoded = jsonDecode(text);
+    if (decoded is! Map) {
+      throw const BackupFormatException('The selected file is not a backup.');
+    }
+    final root = Map<String, Object?>.fromEntries(
+      decoded.entries.map((e) => MapEntry(e.key.toString(), e.value)),
+    );
+    if (root['format'] != format) {
+      throw const BackupFormatException('This is not a Spotilark backup file.');
+    }
+    final fileVersion = root['version'];
+    if (fileVersion is! int || fileVersion > version) {
+      throw const BackupFormatException(
+        'This backup was made by a newer version of Spotilark.',
+      );
+    }
+
+    final tracks = _listOfMaps(root['tracks'], 'tracks');
+    final playlists = _listOfMaps(root['playlists'], 'playlists');
+    final settings = root['settings'] is Map
+        ? Map<String, Object?>.fromEntries(
+            (root['settings'] as Map).entries.map(
+              (e) => MapEntry(e.key.toString(), e.value),
+            ),
+          )
+        : const <String, Object?>{};
+
+    var restoredTracks = 0;
+    var restoredPlaylists = 0;
+    var restoredSettings = 0;
+
+    await _db.transaction(() async {
+      final existing = await _db.select(_db.tracks).get();
+      final existingIds = existing.map((t) => t.id).toSet();
+
+      for (final row in tracks) {
+        final id = _int(row['id']);
+        final title = _string(row['title']);
+        if (id == null || title == null || title.isEmpty) continue;
+        if (existingIds.contains(id)) {
+          await (_db.update(_db.tracks)..where((t) => t.id.equals(id))).write(
+            TracksCompanion(
+              isFavorite: Value(_bool(row['isFavorite'])),
+              favoritedAtMs: Value(_int(row['favoritedAtMs']) ?? 0),
+              lastPlayedAtMs: Value(_int(row['lastPlayedAtMs']) ?? 0),
+              listenedMs: Value(_int(row['listenedMs']) ?? 0),
+              isUserHidden: Value(_bool(row['isUserHidden'])),
+              isHiddenSuppressed: Value(_bool(row['isHiddenSuppressed'])),
+              playCount: Value(_int(row['playCount']) ?? 0),
+            ),
+          );
+        } else {
+          await _db
+              .into(_db.tracks)
+              .insertOnConflictUpdate(
+                TracksCompanion.insert(
+                  id: Value(id),
+                  title: title,
+                  artist: Value(_string(row['artist']) ?? ''),
+                  album: Value(_string(row['album']) ?? ''),
+                  albumId: Value(_int(row['albumId'])),
+                  albumArtist: Value(_string(row['albumArtist'])),
+                  durationMs: Value(_int(row['durationMs']) ?? 0),
+                  trackNumber: Value(_int(row['trackNumber'])),
+                  year: Value(_int(row['year'])),
+                  genre: Value(_string(row['genre'])),
+                  sizeBytes: Value(_int(row['sizeBytes']) ?? 0),
+                  dateAddedSec: Value(_int(row['dateAddedSec']) ?? 0),
+                  dateModifiedSec: Value(_int(row['dateModifiedSec']) ?? 0),
+                  mimeType: Value(_string(row['mimeType']) ?? 'audio/mpeg'),
+                  bitrate: Value(_int(row['bitrate'])),
+                  isVideo: Value(_bool(row['isVideo'])),
+                  folderPath: Value(_string(row['folderPath']) ?? ''),
+                  fileName: Value(_string(row['fileName']) ?? ''),
+                  isHidden: Value(_bool(row['isHidden'])),
+                  isUserHidden: Value(_bool(row['isUserHidden'])),
+                  playCount: Value(_int(row['playCount']) ?? 0),
+                  isFavorite: Value(_bool(row['isFavorite'])),
+                  favoritedAtMs: Value(_int(row['favoritedAtMs']) ?? 0),
+                  lastPlayedAtMs: Value(_int(row['lastPlayedAtMs']) ?? 0),
+                  listenedMs: Value(_int(row['listenedMs']) ?? 0),
+                  isHiddenSuppressed: Value(_bool(row['isHiddenSuppressed'])),
+                ),
+              );
+        }
+        restoredTracks++;
+      }
+
+      for (final row in playlists) {
+        final name = _string(row['name']);
+        if (name == null || name.isEmpty) continue;
+
+        final matches = await (_db.select(
+          _db.playlists,
+        )..where((p) => p.name.equals(name))).get();
+        int playlistId;
+        if (matches.isNotEmpty) {
+          playlistId = matches.first.id;
+        } else {
+          playlistId = await _db
+              .into(_db.playlists)
+              .insert(
+                PlaylistsCompanion.insert(
+                  name: name,
+                  createdAtMs: Value(
+                    _int(row['createdAtMs']) ??
+                        DateTime.now().millisecondsSinceEpoch,
+                  ),
+                  coverPath: Value(_existingPath(_string(row['coverPath']))),
+                ),
+              );
+          restoredPlaylists++;
+        }
+
+        final ids = (row['trackIds'] is List)
+            ? (row['trackIds'] as List)
+                  .map((v) => v is num ? v.toInt() : null)
+                  .whereType<int>()
+                  .toList(growable: false)
+            : const <int>[];
+        if (ids.isEmpty) continue;
+
+        final already = await (_db.select(
+          _db.playlistTracks,
+        )..where((pt) => pt.playlistId.equals(playlistId))).get();
+        final present = already.map((pt) => pt.trackId).toSet();
+        var position = already.isEmpty
+            ? 0
+            : already.map((pt) => pt.position).reduce((a, b) => a > b ? a : b) +
+                  1;
+
+        for (final trackId in ids) {
+          if (present.contains(trackId)) continue;
+          await _db
+              .into(_db.playlistTracks)
+              .insert(
+                PlaylistTracksCompanion.insert(
+                  playlistId: playlistId,
+                  trackId: trackId,
+                  position: Value(position++),
+                ),
+              );
+        }
+      }
+
+      for (final entry in settings.entries) {
+        if (entry.key == 'sleep.timer' ||
+            entry.key == 'settings.notifications.asked') {
+          continue;
+        }
+        var value = entry.value;
+        // The wallpaper is an app-private copied file. After an uninstall the
+        // path is stale, so restore it only if that copy still exists.
+        if (entry.key == 'settings.theme.wallpaper') {
+          value = _existingPath(value is String ? value : null);
+          if (value == null) continue;
+        }
+        if (value is! String) continue;
+        await _db
+            .into(_db.appSettings)
+            .insertOnConflictUpdate(
+              AppSettingsCompanion.insert(key: entry.key, value: value),
+            );
+        restoredSettings++;
+      }
+    });
+
+    return RestoreSummary(
+      tracks: restoredTracks,
+      playlists: restoredPlaylists,
+      settings: restoredSettings,
+    );
+  }
+
+  static Map<String, Object?> _trackToJson(Track track) => {
+    'id': track.id,
+    'title': track.title,
+    'artist': track.artist,
+    'album': track.album,
+    'albumId': track.albumId,
+    'albumArtist': track.albumArtist,
+    'durationMs': track.durationMs,
+    'trackNumber': track.trackNumber,
+    'year': track.year,
+    'genre': track.genre,
+    'sizeBytes': track.sizeBytes,
+    'dateAddedSec': track.dateAddedSec,
+    'dateModifiedSec': track.dateModifiedSec,
+    'mimeType': track.mimeType,
+    'bitrate': track.bitrate,
+    'isVideo': track.isVideo,
+    'folderPath': track.folderPath,
+    'fileName': track.fileName,
+    'isHidden': track.isHidden,
+    'isUserHidden': track.isUserHidden,
+    'playCount': track.playCount,
+    'isFavorite': track.isFavorite,
+    'favoritedAtMs': track.favoritedAtMs,
+    'lastPlayedAtMs': track.lastPlayedAtMs,
+    'listenedMs': track.listenedMs,
+    'isHiddenSuppressed': track.isHiddenSuppressed,
+  };
+
+  static List<Map<String, Object?>> _listOfMaps(Object? value, String field) {
+    if (value == null) return const [];
+    if (value is! List) {
+      throw BackupFormatException('Backup field "$field" is malformed.');
+    }
+    return [
+      for (final item in value)
+        if (item is Map)
+          Map<String, Object?>.fromEntries(
+            item.entries.map((e) => MapEntry(e.key.toString(), e.value)),
+          ),
+    ];
+  }
+
+  static int? _int(Object? value) => value is num ? value.toInt() : null;
+
+  static bool _bool(Object? value) => value == true;
+
+  static String? _string(Object? value) => value is String ? value : null;
+
+  static String? _existingPath(String? path) {
+    if (path == null || path.isEmpty) return null;
+    try {
+      return File(path).existsSync() ? path : null;
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+class RestoreSummary {
+  const RestoreSummary({
+    required this.tracks,
+    required this.playlists,
+    required this.settings,
+  });
+
+  final int tracks;
+  final int playlists;
+  final int settings;
+}
+
+class BackupFormatException implements Exception {
+  const BackupFormatException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}

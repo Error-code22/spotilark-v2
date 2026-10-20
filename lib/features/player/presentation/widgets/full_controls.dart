@@ -12,15 +12,19 @@ class FullControls extends StatelessWidget {
   const FullControls({
     super.key,
     required this.isPlaying,
+    required this.isFavorite,
     required this.onPlayPause,
     required this.onNext,
     required this.onPrevious,
+    required this.onToggleFavorite,
   });
 
   final bool isPlaying;
+  final bool isFavorite;
   final VoidCallback onPlayPause;
   final VoidCallback onNext;
   final VoidCallback onPrevious;
+  final VoidCallback onToggleFavorite;
 
   @override
   Widget build(BuildContext context) {
@@ -29,6 +33,16 @@ class FullControls extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
+        IconButton(
+          key: const ValueKey('like-button'),
+          onPressed: onToggleFavorite,
+          iconSize: 28,
+          icon: Icon(
+            isFavorite ? Icons.favorite : Icons.favorite_border,
+            color: isFavorite ? scheme.primary : scheme.onSurface,
+          ),
+        ),
+        const SizedBox(width: 8),
         PressScale(
           onTap: onPrevious,
           child: Padding(

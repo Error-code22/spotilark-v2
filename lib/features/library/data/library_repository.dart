@@ -28,6 +28,7 @@ class LibraryRepository {
   /// means the video rows soft-delete on the next rescan.
   Future<ScanOutcome> rescan({
     void Function(int done, int total)? onProgress,
+    int minAudioDurationMs = 0,
   }) async {
     // 1. Permission gate.
     var granted = await _channel.hasAudioPermission();
@@ -56,8 +57,24 @@ class LibraryRepository {
 
     // 3. Map to drift companions. Keep this mapping in ONE place so the
     //    schema and the scanner can't drift apart silently.
+    // Scan filter: short audio clips are left out of this write, so
+    // applyScan soft-deletes them. Changing the filter back and rescanning
+    // restores them (the files never left the device). Unknown durations are
+    // kept — MediaStore occasionally omits them, and losing a real song is
+    // worse than showing a short one.
+    final keptAudio = minAudioDurationMs <= 0
+        ? rows
+        : rows
+              .where(
+                (r) =>
+                    r.durationMs == null ||
+                    r.durationMs == 0 ||
+                    r.durationMs! >= minAudioDurationMs,
+              )
+              .toList(growable: false);
+
     final companions = [
-      ...rows.map(_toCompanion),
+      ...keptAudio.map(_toCompanion),
       ...videos.map(_videoToCompanion),
     ];
 
@@ -114,6 +131,44 @@ class LibraryRepository {
   Future<void> removePlaylistTrack(int playlistId, int trackId) =>
       _db.removePlaylistTrack(playlistId, trackId);
 
+  /// v7 manual arrange: persist the drag order in one transaction.
+  Future<void> reorderPlaylistTracks(int playlistId, List<int> orderedIds) =>
+      _db.reorderPlaylistTracks(playlistId, orderedIds);
+
+  Future<void> setPlaylistCover(int id, String? path) =>
+      _db.setPlaylistCover(id, path);
+
+  // ── v7 smart lists: favorites / recents / hidden files ──────────────────
+
+  Stream<Track?> watchTrack(int id) => _db.watchTrack(id);
+
+  Stream<List<Track>> watchFavoriteTracks() => _db.watchFavoriteTracks();
+
+  Stream<List<Track>> watchRecentlyPlayed({int limit = 100}) =>
+      _db.watchRecentlyPlayed(limit: limit);
+
+  Future<void> setTrackFavorite(int id, {required bool favorite}) =>
+      _db.setTrackFavorite(id, favorite: favorite);
+
+  Future<void> setTracksFavorite(List<int> ids, {required bool favorite}) =>
+      _db.setTracksFavorite(ids, favorite: favorite);
+
+  Stream<List<Track>> watchHiddenTracks() => _db.watchHiddenTracks();
+
+  Stream<int> watchHiddenFileCount() => _db.watchHiddenFileCount();
+
+  Future<void> setHiddenSuppressed(int id, {required bool suppressed}) =>
+      _db.setHiddenSuppressed(id, suppressed: suppressed);
+
+  Stream<List<Track>> watchUserHiddenTracks() => _db.watchUserHiddenTracks();
+
+  Future<void> restoreUserHiddenTrack(int id) => _db.restoreUserHiddenTrack(id);
+
+  Future<ListeningStats> readListeningStats() => _db.readListeningStats();
+
+  Future<void> recordListened(int trackId, int deltaMs) =>
+      _db.recordListened(trackId, deltaMs);
+
   // ── M8c passthroughs (user-removed "deleted" tracks) ────────────────────
 
   /// Multi-select delete = hide from the library, never a MediaStore write.
@@ -127,6 +182,42 @@ class LibraryRepository {
 
   /// Play counting hook (wired into the audio handler in `main()`).
   Future<void> recordPlay(int trackId) => _db.recordPlay(trackId);
+
+  /// Writes MediaStore first, then the local mirror. A security rejection
+  /// throws before the DB changes, so the UI never shows an edit the system
+  /// refused.
+  Future<void> updateTrackTags(
+    int id, {
+    required String title,
+    required String artist,
+    required String album,
+    required int? year,
+    required int? trackNumber,
+    required bool clearYear,
+    required bool clearTrackNumber,
+  }) async {
+    final updated = await _channel.updateAudioTags(
+      id: id,
+      title: title,
+      artist: artist,
+      album: album,
+      year: year,
+      trackNumber: trackNumber,
+      clearYear: clearYear,
+      clearTrackNumber: clearTrackNumber,
+    );
+    if (!updated) {
+      throw StateError('MediaStore no longer contains this song.');
+    }
+    await _db.updateTrackTags(
+      id,
+      title: title,
+      artist: artist,
+      album: album,
+      year: year,
+      trackNumber: trackNumber,
+    );
+  }
 
   /// Shows the Android 13+ video permission dialog (Videos tab grant button).
   Future<bool> requestVideoPermission() => _channel.requestVideoPermission();

@@ -120,6 +120,49 @@ class MediaStoreChannel {
   Future<Uint8List?> getVideoThumb(int videoId) async {
     return await _channel.invokeMethod<Uint8List>('videoThumb', videoId);
   }
+
+  /// Writes the user-editable columns of one MediaStore audio row.
+  ///
+  /// Android may reject edits to files the app does not own (Android 10+
+  /// scoped storage); that arrives as a [PlatformException] with code
+  /// `SECURITY` and the editor surfaces it. Returns false when MediaStore
+  /// reports that nothing matched the id.
+  Future<bool> updateAudioTags({
+    required int id,
+    String? title,
+    String? artist,
+    String? album,
+    int? year,
+    int? trackNumber,
+    bool clearYear = false,
+    bool clearTrackNumber = false,
+  }) async {
+    final args = <String, Object?>{'id': id};
+    if (title != null) args['title'] = title;
+    if (artist != null) args['artist'] = artist;
+    if (album != null) args['album'] = album;
+    if (clearYear) {
+      args['year'] = null;
+    } else if (year != null) {
+      args['year'] = year;
+    }
+    if (clearTrackNumber) {
+      args['trackNumber'] = null;
+    } else if (trackNumber != null) {
+      args['trackNumber'] = trackNumber;
+    }
+    return await _channel.invokeMethod<bool>('updateAudioTags', args) ?? false;
+  }
+
+  /// Sets the full song as the system ringtone.
+  ///
+  /// Returns `ok`, `permission` (Android's Modify system settings screen was
+  /// opened), or `not_found`. Trimming is not performed: cutting compressed
+  /// audio needs a decoder/encoder, which v1 does not ship.
+  Future<String> setRingtone(int id) async {
+    return await _channel.invokeMethod<String>('setRingtone', id) ??
+        'not_found';
+  }
 }
 
 /// One video row from [MediaStoreChannel.scanVideo].

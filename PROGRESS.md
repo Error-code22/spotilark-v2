@@ -1480,3 +1480,94 @@ clean. Dart-only.
 
 **Next:** rebuild/reinstall; the video checklist now starts in portrait and
 uses Rotate to reach landscape.
+
+## Session 29 — v1 feature close-out (offline freeze)
+
+**Scope.** Finished suggested-order items 1–5 without starting the online
+version. Point 5 is treated as the offline-build boundary.
+
+**Data (schema v7).** Tracks gain `isFavorite`/`favoritedAtMs`,
+`lastPlayedAtMs`, `listenedMs` and `isHiddenSuppressed`; playlists gain
+`coverPath`. Migration + generated drift code are in. A rescan never clears
+favorites, recents, listening totals or user-hidden state; restored scanner
+hidden files flow back through the normal feeds.
+
+**Library / playback.**
+
+- Liked songs and Recently played smart lists; favorite heart in the player and
+  multi-select Like.
+- Per-track action sheet shared by every song surface: play now / next / queue,
+  like, add to playlist, media info, set as ringtone, go to album/artist/folder,
+  remove from playlist, hide.
+- Queue drag reorder, remove one, clear, play-next, save-as-playlist.
+- Playlist drag arrange (persisted), custom cover picker, cover/rename/delete
+  sheet, add-songs flow.
+- Playback speed persists; the restore no longer runs inside provider `build`
+  (render-only tests never touch drift).
+- Search now also matches folder paths and file names.
+
+**Recovery / insight.**
+
+- Versioned JSON backup export/import through SAF (`spotilark/files`), covering
+  tracks, playlists/member order, likes, recents, hidden state, play/listening
+  counts and settings. Same-device merge; local scan metadata wins.
+- Removed songs (user-hidden) screen with per-item restore, scanner-hidden vault,
+  and Listening stats (plays, listened time, library duration).
+- Media info screen extended with “Edit library tags” (title/artist/album/year/
+  track) writing MediaStore first, then the local mirror. Security rejections
+  are shown, not swallowed.
+- “Set as ringtone” sets the full track and opens Android’s Modify-system-
+  settings screen when needed.
+
+**Experience.**
+
+- Landscape full player: two-column artwork + transport, same providers and
+  panels; landscape panels start below the status bar.
+- Theme sheet adds app font size (90–120%, multiplied by Android accessibility
+  scaling) and an expanded-player wallpaper (SAF image copied app-private).
+- Three-card first-run onboarding; existing installs never flash it.
+- Scan filter (off/15 s/30 s/1 min/2 min) + “Rescan now”; short files stay on
+  the device and come back when lowered.
+- Drift-safe pref restores: speed/font/wallpaper/scan/onboarding are restored
+  once by the app root, not from provider `build` (keeps widget tests DB-free).
+
+**Final review fixes.**
+
+- Play counting now guards on the track id, not the queue index. Reorder,
+  insert and remove shift indices without changing the song; the old guard
+  would have counted the current song again on each queue edit.
+- Queue mutations reset the listening accumulator before the engine call, and
+  current-index announcements wait until the audio_service mirror is updated,
+  so events during a reorder/remove cannot show (or count) the wrong row.
+- The action sheet keeps optimistic local like state, so liking from the open
+  sheet updates its label in place (and reverts with a snackbar on failure).
+- Restored font scale snaps to a segmented-control preset; a hand-edited or
+  backup-imported 1.05 can no longer leave the theme sheet with no selection.
+  A wallpaper path that no longer exists is ignored at restore time.
+- The scan sheet is scroll-controlled, and onboarding cards scroll in a short
+  landscape viewport instead of overflowing.
+
+**Tests.** 171/171, `flutter analyze` clean. New coverage:
+`backup_service_test` (round-trip, merge, future-version rejection),
+`v7_features_test` (likes, recents, hidden override, arrange/cover, stats, tag
+mirror, rescan preservation), `scan_filter_test` (short files excluded and
+restored), `track_action_sheet_test` (in-place like toggle),
+`onboarding_test` (restore gate, page flow, landscape scroll), folder/file
+search, landscape player, and scan-filter persistence. Player-shell tests now
+run with a phone-shaped TestFlutterView; the default 800x600 test surface is
+landscape and would otherwise exercise the new landscape branch.
+
+**Deliberate v1 limits (documented in PLAN §8.3).** Tag edits update MediaStore,
+not embedded ID3/Vorbis blocks; files owned by other apps may be rejected.
+Ringtone trimming is deferred (full track only). Gapless is ExoPlayer-owned;
+there is no crossfade or fake toggle. Backup is same-device; app-private
+covers/wallpaper survive only while the copied file exists. UI is English-only.
+
+**Not verified here.** Kotlin changes (`updateAudioTags`, `setRingtone`, SAF)
+have not been compiled on this side. Device pass must cover: onboarding, music
+player rotate/collapse, player wallpaper + font scaling, scan filter/rescan,
+tag edit success and security rejection, ringtone permission flow, backup
+export/import, and the existing video portrait/Rotate checklist.
+
+**Next:** commit, user runs `flutter build apk --release` (keystore required),
+then the full device/UI pass before any online-version work.

@@ -8,6 +8,7 @@ import '../../playback/data/playback_providers.dart';
 import '../data/library_providers.dart';
 import 'widgets/album_art.dart';
 import 'widgets/song_tile.dart';
+import 'widgets/track_action_sheet.dart';
 
 /// One detail screen for all three group types (Lark's
 /// `ArtistPlaylistFragment` / `AlbumPlaylistFragment` / `AudioFilesFragment`):
@@ -39,11 +40,8 @@ class GroupTracksScreen extends ConsumerWidget {
           IconButton(
             tooltip: 'Shuffle play',
             icon: const Icon(Icons.shuffle),
-            onPressed: () => playTracks(
-              ref,
-              tracks.value ?? const [],
-              shuffle: true,
-            ),
+            onPressed: () =>
+                playTracks(ref, tracks.value ?? const [], shuffle: true),
           ),
           IconButton(
             tooltip: 'Play all',
@@ -96,10 +94,9 @@ class GroupTracksScreen extends ConsumerWidget {
                             Text(
                               '${list.length} '
                               '${list.length == 1 ? 'song' : 'songs'}',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyMedium
-                                  ?.copyWith(color: accent),
+                              style: Theme.of(
+                                context,
+                              ).textTheme.bodyMedium?.copyWith(color: accent),
                             ),
                           ],
                         ),
@@ -110,7 +107,8 @@ class GroupTracksScreen extends ConsumerWidget {
               }
 
               final track = list[index - 1];
-              final isCurrent = nowPlaying != null &&
+              final isCurrent =
+                  nowPlaying != null &&
                   nowPlaying.id ==
                       PlaybackHandler.sourceForTrackId(track.id).toString();
 
@@ -120,6 +118,11 @@ class GroupTracksScreen extends ConsumerWidget {
                 isPlaying: isCurrent,
                 playing: playing,
                 onTap: () => playTracks(ref, list, startIndex: index - 1),
+                onLongPress: () => showTrackActionSheet(context, ref, track),
+                trailing: IconButton(
+                  icon: const Icon(Icons.more_vert),
+                  onPressed: () => showTrackActionSheet(context, ref, track),
+                ),
               );
             },
           );
