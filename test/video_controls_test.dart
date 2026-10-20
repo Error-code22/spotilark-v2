@@ -17,35 +17,37 @@ VideoControlsOverlay _overlay({
   bool locked = false,
   bool canGoPrevious = true,
   bool canGoNext = false,
-}) =>
-    VideoControlsOverlay(
-      title: title,
-      position: position,
-      duration: duration,
-      isPlaying: isPlaying,
-      rate: rate,
-      locked: locked,
-      canGoPrevious: canGoPrevious,
-      canGoNext: canGoNext,
-      onBack: () => log.add('back'),
-      onPlayPause: () => log.add('playPause'),
-      onPrevious: () => log.add('prev'),
-      onNext: () => log.add('next'),
-      onRateCycle: () => log.add('rate'),
-      onLock: () => log.add('lock'),
-      onUnlock: () => log.add('unlock'),
-      onSeekStart: (d) => log.add('seekStart:${d.inSeconds}'),
-      onSeekUpdate: (d) => log.add('seekUpdate:${d.inSeconds}'),
-      onSeekEnd: (d) => log.add('seekEnd:${d.inSeconds}'),
-    );
+}) => VideoControlsOverlay(
+  title: title,
+  position: position,
+  duration: duration,
+  isPlaying: isPlaying,
+  rate: rate,
+  locked: locked,
+  canGoPrevious: canGoPrevious,
+  canGoNext: canGoNext,
+  onBack: () => log.add('back'),
+  onPlayPause: () => log.add('playPause'),
+  onPrevious: () => log.add('prev'),
+  onNext: () => log.add('next'),
+  onRateCycle: () => log.add('rate'),
+  onRotate: () => log.add('rotate'),
+  onMore: () => log.add('more'),
+  onLock: () => log.add('lock'),
+  onUnlock: () => log.add('unlock'),
+  onSeekStart: (d) => log.add('seekStart:${d.inSeconds}'),
+  onSeekUpdate: (d) => log.add('seekUpdate:${d.inSeconds}'),
+  onSeekEnd: (d) => log.add('seekEnd:${d.inSeconds}'),
+);
 
 Future<void> _pump(WidgetTester tester, VideoControlsOverlay overlay) async {
   await tester.pumpWidget(MaterialApp(home: Scaffold(body: overlay)));
 }
 
 void main() {
-  testWidgets('head + bottom rows: title, m:ss labels, speed chip, bounds',
-      (tester) async {
+  testWidgets('head + bottom rows: title, m:ss labels, speed chip, bounds', (
+    tester,
+  ) async {
     final log = <String>[];
     await _pump(tester, _overlay(log: log));
 
@@ -74,20 +76,19 @@ void main() {
     expect(log, ['back', 'playPause', 'rate', 'lock']);
   });
 
-  testWidgets('paused shows the play icon; fractional speed renders verbatim',
-      (tester) async {
+  testWidgets('paused shows the play icon; fractional speed renders verbatim', (
+    tester,
+  ) async {
     final log = <String>[];
-    await _pump(
-      tester,
-      _overlay(log: log, isPlaying: false, rate: 0.75),
-    );
+    await _pump(tester, _overlay(log: log, isPlaying: false, rate: 0.75));
 
     expect(find.byIcon(Icons.play_arrow), findsOneWidget);
     expect(find.text('0.75×'), findsOneWidget); // not rounded to 0.8
   });
 
-  testWidgets('seek slider drags live: start/update/end all report durations',
-      (tester) async {
+  testWidgets('seek slider drags live: start/update/end all report durations', (
+    tester,
+  ) async {
     final log = <String>[];
     await _pump(tester, _overlay(log: log));
 
@@ -97,19 +98,25 @@ void main() {
       const Offset(200, 0),
     );
 
-    expect(log.first, startsWith('seekStart:'),
-        reason: 'onChangeStart anchors the scrub');
-    final updates =
-        log.where((e) => e.startsWith('seekUpdate:')).toList();
+    expect(
+      log.first,
+      startsWith('seekStart:'),
+      reason: 'onChangeStart anchors the scrub',
+    );
+    final updates = log.where((e) => e.startsWith('seekUpdate:')).toList();
     expect(updates, isNotEmpty);
     final target = int.parse(updates.last.split(':').last);
     expect(target, greaterThan(20), reason: 'dragged right of the start');
-    expect(log.last, startsWith('seekEnd:'),
-        reason: 'onChangeEnd commits the scrub');
+    expect(
+      log.last,
+      startsWith('seekEnd:'),
+      reason: 'onChangeEnd commits the scrub',
+    );
   });
 
-  testWidgets('locked: only the unlock pill remains; tapping it reports',
-      (tester) async {
+  testWidgets('locked: only the unlock pill remains; tapping it reports', (
+    tester,
+  ) async {
     final log = <String>[];
     await _pump(tester, _overlay(log: log, locked: true));
 
@@ -125,16 +132,13 @@ void main() {
     expect(log, ['unlock']);
   });
 
-  testWidgets('zero duration (before the first demux): slider disabled',
-      (tester) async {
+  testWidgets('zero duration (before the first demux): slider disabled', (
+    tester,
+  ) async {
     final log = <String>[];
     await _pump(
       tester,
-      _overlay(
-        log: log,
-        position: Duration.zero,
-        duration: Duration.zero,
-      ),
+      _overlay(log: log, position: Duration.zero, duration: Duration.zero),
     );
 
     // formatDuration('') for zero — no labels, and the slider takes no input.

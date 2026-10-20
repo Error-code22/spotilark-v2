@@ -28,6 +28,13 @@ abstract interface class VideoEngine {
   double get rate;
   double get volume;
 
+  /// How frames fit the surface (Lark's iv_more aspect picker): contain =
+  /// Fit, cover = Fill, fill = Stretch. The screen rebuilds its surface after
+  /// [setFit], so production just re-renders media_kit's [Video] with the new
+  /// fit — no engine restart.
+  BoxFit get fit;
+  Future<void> setFit(BoxFit fit);
+
   Future<void> open(String path);
   Future<void> play();
   Future<void> pause();
@@ -79,6 +86,16 @@ class MpvVideoEngine implements VideoEngine {
   @override
   double get volume => _player.state.volume;
 
+  BoxFit _fit = BoxFit.contain;
+
+  @override
+  BoxFit get fit => _fit;
+
+  @override
+  Future<void> setFit(BoxFit fit) async {
+    _fit = fit;
+  }
+
   @override
   Future<void> open(String path) => _player.open(Media(path), play: true);
   @override
@@ -100,11 +117,12 @@ class MpvVideoEngine implements VideoEngine {
 
   @override
   Widget buildSurface() => Video(
-        controller: _controller,
-        controls: NoVideoControls,
-        // Lark preserves the source aspect ratio — letterbox, never crop.
-        fit: BoxFit.contain,
-      );
+    controller: _controller,
+    controls: NoVideoControls,
+    // Default is Lark's source-ratio letterbox; the more sheet can switch
+    // to Fill/Stretch (M8e) without recreating the controller.
+    fit: _fit,
+  );
 }
 
 /// The screen obtains its engine through this factory so tests can inject a

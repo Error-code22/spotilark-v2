@@ -50,16 +50,16 @@ media_kit's). Tests inject a fake through `videoEngineFactoryProvider`
 | `MainProcessVideoPlayerActivity` (landscape, immersive) | `VideoPlayerScreen` — `setPreferredOrientations(landscape*)` + `immersiveSticky` on entry; portrait + manual UI mode on dispose |
 | `iv_back` / `tv_title` | head bar back / 1-line title |
 | `iv_speed` (0.5×…2.0×) | speed chip cycling `kVideoSpeeds` = 0.5/0.75/1.0/1.25/1.5/2.0 |
-| `iv_more` (settings sheet) | **deferred → M8** (with aspect-ratio cycle) |
+| `iv_more` (settings sheet) | **shipped M8e** — aspect-ratio sheet: Fit (contain) / Fill (cover) / Stretch (fill); picking applies live and closes |
 | `iv_play` / `iv_play_previous` / `iv_play_next` | center transport; prev/next grey at list bounds |
 | `pgs_current` / `seekbar` / `pgs_total` | bottom row, live-scrub slider (start/update/end all seek) |
 | `ll_lock` / `ll_unlock` | lock → only the Unlock pill remains (all gestures+controls dead) |
-| `ll_switch_orientation` ("Rotate") | **deferred → M8** (portrait letterboxing needs its own gesture zones) |
+| `ll_switch_orientation` ("Rotate") | **shipped M8e** — landscape ↔ portrait toggle (portrait letterboxed; percentage gesture zones keep working) |
 | `ll_play_as_audio` ("Listen") | **deferred** (needs media-session handoff between engines) |
 | `ll_playlist` ("Queue") | the queue IS the Videos tab's sorted order; sheet **deferred → M8** |
 | gesture overlay (edge swipes, double-tap, drag) | see §4 |
 | `player_error_overlay` | error screen: "Can't play this video" + message + Try again |
-| double-tap preview bubble / arc Lottie ripples | **deferred → M8**; feedback pills carry the same info now |
+| double-tap preview bubble / arc Lottie ripples | **shipped M8e** — edge double-tap seeks ±10 s with an animated arc ripple + label; the gesture pills still carry brightness/volume/scrub |
 
 ## 4. Gesture map (§7.1 "Wiring" line)
 
@@ -70,7 +70,7 @@ media_kit's). Tests inject a fake through `videoEngineFactoryProvider`
 | horizontal drag (anywhere) | live scrub — delta/duration → `engine.seek` |
 | double-tap centre | play/pause |
 | single-tap centre | toggle controls (auto-hide: 4s, only while playing, re-armed by any interaction) |
-| double-tap left/right | **deviation:** Lark does a press-hold 5s-seek with arc ripples; M7 does plain controls toggle on the halves (no accidental seeks). Seek ±10s double-tap + arc painter = M8 polish. |
+| double-tap left/right | **shipped M8e:** ±10 s seek with the arc ripple (left 40% / right 40%; centre 20% stays play/pause). Lark's press-hold 5 s seek remains a deliberate deviation — double-tap is cheaper and discoverable |
 
 Layering: outer `GestureDetector` (drags) wraps an inner one (taps); the
 gesture arena resolves movement→drag, timeout→tap.

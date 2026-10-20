@@ -11,6 +11,7 @@
 // floats over the video. initState hides it; dispose restores it.
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +23,7 @@ import '../../../core/utils/format.dart';
 import '../../playback/data/playback_providers.dart';
 import '../data/video_engine.dart';
 import 'widgets/video_controls.dart';
+import 'widgets/video_more_sheet.dart';
 
 /// Navigation arguments for the /video route: the Videos tab hands over its
 /// full sorted list + index so prev/next walks the tab's own order.
@@ -63,6 +65,16 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   bool _locked = false;
   bool _controlsVisible = true;
+
+  /// M8e — source-aspect mode (iv_more, default = Lark's letterbox) and the
+  /// landscape↔portrait toggle (`ll_switch_orientation`).
+  BoxFit _fit = BoxFit.contain;
+  bool _portrait = false;
+
+  /// M8e — the last double-tap's position decides seek-left / play / seek-right.
+  Offset _lastDoubleTap = Offset.zero;
+  _SeekRipple? _ripple;
+  int _rippleSeq = 0;
 
   Timer? _hideTimer;
   final _subs = <StreamSubscription<dynamic>>[];
@@ -164,9 +176,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     );
     // Brightness was only ever changed by a left-edge gesture.
     unawaited(
-      ScreenBrightness.instance
-          .resetApplicationScreenBrightness()
-          .catchError((_) {}),
+      ScreenBrightness.instance.resetApplicationScreenBrightness().catchError(
+        (_) {},
+      ),
     );
     super.dispose();
   }
@@ -201,8 +213,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   /// (Lark queue behaviour at list end).
   void _skip(int delta) {
     if (widget.args.videos.isEmpty) return;
-    final next =
-        (_index + delta).clamp(0, widget.args.videos.length - 1);
+    final next = (_index + delta).clamp(0, widget.args.videos.length - 1);
     if (next == _index) return;
     setState(() => _index = next);
     _openCurrent();
@@ -218,8 +229,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   void _seekTo(Duration to) {
     final clamped = Duration(
-      milliseconds:
-          to.inMilliseconds.clamp(0, _duration.inMilliseconds),
+      milliseconds: to.inMilliseconds.clamp(0, _duration.inMilliseconds),
     );
     _engine.seek(clamped);
     setState(() => _position = clamped);
@@ -243,9 +253,59 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     }
   }
 
-  // Lark's ll_switch_orientation ("Rotate") lands in M8 polish together
-  // with iv_more (settings sheet): portrait letterboxing needs its own
-  // gesture-zone layout, and M7's scope (PLAN row M7) is landscape playback.
+  // ── M8e: rotate, aspect ratio, double-tap seek ──────────────────────────
+
+  /// Lark's `ll_switch_orientation` ("Rotate"): the screen opens landscape;
+  /// the button flips to portrait letterboxing and back. dispose() always
+  /// restores portrait for the library UI.
+  void _toggleOrientation() {
+    setState(() => _portrait = !_portrait);
+    SystemChrome.setPreferredOrientations(
+      _portrait ? const [DeviceOrientation.portraitUp] : _landscapeOrientations,
+    );
+    _restartHideTimer();
+  }
+
+  void _setFit(BoxFit fit) {
+    setState(() => _fit = fit);
+    _engine.setFit(fit);
+  }
+
+  void _openMore() {
+    // The sheet owns the screen while open; stop the auto-hide timer so the
+    // controls do not vanish behind it, and re-arm when it closes.
+    _hideTimer?.cancel();
+    showVideoMoreSheet(context, fit: _fit, onFit: _setFit).whenComplete(() {
+      if (mounted) _restartHideTimer();
+    });
+  }
+
+  /// Lark's double-tap zones: the 40% edges seek ∓10 s (with the arc ripple);
+  /// the middle 20% keeps M7's play/pause.
+  void _onDoubleTap() {
+    if (_locked) return;
+    final w = MediaQuery.sizeOf(context).width;
+    final x = _lastDoubleTap.dx / w;
+    if (x < 0.4) {
+      _seekBy(const Duration(seconds: -10), forward: false);
+    } else if (x > 0.6) {
+      _seekBy(const Duration(seconds: 10), forward: true);
+    } else {
+      _togglePlayPause();
+    }
+  }
+
+  void _seekBy(Duration delta, {required bool forward}) {
+    _seekTo(_position + delta);
+    setState(() {
+      _ripple = _SeekRipple(forward: forward, seq: ++_rippleSeq);
+    });
+    _restartHideTimer();
+  }
+
+  void _clearRipple() {
+    if (mounted) setState(() => _ripple = null);
+  }
 
   // ── Gestures (§7.1 wiring) ──────────────────────────────────────────────
 
@@ -255,18 +315,18 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     if (_locked) return;
     final w = MediaQuery.sizeOf(context).width;
     final x = d.localPosition.dx / w;
-    _edge = x < _edgeZone
-        ? -1
-        : (x > 1 - _edgeZone ? 1 : 0);
+    _edge = x < _edgeZone ? -1 : (x > 1 - _edgeZone ? 1 : 0);
     if (_edge == -1) {
       // Seed the brightness baseline async; drops the first few updates if
       // the drag beats the channel (a few ms — invisible).
       _startBrightness = -1;
-      unawaited(ScreenBrightness.instance.application
-          .then((b) {
-            if (mounted) setState(() => _startBrightness = b);
-          })
-          .catchError((_) {}));
+      unawaited(
+        ScreenBrightness.instance.application
+            .then((b) {
+              if (mounted) setState(() => _startBrightness = b);
+            })
+            .catchError((_) {}),
+      );
     } else if (_edge == 1) {
       _startVolume = _engine.volume / 100.0;
     }
@@ -279,9 +339,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     if (_edge == -1) {
       if (_startBrightness < 0) return;
       final v = (_startBrightness + delta).clamp(0.0, 1.0);
-      unawaited(ScreenBrightness.instance
-          .setApplicationScreenBrightness(v)
-          .catchError((_) {}));
+      unawaited(
+        ScreenBrightness.instance
+            .setApplicationScreenBrightness(v)
+            .catchError((_) {}),
+      );
       setState(() {
         _indicatorKind = _GestureKind.brightness;
         _indicatorValue = v;
@@ -306,18 +368,19 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     if (_locked || _duration == Duration.zero) return;
     setState(() {
       _indicatorKind = _GestureKind.scrub;
-      _indicatorValue = _position.inMilliseconds /
-          _duration.inMilliseconds;
+      _indicatorValue = _position.inMilliseconds / _duration.inMilliseconds;
     });
   }
 
   void _onHorizontalDragUpdate(DragUpdateDetails d) {
     if (_locked || _duration == Duration.zero) return;
     final w = MediaQuery.sizeOf(context).width;
-    final deltaMs =
-        ((d.primaryDelta ?? 0) / w * _duration.inMilliseconds).round();
-    final target = (_position.inMilliseconds + deltaMs)
-        .clamp(0, _duration.inMilliseconds);
+    final deltaMs = ((d.primaryDelta ?? 0) / w * _duration.inMilliseconds)
+        .round();
+    final target = (_position.inMilliseconds + deltaMs).clamp(
+      0,
+      _duration.inMilliseconds,
+    );
     final to = Duration(milliseconds: target);
     _engine.seek(to);
     setState(() {
@@ -358,9 +421,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
               onTap: () {
                 if (!_locked) _toggleControls();
               },
-              onDoubleTap: () {
-                if (!_locked) _togglePlayPause();
-              },
+              onDoubleTapDown: (d) => _lastDoubleTap = d.localPosition,
+              onDoubleTap: _onDoubleTap,
               child: _error == null
                   ? _engine.buildSurface()
                   : const ColoredBox(color: Colors.black),
@@ -378,7 +440,18 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
               ),
             ),
           if (_indicatorKind != null)
-            Center(child: _GesturePill(kind: _indicatorKind!, value: _indicatorValue)),
+            Center(
+              child: _GesturePill(
+                kind: _indicatorKind!,
+                value: _indicatorValue,
+              ),
+            ),
+          if (_ripple != null)
+            _SeekRippleOverlay(
+              key: ValueKey(_ripple!.seq),
+              forward: _ripple!.forward,
+              onDone: _clearRipple,
+            ),
           if (_error != null)
             _ErrorOverlay(
               message: _error!,
@@ -403,6 +476,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                 onPrevious: () => _skip(-1),
                 onNext: () => _skip(1),
                 onRateCycle: _cycleRate,
+                onRotate: _toggleOrientation,
+                onMore: _openMore,
                 onLock: () => setState(() => _locked = true),
                 onUnlock: () {
                   setState(() {
@@ -446,9 +521,7 @@ class _GesturePill extends StatelessWidget {
         label = '${(value * 100).round()}%';
       case _GestureKind.scrub:
         icon = Icons.fast_forward;
-        label = formatDuration(
-          Duration(milliseconds: (value * 1000).round()),
-        );
+        label = formatDuration(Duration(milliseconds: (value * 1000).round()));
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
@@ -535,4 +608,161 @@ class _ErrorOverlay extends StatelessWidget {
       ),
     );
   }
+}
+
+/// One double-tap ripple in flight. [seq] keys the widget so a second tap
+/// restarts the animation instead of inheriting the first one's progress.
+class _SeekRipple {
+  const _SeekRipple({required this.forward, required this.seq});
+
+  final bool forward;
+  final int seq;
+}
+
+/// Lark's seek ripple: an expanding arc on the tapped side with the ±10 s
+/// label, gone once the 550 ms animation completes. Ignores pointers, so the
+/// gesture surface underneath stays usable while it fades.
+class _SeekRippleOverlay extends StatefulWidget {
+  const _SeekRippleOverlay({
+    super.key,
+    required this.forward,
+    required this.onDone,
+  });
+
+  final bool forward;
+  final VoidCallback onDone;
+
+  @override
+  State<_SeekRippleOverlay> createState() => _SeekRippleOverlayState();
+}
+
+class _SeekRippleOverlayState extends State<_SeekRippleOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 550),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed) widget.onDone();
+    });
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Align(
+        alignment: widget.forward
+            ? Alignment.centerRight
+            : Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 48),
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, _) {
+              final t = _controller.value;
+              return Opacity(
+                opacity: (1 - t).clamp(0.0, 1.0),
+                child: Transform.scale(
+                  scale: 0.8 + 0.45 * Curves.easeOut.transform(t),
+                  child: SizedBox(
+                    width: 96,
+                    height: 96,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        CustomPaint(
+                          size: const Size.square(96),
+                          painter: _ArcPainter(
+                            progress: t,
+                            forward: widget.forward,
+                          ),
+                        ),
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              widget.forward
+                                  ? Icons.fast_forward_rounded
+                                  : Icons.fast_rewind_rounded,
+                              color: Colors.white,
+                              size: 30,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              widget.forward ? '+10s' : '-10s',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A faint full ring plus a bright ~270° sweep that grows with the animation
+/// (direction mirrors the seek). Same information as Lark's Lottie ripple,
+/// without shipping an animation asset.
+class _ArcPainter extends CustomPainter {
+  _ArcPainter({required this.progress, required this.forward});
+
+  final double progress;
+  final bool forward;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = size.shortestSide / 2 - 4;
+
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = Colors.white24,
+    );
+
+    final sweep = 4.7 * Curves.easeOutCubic.transform(progress); // ~270°
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round
+      ..color = Colors.white.withValues(
+        alpha: (1 - progress * 0.5).clamp(0.0, 1.0),
+      );
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      forward ? -math.pi / 2 : math.pi / 2,
+      forward ? sweep : -sweep,
+      false,
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _ArcPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.forward != forward;
 }

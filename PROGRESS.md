@@ -1237,3 +1237,46 @@ half will not exist until rebuilt.
 
 **Next:** M8e (video Rotate / more-sheet aspect ratios / double-tap seek arcs)
 → M9 signed APK (signing config + arm64 `abiFilters`).
+
+## Session 23 - M8e shipped: video rotate, aspect sheet, double-tap seek
+
+**Scope delivered.** The M7 video deferral list is closed; M8 is complete
+(M8a-M8f).
+
+**Rotate.** Head-bar `screen_rotation` button flips `setPreferredOrientations`
+between the M7 landscape pair and `portraitUp`. Portrait is letterboxed by the
+same Stack; the gesture zones are percentages, so no portrait-only layout was
+needed (the M7 note that it would be was conservative). `dispose()` still
+restores portrait + manual system UI.
+
+**Aspect ratio.** `iv_more` opens a dark sheet with Fit / Fill / Stretch
+(`BoxFit.contain / cover / fill`); the active mode is checked, picking one
+applies live and closes. `VideoEngine` gained `fit`/`setFit` — production just
+rebuilds media_kit's `Video` with the new fit (no controller restart or audio
+gap). The sheet pauses the auto-hide timer while open and re-arms it on close.
+
+**Double-tap seek.** `onDoubleTapDown` records the position; left 40% = -10 s,
+right 40% = +10 s, middle 20% = play/pause (M7 behaviour kept). Ripple = a
+550 ms expanding arc painter + rewind/forward glyph + "-10s"/"+10s" on the
+tapped side, `IgnorePointer`, keyed so a second tap restarts it. Lark's
+press-hold 5 s seek stays a deliberate deviation.
+
+**Tests:** 142 → **145/145**. More sheet applies `cover` and carries the check;
+Rotate toggles the captured `SystemChannels.platform` orientation calls; the
+double-tap test asserts `seek:50000` + `-10s` ripple, `seek:60000` + `+10s`,
+ripple auto-hide, and centre pause after hiding the controls.
+`flutter analyze` clean.
+
+### Traps (session 23)
+
+| Area | Trap + fix |
+|---|---|
+| **pumpAndSettle vs the loading spinner** | The spinner animates until the first duration arrives, so settle loops to its 10-minute timeout. Emit a duration first; single pumps elsewhere (M7 rule). |
+| **Centre double-tap hits the transport button** | The play button sits exactly at the screen centre. Hide the controls first (single tap in the clear band under the head, wait out the 300 ms double-tap timeout), then the centre tap reaches the surface. |
+| **Engine seam purity** | `BoxFit` is a Flutter type, not media_kit — the screen and the fake never import media_kit for the fit. |
+
+**Status:** Dart only. No Kotlin/manifest change in M8e; the M8f full rebuild
+still covers everything on the phone.
+
+**Next:** M9 — release signing config + arm64 `abiFilters` (the user runs the
+release build), then v1 device verification.

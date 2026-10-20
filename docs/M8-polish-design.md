@@ -1,9 +1,9 @@
 # M8 — Polish milestone (phased)
 
-_Status: M8a–M8d and M8f shipped (analyze clean, 142/142 tests, commits in
-Sessions 17–22); M8e pending (the most deferrable slice). M8f was carved out by
-the Session-19 scope audit (items that were promised for M8 in PLAN.md but
-appear in no planned phase)._
+_Status: M8a–M8f shipped (analyze clean, 145/145 tests, commits in Sessions
+17–23) — **M8 is complete**. M8f was carved out by the Session-19 scope audit
+(items that were promised for M8 in PLAN.md but appear in no planned phase);
+M8e closed the M7 video deferral list._
 M8a–M8e are all-Dart; M8f adds two small Kotlin system calls (battery
 exemption + POST_NOTIFICATIONS), so it needs a full rebuild rather than a hot
 restart.
@@ -16,7 +16,7 @@ restart.
 | **M8b** | Playlists: schema v5 (`playlists` + `playlist_tracks`), Playlists tab (§17.2 create dialog), detail screen (§17.1), add-songs flow, play/shuffle wiring | Lark: `playlist_table` + `playlist_media_table` — same shape. **SHIPPED** (Session 18) |
 | **M8c** | Multi-select (§17.3: long-press → "N selected" toolbar, batch add-to-playlist + hide) + A–Z rail (`scrollable_positioned_list`, spec L1660) on Songs/Artists/Albums | Delete = user-hide (`isUserHidden`, schema v6 — NOT the scanner's `isHidden`, which a rescan rewrites); MediaStore delete needs Kotlin → M9. **SHIPPED** (Session 20) |
 | **M8d** | Lyrics fetch (the M5b deferral): keyless chain LRCLIB → optional Genius → Lyrics.ovh, LRC cache reuse, auto-fetch on an empty lyrics page, settings toggle | Genius only via `--dart-define GENIUS_ACCESS_TOKEN` (no secrets in the repo); INTERNET declared in the MAIN manifest (release builds don't inherit debug's). **SHIPPED** (Session 21). **Groq Whisper BYOK → v1.1** (needs key-entry UI + audio extraction). Notification like-button needs custom Kotlin → M9 |
-| **M8e** | Video deferred bits: Rotate button, more-sheet (aspect ratio), double-tap seek + arc ripples | Deferral list in M7 doc §3 |
+| **M8e** | Video deferred bits: Rotate button, more-sheet (aspect ratio), double-tap seek + arc ripples | **SHIPPED** (Session 23). See the M8e design section at the end of this doc |
 | **M8f** | **Carried original-M8 scope** (Session-19 audit — none of it is in M8a–M8e): local **search** (`/search`, songs only), **battery-optimization** prompt ("Prevent music stop"), runtime **POST_NOTIFICATIONS** request on first play. Settings back-stack fix landed in M8c (Session 20) | **SHIPPED** (Session 22). Two Kotlin system calls → full rebuild. See the M8f design section at the end of this doc |
 
 ## M8a design
@@ -410,3 +410,58 @@ existing `onRequestPermissionsResult` plumbing (request code 4244).
 5. **Token matching must include the album** — "queen" legitimately matches
    "Dancing Queen" by TITLE; test data must not assume artist-only matching
    (this cost one test run).
+
+## M8e design (Session 23 — video extras)
+
+Closes the M7 deferral list (§3 of `M7-video-design.md`) without touching the
+music engine: the whole milestone rides on the existing `VideoEngine` seam.
+
+### Rotate (`ll_switch_orientation`)
+- Head-bar `screen_rotation` button toggles `SystemChrome
+  .setPreferredOrientations` between the M7 landscape pair and `portraitUp`.
+- Portrait is letterboxed by the same `Stack`/surface: the gesture zones are
+  percentage-based (edges 25%, double-tap 40/20/40), so no portrait-only layout
+  was needed after all — the M7 note that it would be was conservative.
+- `dispose()` still forces portrait + manual system UI for the library route.
+
+### More sheet (`iv_more`) + aspect ratio
+- `showVideoMoreSheet` = a dark bottom sheet with Fit / Fill / Stretch mapped
+  to `BoxFit.contain / cover / fill`; the active mode carries a check mark,
+  and picking one applies immediately and closes (the video is the feedback).
+- `VideoEngine` gained `BoxFit get fit` / `setFit`; the production engine just
+  rebuilds media_kit's `Video` with the new fit (no controller restart, no
+  seek, no audio gap). The default stays `contain` — Lark's source-ratio
+  letterbox.
+- `_openMore` cancels the 4 s auto-hide timer while the sheet is open and
+  re-arms it on close (otherwise the controls vanish behind the sheet).
+
+### Double-tap seek + arc ripple
+- `onDoubleTapDown` records the position; `onDoubleTap` routes: left 40% =
+  −10 s, right 40% = +10 s, middle 20% = play/pause (M7 behaviour preserved).
+  The seek is clamped to `[0, duration]` by the existing `_seekTo`.
+- Ripple = `_SeekRippleOverlay` (550 ms `AnimationController`): an expanding
+  ~270° arc (`_ArcPainter`) + `fast_rewind/fast_forward` + `-10s`/`+10s`,
+  aligned to the tapped side, `IgnorePointer` so the surface stays usable.
+  Keyed by a monotonic `seq` so a second double-tap restarts the animation.
+- Deliberate deviation kept from M7: no press-hold 5 s seek (Lark's gesture) —
+  double-tap ±10 s is the shipped interaction.
+
+### M8e tests (3 new, 142 → 145, all in `video_player_screen_test.dart`)
+1. More sheet: opens, lists Fit/Fill/Stretch, picking Fill sets `engine.fit =
+   cover`, the sheet closes, reopening shows the check on the active mode.
+2. Rotate: toggles to `portraitUp`, then back to the landscape pair through
+   the captured `SystemChannels.platform` calls.
+3. Double-tap: left edge → `seek:50000` + `-10s` ripple that auto-hides; right
+   edge → `seek:60000` + `+10s`; middle → pause once the controls are hidden.
+
+### M8e traps
+1. **`pumpAndSettle` never settles while the loading spinner runs** — emit a
+   duration first (M7 tests all used single pumps; the sheet test needs
+   settling for the modal animation).
+2. **The centre double-tap has to hide the controls first** — the transport
+   play button sits exactly at the centre; a single tap in the clear band under
+   the head hides the overlay (wait out the 300 ms double-tap timeout), then
+   the centre tap reaches the gesture surface.
+3. **`BoxFit` stays engine-side** — the screen never touches media_kit types;
+   the fit is a plain Flutter enum on the seam, so the fake engine can assert
+   it.

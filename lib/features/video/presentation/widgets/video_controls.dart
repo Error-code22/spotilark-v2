@@ -1,8 +1,8 @@
 // M7 — the video control layer: a 1:1 transcription of Lark's
 // `cl_video_ope` group (Screen-Spec §7.1):
 //
-//   cl_head_bar    : iv_back + tv_title + iv_speed (0.5×…2.0×) + iv_more
-//                    (deferred, M8) + ll_lock
+//   cl_head_bar    : iv_back + tv_title + iv_speed (0.5×…2.0×) + Rotate +
+//                    iv_more (M8e) + ll_lock
 //   center cluster : iv_play_previous / iv_play / iv_play_next
 //   video_ope_group: pgs_current + seekbar + pgs_total
 //   ll_unlock      : when locked, the unlock pill is the ONLY visible thing
@@ -37,6 +37,8 @@ class VideoControlsOverlay extends StatelessWidget {
     required this.onPrevious,
     required this.onNext,
     required this.onRateCycle,
+    required this.onRotate,
+    required this.onMore,
     required this.onLock,
     required this.onUnlock,
     required this.onSeekStart,
@@ -58,6 +60,14 @@ class VideoControlsOverlay extends StatelessWidget {
   final VoidCallback onPrevious;
   final VoidCallback onNext;
   final VoidCallback onRateCycle;
+
+  /// Lark's `ll_switch_orientation` — landscape ↔ portrait (portrait is
+  /// letterboxed, one video at a time).
+  final VoidCallback onRotate;
+
+  /// Lark's `iv_more` — aspect-ratio sheet.
+  final VoidCallback onMore;
+
   final VoidCallback onLock;
   final VoidCallback onUnlock;
 
@@ -105,8 +115,9 @@ class VideoControlsOverlay extends StatelessWidget {
     }
 
     final ms = duration.inMilliseconds;
-    final sliderValue =
-        ms == 0 ? 0.0 : (position.inMilliseconds / ms).clamp(0.0, 1.0);
+    final sliderValue = ms == 0
+        ? 0.0
+        : (position.inMilliseconds / ms).clamp(0.0, 1.0);
 
     return Stack(
       fit: StackFit.expand,
@@ -125,8 +136,7 @@ class VideoControlsOverlay extends StatelessWidget {
                       IconButton(
                         key: const ValueKey('video-back'),
                         onPressed: onBack,
-                        icon: const Icon(Icons.arrow_back,
-                            color: Colors.white),
+                        icon: const Icon(Icons.arrow_back, color: Colors.white),
                       ),
                       Expanded(
                         child: Text(
@@ -147,7 +157,9 @@ class VideoControlsOverlay extends StatelessWidget {
                         onTap: onRateCycle,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 6),
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
                           child: Text(
                             '${videoSpeedLabel(rate)}×',
                             style: const TextStyle(
@@ -160,10 +172,27 @@ class VideoControlsOverlay extends StatelessWidget {
                       ),
                       const SizedBox(width: 4),
                       IconButton(
+                        key: const ValueKey('video-rotate'),
+                        tooltip: 'Rotate',
+                        onPressed: onRotate,
+                        icon: const Icon(
+                          Icons.screen_rotation,
+                          color: Colors.white,
+                        ),
+                      ),
+                      IconButton(
+                        key: const ValueKey('video-more'),
+                        tooltip: 'More',
+                        onPressed: onMore,
+                        icon: const Icon(Icons.more_vert, color: Colors.white),
+                      ),
+                      IconButton(
                         key: const ValueKey('video-lock'),
                         onPressed: onLock,
-                        icon: const Icon(Icons.lock_outline,
-                            color: Colors.white),
+                        icon: const Icon(
+                          Icons.lock_outline,
+                          color: Colors.white,
+                        ),
                       ),
                     ],
                   ),
@@ -183,21 +212,24 @@ class VideoControlsOverlay extends StatelessWidget {
                         formatDuration(position),
                         key: const ValueKey('video-position'),
                         style: const TextStyle(
-                            color: Colors.white, fontSize: 13),
+                          color: Colors.white,
+                          fontSize: 13,
+                        ),
                       ),
                       Expanded(
                         child: SliderTheme(
                           data: SliderTheme.of(context).copyWith(
                             trackHeight: 3,
                             thumbShape: const RoundSliderThumbShape(
-                                enabledThumbRadius: 7),
+                              enabledThumbRadius: 7,
+                            ),
                             overlayShape: const RoundSliderOverlayShape(
-                                overlayRadius: 14),
+                              overlayRadius: 14,
+                            ),
                             inactiveTrackColor: Colors.white24,
                             activeTrackColor: Colors.white,
                             thumbColor: Colors.white,
-                            overlayColor:
-                                Colors.white.withValues(alpha: 0.2),
+                            overlayColor: Colors.white.withValues(alpha: 0.2),
                           ),
                           child: Slider(
                             key: const ValueKey('video-seek'),
@@ -205,15 +237,18 @@ class VideoControlsOverlay extends StatelessWidget {
                             onChanged: ms == 0
                                 ? null
                                 : (v) => onSeekUpdate(
-                                    Duration(milliseconds: (v * ms).round())),
+                                    Duration(milliseconds: (v * ms).round()),
+                                  ),
                             onChangeStart: ms == 0
                                 ? null
                                 : (v) => onSeekStart(
-                                    Duration(milliseconds: (v * ms).round())),
+                                    Duration(milliseconds: (v * ms).round()),
+                                  ),
                             onChangeEnd: ms == 0
                                 ? null
                                 : (v) => onSeekEnd(
-                                    Duration(milliseconds: (v * ms).round())),
+                                    Duration(milliseconds: (v * ms).round()),
+                                  ),
                           ),
                         ),
                       ),
@@ -221,7 +256,9 @@ class VideoControlsOverlay extends StatelessWidget {
                         formatDuration(duration),
                         key: const ValueKey('video-total'),
                         style: const TextStyle(
-                            color: Colors.white, fontSize: 13),
+                          color: Colors.white,
+                          fontSize: 13,
+                        ),
                       ),
                     ],
                   ),
@@ -287,10 +324,7 @@ class _Scrim extends StatelessWidget {
         gradient: LinearGradient(
           begin: flip ? Alignment.bottomCenter : Alignment.topCenter,
           end: flip ? Alignment.topCenter : Alignment.bottomCenter,
-          colors: [
-            Colors.black.withValues(alpha: 0.65),
-            Colors.transparent,
-          ],
+          colors: [Colors.black.withValues(alpha: 0.65), Colors.transparent],
         ),
       ),
       child: child,
