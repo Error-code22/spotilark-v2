@@ -50,8 +50,17 @@ class Tracks extends Table {
   TextColumn get fileName => text().withDefault(const Constant(''))();
 
   /// Lark's hidden-files vault (`HiddenMediaFetcher`). Hidden files are
-  /// scanned but not shown unless the user opts in.
+  /// scanned but not shown unless the user opts in. This is the SCANNER's
+  /// view (dot-files / `.nomedia`), rewritten on every rescan.
   BoolColumn get isHidden => boolean().withDefault(const Constant(false))();
+
+  /// M8c — the USER's "removed from library" flag (multi-select delete).
+  /// Deliberately separate from [isHidden]: that one comes from the
+  /// filesystem and is overwritten by `applyScan` on every rescan, so a
+  /// shared column would resurrect every deleted song the moment the user
+  /// pulls to refresh. `applyScan` never writes this column (its companions
+  /// leave it out), so user deletions survive rescans until restored.
+  BoolColumn get isUserHidden => boolean().withDefault(const Constant(false))();
 
   /// Incremented by the playback handler each time a track starts (M4) —
   /// powers the "Most played" sort. Survives rescans: `applyScan` upserts
@@ -119,9 +128,10 @@ class AppDatabase extends _$AppDatabase {
   /// v1 shipped only the M0 placeholder on the developer's own phone.
   /// v2 is the real schema; v3 adds playCount (M4 "Most played");
   /// v4 adds app_settings (M6 EQ persistence); v5 adds the playlist tables
-  /// (M8b).
+  /// (M8b); v6 adds isUserHidden (M8c multi-select delete — kept apart from
+  /// the scanner's isHidden so rescans can't un-delete anything).
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -146,6 +156,11 @@ class AppDatabase extends _$AppDatabase {
           await m.createTable(playlists);
           await m.createTable(playlistTracks);
         }
+        if (from < 6) {
+          // M8c — user-hidden flag. Defaults false, so nothing disappears on
+          // upgrade; the scanner's is_hidden column is independent.
+          await m.addColumn(tracks, tracks.isUserHidden);
+        }
       }
     },
   );
@@ -158,7 +173,14 @@ class AppDatabase extends _$AppDatabase {
   /// same table but belong to the Videos tab (Lark's split).
   Stream<List<Track>> watchTracks({bool includeHidden = false}) {
     final query = select(tracks)
-      ..where((t) => t.isDeleted.equals(false) & t.isVideo.equals(false));
+      ..where(
+        (t) =>
+            t.isDeleted.equals(false) &
+            t.isVideo.equals(false) &
+            // M8c: user-deleted rows never come back through this feed;
+            // restoring them is Settings' job.
+            t.isUserHidden.equals(false),
+      );
 
     if (!includeHidden) {
       query.where((t) => t.isHidden.equals(false));
@@ -177,7 +199,12 @@ class AppDatabase extends _$AppDatabase {
     bool includeHidden = false,
   }) {
     final query = select(tracks)
-      ..where((t) => t.isDeleted.equals(false) & t.isVideo.equals(false));
+      ..where(
+        (t) =>
+            t.isDeleted.equals(false) &
+            t.isVideo.equals(false) &
+            t.isUserHidden.equals(false),
+      );
 
     if (!includeHidden) {
       query.where((t) => t.isHidden.equals(false));
@@ -191,7 +218,11 @@ class AppDatabase extends _$AppDatabase {
     final c = countAll();
     final q = selectOnly(tracks)
       ..addColumns([c])
-      ..where(tracks.isDeleted.equals(false) & tracks.isHidden.equals(false));
+      ..where(
+        tracks.isDeleted.equals(false) &
+            tracks.isHidden.equals(false) &
+            tracks.isUserHidden.equals(false),
+      );
     final row = await q.getSingle();
     return row.read(c) ?? 0;
   }
@@ -206,7 +237,8 @@ class AppDatabase extends _$AppDatabase {
         (t) =>
             t.isVideo.equals(true) &
             t.isDeleted.equals(false) &
-            t.isHidden.equals(false),
+            t.isHidden.equals(false) &
+            t.isUserHidden.equals(false),
       );
     query.orderBy([(t) => _orderBy(sort, t)]);
     return query.watch();
@@ -252,7 +284,8 @@ class AppDatabase extends _$AppDatabase {
   };
 
   static const _groupWhere =
-      'is_deleted = 0 AND is_hidden = 0 AND is_video = 0';
+      'is_deleted = 0 AND is_hidden = 0 AND is_user_hidden = 0 '
+      'AND is_video = 0';
 
   /// Artists tab: GROUP BY artist with count / newest / plays and a sample
   /// albumId for the row art. Empty `artist` groups as "Unknown artist" in
@@ -329,6 +362,7 @@ class AppDatabase extends _$AppDatabase {
         (t) =>
             t.isDeleted.equals(false) &
             t.isHidden.equals(false) &
+            t.isUserHidden.equals(false) &
             t.isVideo.equals(false),
       );
     switch (query) {
@@ -405,7 +439,10 @@ class AppDatabase extends _$AppDatabase {
           ])
           ..where(
             playlistTracks.playlistId.equals(playlistId) &
-                tracks.isDeleted.equals(false),
+                tracks.isDeleted.equals(false) &
+                // M8c: a song the user removed from the library also leaves
+                // playlists (the scanner-hidden kind stays — see above).
+                tracks.isUserHidden.equals(false),
           )
           ..orderBy([OrderingTerm.asc(playlistTracks.position)]);
     return query.watch().map(
@@ -504,6 +541,38 @@ class AppDatabase extends _$AppDatabase {
             ..where((t) => t.id.isNotIn(keep) & t.isDeleted.equals(false)))
           .write(const TracksCompanion(isDeleted: Value(true)));
     }
+  }
+
+  // ── M8c: user-hidden tracks (multi-select "delete") ─────────────────────
+
+  /// Marks [ids] as removed from the library (or restores them). Writes ONLY
+  /// `isUserHidden` — the scanner's `isHidden`, play counts and playlist
+  /// memberships are untouched. Returns the number of rows changed.
+  Future<int> setTracksUserHidden(List<int> ids, {required bool hidden}) {
+    if (ids.isEmpty) return Future.value(0);
+    return (update(tracks)..where((t) => t.id.isIn(ids))).write(
+      TracksCompanion(isUserHidden: Value(hidden)),
+    );
+  }
+
+  /// Settings' "Removed songs" count — live, so the row updates after a
+  /// delete/undo without a manual refresh.
+  Stream<int> watchUserHiddenCount() {
+    final c = countAll();
+    final q = selectOnly(tracks)
+      ..addColumns([c])
+      ..where(
+        tracks.isDeleted.equals(false) & tracks.isUserHidden.equals(true),
+      );
+    return q.watchSingle().map((row) => row.read(c) ?? 0);
+  }
+
+  /// Restores every user-removed track. Scanner-hidden and soft-deleted rows
+  /// are untouched.
+  Future<int> restoreUserHiddenTracks() {
+    return (update(tracks)..where((t) => t.isUserHidden.equals(true))).write(
+      const TracksCompanion(isUserHidden: Value(false)),
+    );
   }
 }
 

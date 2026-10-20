@@ -6,6 +6,9 @@
 // schedules the countdown row's frame, so settle loops until its 10-minute
 // timeout. Use fixed pumps whenever the timer is active; end every test with
 // the timer Off (belt: ProviderScope teardown also disposes the ticker).
+import 'dart:async';
+
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,11 +16,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/database_provider.dart';
+import 'package:spotilark/features/library/data/library_providers.dart';
 import 'package:spotilark/features/settings/presentation/settings_screen.dart';
 
 late AppDatabase db;
 
-Future<void> pumpSettings(WidgetTester tester) async {
+Future<void> pumpSettings(
+  WidgetTester tester, {
+  Stream<int>? hiddenCount,
+}) async {
   // Phone-shaped surface: the Lark §10 dialog holds 8 rows, and the default
   // 800×600 test window is far shorter than any real device — without this
   // the dialog overflows (and its last rows fall outside the hit area).
@@ -27,7 +34,18 @@ Future<void> pumpSettings(WidgetTester tester) async {
 
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [databaseProvider.overrideWithValue(db)],
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        // Settings watches a LIVE drift stream (hiddenCountProvider, M8c).
+        // Under fakeAsync that subscription leaves drift's stream-cache timer
+        // pending at teardown ("A Timer is still pending…"). Default to a
+        // constant; the restore test supplies its own controllable stream.
+        // (Riverpod 3 throws on a provider overridden twice, so this is a
+        // parameter rather than an appended override.)
+        hiddenCountProvider.overrideWith(
+          (ref) => hiddenCount ?? Stream.value(0),
+        ),
+      ],
       child: const MaterialApp(home: SettingsScreen()),
     ),
   );
@@ -133,5 +151,49 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('Off'), findsOneWidget);
+  });
+
+  testWidgets('removed songs row restores user-hidden tracks', (tester) async {
+    await db.applyScan([
+      TracksCompanion.insert(id: const Value(1), title: 'Alpha'),
+      TracksCompanion.insert(id: const Value(2), title: 'Bravo'),
+    ]);
+    await db.setTracksUserHidden([1], hidden: true);
+
+    // The live count comes from a drift stream, and a stream subscription
+    // outliving the test makes tearDown's db.close() deadlock under fakeAsync
+    // (S18). Feed the row a controllable stream instead; the WRITE is still
+    // verified against the real database below.
+    final counts = StreamController<int>();
+    addTearDown(counts.close);
+    counts.add(1);
+
+    await pumpSettings(tester, hiddenCount: counts.stream);
+    expect(find.text('Removed songs'), findsOneWidget);
+    expect(find.textContaining('1 song hidden'), findsOneWidget);
+
+    await tester.tap(find.text('Removed songs'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    await tester.tap(_inDialog('Restore'));
+    await tester.pumpAndSettle();
+
+    // The fake stream says "restored"…
+    counts.add(0);
+    await tester.pumpAndSettle();
+    expect(find.text('None'), findsOneWidget);
+
+    // …and the real DB agrees. A DIRECT query, not watchUserHiddenCount():
+    // a drift stream subscription leaves a cache timer that deadlocks
+    // tearDown's db.close() under fakeAsync (S18).
+    final stillHidden = await (db.select(
+      db.tracks,
+    )..where((t) => t.isUserHidden.equals(true))).get();
+    expect(stillHidden, isEmpty);
+
+    // Unmount so the SnackBar's auto-dismiss timer is cancelled before the
+    // framework's pending-timer check (no `_closeDb` harness here).
+    await tester.pumpWidget(const SizedBox());
   });
 }

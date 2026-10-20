@@ -282,3 +282,11 @@ class PlaylistController {
 final playlistControllerProvider = Provider<PlaylistController>((ref) {
   return PlaylistController(ref);
 });
+
+// ── M8c: multi-select + removed songs ─────────────────────────────────────
+
+/// Live count of user-removed tracks (Settings' restore row). Scanner-hidden
+/// rows are NOT counted — their restore is a separate, later feature.
+final hiddenCountProvider = StreamProvider<int>((ref) {
+  return ref.watch(libraryRepositoryProvider).watchHiddenCount();
+});

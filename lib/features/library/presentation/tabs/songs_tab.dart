@@ -6,7 +6,10 @@ import '../../../../core/db/app_database.dart';
 import '../../../../core/db/library_sort.dart';
 import '../../../playback/data/playback_providers.dart';
 import '../../data/library_providers.dart';
+import '../../data/selection_providers.dart';
+import '../widgets/alphabet_list.dart';
 import '../widgets/library_states.dart';
+import '../widgets/selection_bar.dart';
 import '../widgets/song_tile.dart';
 
 /// Music tab content (Lark's `SongsFragment`) — the M1 flat list, now with
@@ -35,8 +38,7 @@ class SongsTab extends ConsumerWidget {
             'Spotilark needs permission to read the music on your device. '
             'Nothing is uploaded — the library stays on your phone.',
         buttonLabel: 'Grant access',
-        onPressed: () =>
-            ref.read(libraryControllerProvider.notifier).rescan(),
+        onPressed: () => ref.read(libraryControllerProvider.notifier).rescan(),
       );
     }
 
@@ -47,8 +49,7 @@ class SongsTab extends ConsumerWidget {
         title: 'Scan failed',
         message: 'Something went wrong reading your library.',
         buttonLabel: 'Try again',
-        onPressed: () =>
-            ref.read(libraryControllerProvider.notifier).rescan(),
+        onPressed: () => ref.read(libraryControllerProvider.notifier).rescan(),
       );
     }
 
@@ -66,7 +67,8 @@ class SongsTab extends ConsumerWidget {
           return LibraryMessage(
             icon: Icons.music_off,
             title: 'No music found',
-            message: 'Add audio files to your device and they\'ll show up here.',
+            message:
+                'Add audio files to your device and they\'ll show up here.',
             buttonLabel: 'Rescan',
             onPressed: () =>
                 ref.read(libraryControllerProvider.notifier).rescan(),
@@ -77,32 +79,87 @@ class SongsTab extends ConsumerWidget {
         // so the queue is the library order, exactly like Lark.
         final nowPlaying = ref.watch(mediaItemProvider).value;
 
-        return RefreshIndicator(
+        // M8c multi-select (§17.3): an empty selection means normal playback
+        // rows; a non-empty one swaps taps/long-presses for ticks and adds
+        // the operation bar under the list.
+        final selection = ref.watch(selectionProvider);
+        final selecting = selection.isNotEmpty;
+
+        // The A–Z rail belongs to the alphabetised view only — grouping a
+        // "Most played" / "Artist" sort by title letter would lie about the
+        // order, so those keep the plain list.
+        final sort =
+            ref.watch(tabSortProvider.select((s) => s[LibraryTab.music])) ??
+            LibrarySort.aToZ;
+
+        // `playTracks` needs the row's index in the FULL list, but the A–Z
+        // view renders per-section — look it up instead of trusting the
+        // section's local index.
+        final indexById = {for (var i = 0; i < list.length; i++) list[i].id: i};
+
+        Widget row(BuildContext context, Track track) {
+          final index = indexById[track.id] ?? 0;
+          final isCurrent =
+              nowPlaying != null &&
+              nowPlaying.id ==
+                  PlaybackHandler.sourceForTrackId(track.id).toString();
+          final isSelected = selection.contains(track.id);
+
+          void toggle() =>
+              ref.read(selectionProvider.notifier).toggle(track.id);
+
+          return SongTile.fromTrack(
+            track,
+            density: density,
+            isPlaying: isCurrent,
+            onTap: selecting
+                ? toggle
+                : () => playTracks(ref, list, startIndex: index),
+            onLongPress: selecting
+                ? toggle
+                : () => ref.read(selectionProvider.notifier).start(track.id),
+            trailing: selecting
+                ? Checkbox(
+                    value: isSelected,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: (_) => toggle(),
+                  )
+                : null,
+          );
+        }
+
+        final padding = EdgeInsets.only(
+          // The shell injects +minibarHeight into bottom padding while a
+          // track is loaded (static, so no per-frame rebuilds) — honour it
+          // so the last row never hides under the minibar.
+          bottom: MediaQuery.paddingOf(context).bottom + 16,
+        );
+
+        final listView = RefreshIndicator(
           onRefresh: () =>
               ref.read(libraryControllerProvider.notifier).rescan(),
-          child: ListView.builder(
-            physics: const AlwaysScrollableScrollPhysics(),
-            // The shell injects +minibarHeight into bottom padding while a
-            // track is loaded (static, so no per-frame rebuilds) — honour it
-            // so the last row never hides under the minibar.
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.paddingOf(context).bottom + 16,
-            ),
-            itemCount: list.length,
-            itemBuilder: (context, index) {
-              final track = list[index];
-              final isCurrent = nowPlaying != null &&
-                  nowPlaying.id ==
-                      PlaybackHandler.sourceForTrackId(track.id).toString();
+          child: sort == LibrarySort.aToZ
+              ? AlphabetList<Track>(
+                  items: list,
+                  labelOf: (track) => track.title,
+                  padding: padding,
+                  rowBuilder: row,
+                )
+              : ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: padding,
+                  itemCount: list.length,
+                  itemBuilder: (context, index) => row(context, list[index]),
+                ),
+        );
 
-              return SongTile.fromTrack(
-                track,
-                density: density,
-                isPlaying: isCurrent,
-                onTap: () => playTracks(ref, list, startIndex: index),
-              );
-            },
-          ),
+        if (!selecting) return listView;
+
+        return Column(
+          children: [
+            Expanded(child: listView),
+            SelectionBar(tracks: list),
+          ],
         );
       },
     );
@@ -113,6 +170,6 @@ class SongsTab extends ConsumerWidget {
 final sortedTracksProvider = StreamProvider<List<Track>>((ref) {
   final sort =
       ref.watch(tabSortProvider.select((s) => s[LibraryTab.music])) ??
-          LibrarySort.aToZ;
+      LibrarySort.aToZ;
   return ref.watch(libraryRepositoryProvider).watchSortedTracks(sort);
 });

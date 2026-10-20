@@ -32,6 +32,7 @@ Track _video(int id, String fileName) => Track(
       folderPath: '/storage/emulated/0/DCIM',
       fileName: fileName,
       isHidden: false,
+      isUserHidden: false,
       playCount: 0,
       isDeleted: false,
     );

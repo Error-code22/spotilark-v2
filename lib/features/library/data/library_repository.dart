@@ -114,6 +114,17 @@ class LibraryRepository {
   Future<void> removePlaylistTrack(int playlistId, int trackId) =>
       _db.removePlaylistTrack(playlistId, trackId);
 
+  // ── M8c passthroughs (user-removed "deleted" tracks) ────────────────────
+
+  /// Multi-select delete = hide from the library, never a MediaStore write.
+  Future<void> setTracksHidden(List<int> ids, {bool hidden = true}) =>
+      _db.setTracksUserHidden(ids, hidden: hidden);
+
+  /// Live count for Settings' restore row.
+  Stream<int> watchHiddenCount() => _db.watchUserHiddenCount();
+
+  Future<void> restoreHiddenTracks() => _db.restoreUserHiddenTracks();
+
   /// Play counting hook (wired into the audio handler in `main()`).
   Future<void> recordPlay(int trackId) => _db.recordPlay(trackId);
 

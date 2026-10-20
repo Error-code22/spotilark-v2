@@ -1058,3 +1058,67 @@ plan. `docs/M8-polish-design.md` gained the M8f table row + section.
 
 **Tests:** 103/103 unchanged. **Status:** docs-only session; no code touched
 while the user's device run is live.
+
+## Session 20 - M8c shipped: multi-select (§17.3) + A-Z rail
+
+**Scope delivered.** Long-press a song → "N selected" head (close /
+select-all), tab strip hidden, operation bar (Add / Delete / Info) above the
+minibar inset; the A-Z rail on Songs, Artists and Albums while sorted A to Z.
+`docs/M8-polish-design.md` grew the full M8c section; README row is now
+"M8a-M8c done".
+
+**Found and fixed a landmine first — schema v6.** `applyScan` upserts with
+`insertOnConflictUpdate`, and the scanner reports `isHidden` from the
+FILESYSTEM (`isHiddenPath`, dot-files). Hiding a song in that shared column
+would have been **undone by every pull-to-refresh**. v6 adds `isUserHidden`
+(default false): `applyScan`'s companions never mention it, so rescans can't
+touch it; every feed now filters BOTH flags (songs, videos, groups incl. the
+raw `_groupWhere` SQL, group detail, playlist detail, counts). Migration is
+`addColumn`; nothing disappears on upgrade. Pinned by a dedicated
+"rescan does NOT resurrect" DB test.
+
+**Multi-select.** `selectionProvider` = `Set<int>`, **empty means mode off**
+(no second flag to desync). Selection rows get a Checkbox trailing and
+tap/long-press toggles; the head swap + `PopScope` exit-selection-first live
+in `main_screen.dart`. **Delete = hide** (`setTracksUserHidden`), snackbar
+"N songs removed · Undo", and Settings → Library → "Removed songs" is the
+restore path after the snackbar expires. **Add** opens a playlist sheet
+(existing rows + "New playlist" reusing the §17.2 dialog) via
+`PlaylistController.addTracks`. **Info** is single-selection: title/artist/
+album/duration/year/track/genre/file/folder/type/bitrate/size/play count.
+Also fixed while in Settings: `/settings` is now pushed (`context.push`) so
+the back arrow works; the settings back button `pop`s with a `go` fallback.
+
+**A-Z rail.** New Dart-only dependency `scrollable_positioned_list 0.3.8`
+(already in the pub cache; resolved with `--offline`). A keyed lazy ListView
+cannot jump outside the viewport and offset estimation breaks with density /
+text scale, so the rail needed the purpose-built package. `AlphabetList<T>`
+flattens letter-header + row entries, renders the rail (tap = animated jump,
+drag = scrub, letter bubble), groups case-insensitively, sorts `#` last, and
+is used ONLY while the sort is A to Z — grouping "Newest" by title letter
+would lie about the order. Pull-to-refresh stays wrapped around it (device
+check still worthwhile; empty-state Rescan is the fallback).
+
+**Tests:** 103 → **115/115** — `hidden_tracks_test` (6: hide/count, rescan
+survival, scanner-hidden ≠ removed, restore-all, playlist membership survives
+restore, group counts drop), main-screen selection (2: delete+undo;
+add-to-new-playlist), rail (3: grouping rules x2 + real far jump to Z and rail
+absent on "Newest"), settings restore row (1). `flutter analyze` clean.
+
+### Traps (session 20)
+
+| Area | Trap + fix |
+|---|---|
+| **Rescan resurrection** | `insertOnConflictUpdate` + a scanner-owned column: user-hide must be its OWN column (`isUserHidden`, v6) that `applyScan` never writes. Caught by reading `applyScan` before building UI on the old flag — would have been a "my deleted songs came back" bug on the first refresh. |
+| **`ref` after unmount in a SnackBarAction** | Clearing the selection unmounts `SelectionBar`, then Undo pressed `ref` → Riverpod throws "Using ref when a widget is about to or has been unmounted". Capture repository / notifier / messenger BEFORE the await. |
+| **Duplicate provider overrides** | Riverpod 3 THROWS at container creation: "Tried to override a provider twice" — `overrides: [default, ...extra]` with the same provider in both is fatal, not last-wins. Make it a harness parameter that REPLACES. |
+| **Drift stream in a fakeAsync settings test** | Subscribing to `hiddenCountProvider` (or `watchUserHiddenCount`) leaves drift's stream-cache timer → "A Timer is still pending" + a hung `db.close()` in tearDown. Harness overrides the provider with a controllable stream; DB verification uses a DIRECT `.get()`, which is safe inside `testWidgets`. |
+| **SnackBar timers** | A visible SnackBar's 4s dismiss timer fails the pending-timer check unless the tree is unmounted (`pumpWidget(SizedBox)`) at the end — the main-screen `_closeDb` helper does this for free, `settings_screen_test` needed an explicit unmount. |
+| **SPL + `AlwaysScrollableScrollPhysics`** | `ScrollablePositionedList` takes `physics`/`padding` like ListView; pass the same always-scrollable physics so RefreshIndicator can still trigger on a short list. |
+
+**Status:** Dart-only (schema v6 + codegen, no Kotlin/Gradle). Phone app is
+v5 — a **hot restart (`R`)** re-opens the DB and runs v5→v6 (`addColumn`).
+
+**Next:** M8d (lyrics fetch, the M5b port) → M8f (search, battery prompt,
+runtime POST_NOTIFICATIONS) → M8e (video Rotate/more-sheet/seek arcs) → M9
+signed APK.

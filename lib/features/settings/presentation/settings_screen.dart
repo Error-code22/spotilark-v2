@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../library/data/library_providers.dart';
 import '../data/settings_providers.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -18,6 +19,7 @@ class SettingsScreen extends ConsumerWidget {
     final mode = ref.watch(themeModeProvider);
     final accent = ref.watch(accentProvider);
     final timer = ref.watch(sleepTimerProvider);
+    final hidden = ref.watch(hiddenCountProvider).value ?? 0;
     final palette = Theme.of(context).extension<SpotilarkPalette>();
 
     return Scaffold(
@@ -25,7 +27,10 @@ class SettingsScreen extends ConsumerWidget {
         title: const Text('Settings'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.go('/library'),
+          // `go('/library')` rebuilt the stack and made back ambiguous; pop
+          // keeps the pushed-settings stack honest, with a deep-link fallback.
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go('/library'),
         ),
       ),
       body: ListView(
@@ -55,6 +60,23 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
           const Divider(),
+          const _SectionHeader('Library'),
+          ListTile(
+            leading: Icon(
+              Icons.restore_from_trash,
+              color: hidden > 0 ? accent.color : palette?.contentWeak,
+            ),
+            title: const Text('Removed songs'),
+            subtitle: Text(
+              hidden == 0
+                  ? 'None'
+                  : '$hidden ${hidden == 1 ? 'song' : 'songs'} hidden — tap to restore',
+            ),
+            trailing: hidden > 0 ? const Icon(Icons.restore) : null,
+            enabled: hidden > 0,
+            onTap: () => _confirmRestore(context, ref, hidden),
+          ),
+          const Divider(),
           const _SectionHeader('About'),
           ListTile(
             leading: Icon(Icons.info_outline, color: palette?.accent),
@@ -71,6 +93,49 @@ class SettingsScreen extends ConsumerWidget {
     ThemeMode.light => 'Light',
     ThemeMode.dark => 'Dark',
   };
+}
+
+/// M8c — "Delete" in multi-select hides; this is the way back. Restoring is
+/// all-or-nothing on purpose: the list itself is a v1.1 "Recently deleted"
+/// screen (schema already carries the flag, so nothing is lost).
+Future<void> _confirmRestore(
+  BuildContext context,
+  WidgetRef ref,
+  int count,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final restore = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Restore songs?'),
+      content: Text(
+        '$count ${count == 1 ? 'song' : 'songs'} will return to your library. '
+        'Nothing on your device is changed.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text('Restore'),
+        ),
+      ],
+    ),
+  );
+  if (restore != true) return;
+  try {
+    await ref.read(libraryRepositoryProvider).restoreHiddenTracks();
+  } catch (_) {
+    return; // stream stays truth
+  }
+  messenger.showSnackBar(
+    const SnackBar(
+      behavior: SnackBarBehavior.floating,
+      content: Text('Songs restored'),
+    ),
+  );
 }
 
 class _SectionHeader extends StatelessWidget {

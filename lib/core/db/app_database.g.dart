@@ -222,6 +222,21 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, Track> {
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _isUserHiddenMeta = const VerificationMeta(
+    'isUserHidden',
+  );
+  @override
+  late final GeneratedColumn<bool> isUserHidden = GeneratedColumn<bool>(
+    'is_user_hidden',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_user_hidden" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _playCountMeta = const VerificationMeta(
     'playCount',
   );
@@ -270,6 +285,7 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, Track> {
     folderPath,
     fileName,
     isHidden,
+    isUserHidden,
     playCount,
     isDeleted,
   ];
@@ -410,6 +426,15 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, Track> {
         isHidden.isAcceptableOrUnknown(data['is_hidden']!, _isHiddenMeta),
       );
     }
+    if (data.containsKey('is_user_hidden')) {
+      context.handle(
+        _isUserHiddenMeta,
+        isUserHidden.isAcceptableOrUnknown(
+          data['is_user_hidden']!,
+          _isUserHiddenMeta,
+        ),
+      );
+    }
     if (data.containsKey('play_count')) {
       context.handle(
         _playCountMeta,
@@ -507,6 +532,10 @@ class $TracksTable extends Tracks with TableInfo<$TracksTable, Track> {
         DriftSqlType.bool,
         data['${effectivePrefix}is_hidden'],
       )!,
+      isUserHidden: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_user_hidden'],
+      )!,
       playCount: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}play_count'],
@@ -557,8 +586,17 @@ class Track extends DataClass implements Insertable<Track> {
   final String fileName;
 
   /// Lark's hidden-files vault (`HiddenMediaFetcher`). Hidden files are
-  /// scanned but not shown unless the user opts in.
+  /// scanned but not shown unless the user opts in. This is the SCANNER's
+  /// view (dot-files / `.nomedia`), rewritten on every rescan.
   final bool isHidden;
+
+  /// M8c — the USER's "removed from library" flag (multi-select delete).
+  /// Deliberately separate from [isHidden]: that one comes from the
+  /// filesystem and is overwritten by `applyScan` on every rescan, so a
+  /// shared column would resurrect every deleted song the moment the user
+  /// pulls to refresh. `applyScan` never writes this column (its companions
+  /// leave it out), so user deletions survive rescans until restored.
+  final bool isUserHidden;
 
   /// Incremented by the playback handler each time a track starts (M4) —
   /// powers the "Most played" sort. Survives rescans: `applyScan` upserts
@@ -589,6 +627,7 @@ class Track extends DataClass implements Insertable<Track> {
     required this.folderPath,
     required this.fileName,
     required this.isHidden,
+    required this.isUserHidden,
     required this.playCount,
     required this.isDeleted,
   });
@@ -626,6 +665,7 @@ class Track extends DataClass implements Insertable<Track> {
     map['folder_path'] = Variable<String>(folderPath);
     map['file_name'] = Variable<String>(fileName);
     map['is_hidden'] = Variable<bool>(isHidden);
+    map['is_user_hidden'] = Variable<bool>(isUserHidden);
     map['play_count'] = Variable<int>(playCount);
     map['is_deleted'] = Variable<bool>(isDeleted);
     return map;
@@ -662,6 +702,7 @@ class Track extends DataClass implements Insertable<Track> {
       folderPath: Value(folderPath),
       fileName: Value(fileName),
       isHidden: Value(isHidden),
+      isUserHidden: Value(isUserHidden),
       playCount: Value(playCount),
       isDeleted: Value(isDeleted),
     );
@@ -692,6 +733,7 @@ class Track extends DataClass implements Insertable<Track> {
       folderPath: serializer.fromJson<String>(json['folderPath']),
       fileName: serializer.fromJson<String>(json['fileName']),
       isHidden: serializer.fromJson<bool>(json['isHidden']),
+      isUserHidden: serializer.fromJson<bool>(json['isUserHidden']),
       playCount: serializer.fromJson<int>(json['playCount']),
       isDeleted: serializer.fromJson<bool>(json['isDeleted']),
     );
@@ -719,6 +761,7 @@ class Track extends DataClass implements Insertable<Track> {
       'folderPath': serializer.toJson<String>(folderPath),
       'fileName': serializer.toJson<String>(fileName),
       'isHidden': serializer.toJson<bool>(isHidden),
+      'isUserHidden': serializer.toJson<bool>(isUserHidden),
       'playCount': serializer.toJson<int>(playCount),
       'isDeleted': serializer.toJson<bool>(isDeleted),
     };
@@ -744,6 +787,7 @@ class Track extends DataClass implements Insertable<Track> {
     String? folderPath,
     String? fileName,
     bool? isHidden,
+    bool? isUserHidden,
     int? playCount,
     bool? isDeleted,
   }) => Track(
@@ -766,6 +810,7 @@ class Track extends DataClass implements Insertable<Track> {
     folderPath: folderPath ?? this.folderPath,
     fileName: fileName ?? this.fileName,
     isHidden: isHidden ?? this.isHidden,
+    isUserHidden: isUserHidden ?? this.isUserHidden,
     playCount: playCount ?? this.playCount,
     isDeleted: isDeleted ?? this.isDeleted,
   );
@@ -802,6 +847,9 @@ class Track extends DataClass implements Insertable<Track> {
           : this.folderPath,
       fileName: data.fileName.present ? data.fileName.value : this.fileName,
       isHidden: data.isHidden.present ? data.isHidden.value : this.isHidden,
+      isUserHidden: data.isUserHidden.present
+          ? data.isUserHidden.value
+          : this.isUserHidden,
       playCount: data.playCount.present ? data.playCount.value : this.playCount,
       isDeleted: data.isDeleted.present ? data.isDeleted.value : this.isDeleted,
     );
@@ -829,6 +877,7 @@ class Track extends DataClass implements Insertable<Track> {
           ..write('folderPath: $folderPath, ')
           ..write('fileName: $fileName, ')
           ..write('isHidden: $isHidden, ')
+          ..write('isUserHidden: $isUserHidden, ')
           ..write('playCount: $playCount, ')
           ..write('isDeleted: $isDeleted')
           ..write(')'))
@@ -856,6 +905,7 @@ class Track extends DataClass implements Insertable<Track> {
     folderPath,
     fileName,
     isHidden,
+    isUserHidden,
     playCount,
     isDeleted,
   ]);
@@ -882,6 +932,7 @@ class Track extends DataClass implements Insertable<Track> {
           other.folderPath == this.folderPath &&
           other.fileName == this.fileName &&
           other.isHidden == this.isHidden &&
+          other.isUserHidden == this.isUserHidden &&
           other.playCount == this.playCount &&
           other.isDeleted == this.isDeleted);
 }
@@ -906,6 +957,7 @@ class TracksCompanion extends UpdateCompanion<Track> {
   final Value<String> folderPath;
   final Value<String> fileName;
   final Value<bool> isHidden;
+  final Value<bool> isUserHidden;
   final Value<int> playCount;
   final Value<bool> isDeleted;
   const TracksCompanion({
@@ -928,6 +980,7 @@ class TracksCompanion extends UpdateCompanion<Track> {
     this.folderPath = const Value.absent(),
     this.fileName = const Value.absent(),
     this.isHidden = const Value.absent(),
+    this.isUserHidden = const Value.absent(),
     this.playCount = const Value.absent(),
     this.isDeleted = const Value.absent(),
   });
@@ -951,6 +1004,7 @@ class TracksCompanion extends UpdateCompanion<Track> {
     this.folderPath = const Value.absent(),
     this.fileName = const Value.absent(),
     this.isHidden = const Value.absent(),
+    this.isUserHidden = const Value.absent(),
     this.playCount = const Value.absent(),
     this.isDeleted = const Value.absent(),
   }) : title = Value(title);
@@ -974,6 +1028,7 @@ class TracksCompanion extends UpdateCompanion<Track> {
     Expression<String>? folderPath,
     Expression<String>? fileName,
     Expression<bool>? isHidden,
+    Expression<bool>? isUserHidden,
     Expression<int>? playCount,
     Expression<bool>? isDeleted,
   }) {
@@ -997,6 +1052,7 @@ class TracksCompanion extends UpdateCompanion<Track> {
       if (folderPath != null) 'folder_path': folderPath,
       if (fileName != null) 'file_name': fileName,
       if (isHidden != null) 'is_hidden': isHidden,
+      if (isUserHidden != null) 'is_user_hidden': isUserHidden,
       if (playCount != null) 'play_count': playCount,
       if (isDeleted != null) 'is_deleted': isDeleted,
     });
@@ -1022,6 +1078,7 @@ class TracksCompanion extends UpdateCompanion<Track> {
     Value<String>? folderPath,
     Value<String>? fileName,
     Value<bool>? isHidden,
+    Value<bool>? isUserHidden,
     Value<int>? playCount,
     Value<bool>? isDeleted,
   }) {
@@ -1045,6 +1102,7 @@ class TracksCompanion extends UpdateCompanion<Track> {
       folderPath: folderPath ?? this.folderPath,
       fileName: fileName ?? this.fileName,
       isHidden: isHidden ?? this.isHidden,
+      isUserHidden: isUserHidden ?? this.isUserHidden,
       playCount: playCount ?? this.playCount,
       isDeleted: isDeleted ?? this.isDeleted,
     );
@@ -1110,6 +1168,9 @@ class TracksCompanion extends UpdateCompanion<Track> {
     if (isHidden.present) {
       map['is_hidden'] = Variable<bool>(isHidden.value);
     }
+    if (isUserHidden.present) {
+      map['is_user_hidden'] = Variable<bool>(isUserHidden.value);
+    }
     if (playCount.present) {
       map['play_count'] = Variable<int>(playCount.value);
     }
@@ -1141,6 +1202,7 @@ class TracksCompanion extends UpdateCompanion<Track> {
           ..write('folderPath: $folderPath, ')
           ..write('fileName: $fileName, ')
           ..write('isHidden: $isHidden, ')
+          ..write('isUserHidden: $isUserHidden, ')
           ..write('playCount: $playCount, ')
           ..write('isDeleted: $isDeleted')
           ..write(')'))
@@ -1918,6 +1980,7 @@ typedef $$TracksTableCreateCompanionBuilder =
       Value<String> folderPath,
       Value<String> fileName,
       Value<bool> isHidden,
+      Value<bool> isUserHidden,
       Value<int> playCount,
       Value<bool> isDeleted,
     });
@@ -1942,6 +2005,7 @@ typedef $$TracksTableUpdateCompanionBuilder =
       Value<String> folderPath,
       Value<String> fileName,
       Value<bool> isHidden,
+      Value<bool> isUserHidden,
       Value<int> playCount,
       Value<bool> isDeleted,
     });
@@ -2047,6 +2111,11 @@ class $$TracksTableFilterComposer
 
   ColumnFilters<bool> get isHidden => $composableBuilder(
     column: $table.isHidden,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isUserHidden => $composableBuilder(
+    column: $table.isUserHidden,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2165,6 +2234,11 @@ class $$TracksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get isUserHidden => $composableBuilder(
+    column: $table.isUserHidden,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get playCount => $composableBuilder(
     column: $table.playCount,
     builder: (column) => ColumnOrderings(column),
@@ -2254,6 +2328,11 @@ class $$TracksTableAnnotationComposer
   GeneratedColumn<bool> get isHidden =>
       $composableBuilder(column: $table.isHidden, builder: (column) => column);
 
+  GeneratedColumn<bool> get isUserHidden => $composableBuilder(
+    column: $table.isUserHidden,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<int> get playCount =>
       $composableBuilder(column: $table.playCount, builder: (column) => column);
 
@@ -2308,6 +2387,7 @@ class $$TracksTableTableManager
                 Value<String> folderPath = const Value.absent(),
                 Value<String> fileName = const Value.absent(),
                 Value<bool> isHidden = const Value.absent(),
+                Value<bool> isUserHidden = const Value.absent(),
                 Value<int> playCount = const Value.absent(),
                 Value<bool> isDeleted = const Value.absent(),
               }) => TracksCompanion(
@@ -2330,6 +2410,7 @@ class $$TracksTableTableManager
                 folderPath: folderPath,
                 fileName: fileName,
                 isHidden: isHidden,
+                isUserHidden: isUserHidden,
                 playCount: playCount,
                 isDeleted: isDeleted,
               ),
@@ -2354,6 +2435,7 @@ class $$TracksTableTableManager
                 Value<String> folderPath = const Value.absent(),
                 Value<String> fileName = const Value.absent(),
                 Value<bool> isHidden = const Value.absent(),
+                Value<bool> isUserHidden = const Value.absent(),
                 Value<int> playCount = const Value.absent(),
                 Value<bool> isDeleted = const Value.absent(),
               }) => TracksCompanion.insert(
@@ -2376,6 +2458,7 @@ class $$TracksTableTableManager
                 folderPath: folderPath,
                 fileName: fileName,
                 isHidden: isHidden,
+                isUserHidden: isUserHidden,
                 playCount: playCount,
                 isDeleted: isDeleted,
               ),

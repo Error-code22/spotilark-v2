@@ -20,15 +20,22 @@ import 'package:spotilark/features/library/presentation/main_screen.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
 
 List<Override> _stubs(AppDatabase db) => [
-      databaseProvider.overrideWithValue(db),
-      mediaItemProvider.overrideWith((ref) => Stream<MediaItem?>.value(null)),
-      playbackStateProvider
-          .overrideWith((ref) => Stream<PlaybackState>.value(PlaybackState())),
-    ];
+  databaseProvider.overrideWithValue(db),
+  mediaItemProvider.overrideWith((ref) => Stream<MediaItem?>.value(null)),
+  playbackStateProvider.overrideWith(
+    (ref) => Stream<PlaybackState>.value(PlaybackState()),
+  ),
+];
 
 /// One MediaStore audio row as the Kotlin scanner would report it.
-Map<String, Object?> _row(int id, String title, String artist, String album,
-    int albumId, int durationMs) {
+Map<String, Object?> _row(
+  int id,
+  String title,
+  String artist,
+  String album,
+  int albumId,
+  int durationMs,
+) {
   return {
     'id': id,
     'title': title,
@@ -120,8 +127,9 @@ Future<void> _closeDb(WidgetTester tester, AppDatabase db) async {
 }
 
 void main() {
-  testWidgets('defaults to the Music tab and lists audio tracks',
-      (tester) async {
+  testWidgets('defaults to the Music tab and lists audio tracks', (
+    tester,
+  ) async {
     _mockMediaStore(tester);
     final db = await _seededDb();
     await _pumpHost(tester, db);
@@ -164,15 +172,19 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    expect(find.text('Bohemian Rhapsody'), findsOneWidget,
-        reason: 'back must land on the default Music tab');
+    expect(
+      find.text('Bohemian Rhapsody'),
+      findsOneWidget,
+      reason: 'back must land on the default Music tab',
+    );
     expect(tester.takeException(), isNull);
 
     await _closeDb(tester, db);
   });
 
-  testWidgets('sort sheet opens with the per-tab options and applies',
-      (tester) async {
+  testWidgets('sort sheet opens with the per-tab options and applies', (
+    tester,
+  ) async {
     _mockMediaStore(tester);
     final db = await _seededDb();
     await _pumpHost(tester, db);
@@ -192,6 +204,85 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Sort by'), findsNothing, reason: 'sheet closes');
     expect(find.text('Bohemian Rhapsody'), findsOneWidget);
+
+    await _closeDb(tester, db);
+  });
+
+  testWidgets('long-press starts selection: count, delete, undo', (
+    tester,
+  ) async {
+    _mockMediaStore(tester);
+    final db = await _seededDb();
+    await _pumpHost(tester, db);
+
+    await tester.longPress(find.text('Bohemian Rhapsody'));
+    await tester.pumpAndSettle();
+
+    // §17.3: the head becomes "N selected", the tab strip and its actions go
+    // away, and the operation bar appears.
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(find.text('Add'), findsOneWidget);
+    expect(find.text('Delete'), findsOneWidget);
+    expect(find.text('Info'), findsOneWidget);
+    expect(find.byTooltip('Sort'), findsNothing);
+    expect(find.text('Music'), findsNothing, reason: 'tab strip hidden');
+
+    // Tap-to-toggle the second row (playback must NOT start while selecting).
+    await tester.tap(find.text('Dancing Queen'));
+    await tester.pump();
+    expect(find.text('2 selected'), findsOneWidget);
+
+    // Select-all keeps both.
+    await tester.tap(find.byTooltip('Select all'));
+    await tester.pump();
+    expect(find.text('2 selected'), findsOneWidget);
+
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bohemian Rhapsody'), findsNothing);
+    expect(find.text('Dancing Queen'), findsNothing);
+    expect(find.text('2 songs removed'), findsOneWidget);
+
+    // Undo puts them back (the drift stream is the truth).
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bohemian Rhapsody'), findsOneWidget);
+    expect(find.text('Dancing Queen'), findsOneWidget);
+
+    await _closeDb(tester, db);
+  });
+
+  testWidgets('selection adds its songs to a freshly created playlist', (
+    tester,
+  ) async {
+    _mockMediaStore(tester);
+    final db = await _seededDb();
+    await _pumpHost(tester, db);
+
+    await tester.longPress(find.text('Bohemian Rhapsody'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add to playlist'), findsOneWidget);
+    await tester.tap(find.text('New playlist'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Road trip');
+    await tester.pump(); // Create enables on text change
+    await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Added 1 song to the playlist'), findsOneWidget);
+    expect(find.text('1 selected'), findsNothing, reason: 'selection cleared');
+
+    // Drift reads inside testWidgets must be pumped (S18 trap).
+    final members = <Track>[];
+    final sub = db.watchPlaylistTracks(1).listen(members.addAll);
+    await tester.pump(const Duration(milliseconds: 10));
+    sub.cancel().ignore();
+    expect(members.single.title, 'Bohemian Rhapsody');
 
     await _closeDb(tester, db);
   });

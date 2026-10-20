@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/db/app_database.dart';
+import '../../../../core/db/library_sort.dart';
 import '../../data/library_providers.dart';
+import '../widgets/alphabet_list.dart';
 import '../widgets/group_tiles.dart';
 import '../widgets/library_states.dart';
 
@@ -23,8 +26,7 @@ class AlbumsTab extends ConsumerWidget {
         title: 'Albums error',
         message: '$e',
         buttonLabel: 'Try again',
-        onPressed: () =>
-            ref.read(libraryControllerProvider.notifier).rescan(),
+        onPressed: () => ref.read(libraryControllerProvider.notifier).rescan(),
       ),
       data: (list) {
         if (list.isEmpty) {
@@ -38,28 +40,42 @@ class AlbumsTab extends ConsumerWidget {
           );
         }
 
+        final sort =
+            ref.watch(tabSortProvider.select((s) => s[LibraryTab.albums])) ??
+            LibrarySort.aToZ;
+
+        Widget row(BuildContext context, AlbumGroup album) {
+          final name = album.album.isEmpty ? 'Unknown album' : album.album;
+          return GroupTile(
+            title: name,
+            subtitle: albumSubtitle(album),
+            albumId: album.albumId,
+            artSize: artSize,
+            onTap: () => context.push('/album', extra: name),
+          );
+        }
+
+        final padding = EdgeInsets.only(
+          bottom: MediaQuery.paddingOf(context).bottom + 16,
+        );
+
         return RefreshIndicator(
           onRefresh: () async =>
               ref.read(libraryControllerProvider.notifier).rescan(),
-          child: ListView.builder(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.paddingOf(context).bottom + 16,
-            ),
-            itemCount: list.length,
-            itemBuilder: (context, index) {
-              final album = list[index];
-              final name =
-                  album.album.isEmpty ? 'Unknown album' : album.album;
-              return GroupTile(
-                title: name,
-                subtitle: albumSubtitle(album),
-                albumId: album.albumId,
-                artSize: artSize,
-                onTap: () => context.push('/album', extra: name),
-              );
-            },
-          ),
+          child: sort == LibrarySort.aToZ
+              ? AlphabetList<AlbumGroup>(
+                  items: list,
+                  labelOf: (album) =>
+                      album.album.isEmpty ? 'Unknown album' : album.album,
+                  padding: padding,
+                  rowBuilder: row,
+                )
+              : ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: padding,
+                  itemCount: list.length,
+                  itemBuilder: (context, index) => row(context, list[index]),
+                ),
         );
       },
     );

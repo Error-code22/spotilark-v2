@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../data/library_providers.dart';
+import '../data/selection_providers.dart';
 import 'sort_sheet.dart';
 import 'tabs/albums_tab.dart';
 import 'tabs/artists_tab.dart';
@@ -68,24 +69,48 @@ class _MainScreenState extends ConsumerState<MainScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // M8c: selection mode replaces the head and hides the tab strip (Lark's
+    // §17.3 screen is modal). Back exits selection before anything else.
+    final selection = ref.watch(selectionProvider);
+    final selecting = selection.isNotEmpty;
+
     return PopScope(
-      canPop: _index == _musicIndex,
+      canPop: !selecting && _index == _musicIndex,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _select(_musicIndex);
+        if (didPop) return;
+        if (selecting) {
+          ref.read(selectionProvider.notifier).clear();
+        } else {
+          _select(_musicIndex);
+        }
       },
       child: Scaffold(
         body: SafeArea(
           child: Column(
             children: [
-              _MainHeadView(
-                onSort: () => showSortSheet(context, _tabs[_index]),
-                // Lark's playlists tab adds a `+` to the shared head
-                // (Screen-Spec §3.3) → the §17.2 create dialog.
-                onAdd: _tabs[_index] == LibraryTab.playlists
-                    ? () => showCreatePlaylistDialog(context)
-                    : null,
-              ),
-              _TabStrip(selected: _index, onSelect: _select, tabs: _tabs),
+              if (selecting)
+                _SelectionHead(
+                  count: selection.length,
+                  onClose: () => ref.read(selectionProvider.notifier).clear(),
+                  onSelectAll: () {
+                    final tracks =
+                        ref.read(sortedTracksProvider).value ?? const [];
+                    ref
+                        .read(selectionProvider.notifier)
+                        .replaceAll(tracks.map((t) => t.id));
+                  },
+                )
+              else
+                _MainHeadView(
+                  onSort: () => showSortSheet(context, _tabs[_index]),
+                  // Lark's playlists tab adds a `+` to the shared head
+                  // (Screen-Spec §3.3) → the §17.2 create dialog.
+                  onAdd: _tabs[_index] == LibraryTab.playlists
+                      ? () => showCreatePlaylistDialog(context)
+                      : null,
+                ),
+              if (!selecting)
+                _TabStrip(selected: _index, onSelect: _select, tabs: _tabs),
               Expanded(
                 child: PageView(
                   controller: _pager,
@@ -104,6 +129,50 @@ class _MainScreenState extends ConsumerState<MainScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// §17.3 selection toolbar: close (exit), "N selected", select-all.
+/// Replaces the whole head — sort/search/settings have no meaning here, and
+/// the tab strip is hidden at the same time.
+class _SelectionHead extends StatelessWidget {
+  const _SelectionHead({
+    required this.count,
+    required this.onClose,
+    required this.onSelectAll,
+  });
+
+  final int count;
+  final VoidCallback onClose;
+  final VoidCallback onSelectAll;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Exit selection',
+            icon: const Icon(Icons.close),
+            onPressed: onClose,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            '$count selected',
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const Spacer(),
+          IconButton(
+            tooltip: 'Select all',
+            icon: const Icon(Icons.select_all),
+            onPressed: onSelectAll,
+          ),
+        ],
       ),
     );
   }
@@ -174,7 +243,10 @@ class _MainHeadView extends StatelessWidget {
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined),
-            onPressed: () => context.go('/settings'),
+            // push, not go: the route table is flat, so `go` would REPLACE the
+            // stack — Settings would have no back arrow and system-back would
+            // exit the app (session-19 audit).
+            onPressed: () => context.push('/settings'),
           ),
         ],
       ),

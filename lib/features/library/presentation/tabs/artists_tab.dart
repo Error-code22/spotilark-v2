@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/db/app_database.dart';
+import '../../../../core/db/library_sort.dart';
 import '../../data/library_providers.dart';
+import '../widgets/alphabet_list.dart';
 import '../widgets/group_tiles.dart';
 import '../widgets/library_states.dart';
 
@@ -23,8 +26,7 @@ class ArtistsTab extends ConsumerWidget {
         title: 'Artists error',
         message: '$e',
         buttonLabel: 'Try again',
-        onPressed: () =>
-            ref.read(libraryControllerProvider.notifier).rescan(),
+        onPressed: () => ref.read(libraryControllerProvider.notifier).rescan(),
       ),
       data: (list) {
         if (list.isEmpty) {
@@ -38,31 +40,43 @@ class ArtistsTab extends ConsumerWidget {
           );
         }
 
+        final sort =
+            ref.watch(tabSortProvider.select((s) => s[LibraryTab.artists])) ??
+            LibrarySort.aToZ;
+
+        Widget row(BuildContext context, ArtistGroup artist) {
+          final name = artist.artist.isEmpty ? 'Unknown artist' : artist.artist;
+          return GroupTile(
+            title: name,
+            subtitle: artistSubtitle(artist),
+            albumId: artist.albumId,
+            artSize: artSize,
+            icon: Icons.person,
+            onTap: () => context.push('/artist', extra: name),
+          );
+        }
+
+        final padding = EdgeInsets.only(
+          bottom: MediaQuery.paddingOf(context).bottom + 16,
+        );
+
         return RefreshIndicator(
           onRefresh: () async =>
               ref.read(libraryControllerProvider.notifier).rescan(),
-          child: ListView.builder(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.paddingOf(context).bottom + 16,
-            ),
-            itemCount: list.length,
-            itemBuilder: (context, index) {
-              final artist = list[index];
-              final name = artist.artist.isEmpty
-                  ? 'Unknown artist'
-                  : artist.artist;
-              return GroupTile(
-                title: name,
-                subtitle: artistSubtitle(artist),
-                albumId: artist.albumId,
-                artSize: artSize,
-                icon: Icons.person,
-                onTap: () =>
-                    context.push('/artist', extra: name),
-              );
-            },
-          ),
+          child: sort == LibrarySort.aToZ
+              ? AlphabetList<ArtistGroup>(
+                  items: list,
+                  labelOf: (artist) =>
+                      artist.artist.isEmpty ? 'Unknown artist' : artist.artist,
+                  padding: padding,
+                  rowBuilder: row,
+                )
+              : ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: padding,
+                  itemCount: list.length,
+                  itemBuilder: (context, index) => row(context, list[index]),
+                ),
         );
       },
     );

@@ -1,7 +1,7 @@
 # M8 — Polish milestone (phased)
 
-_Status: M8a + M8b shipped (analyze clean, 103/103 tests, commits in Sessions
-17–18); M8c–M8f pending. M8f was carved out by the Session-19 scope audit
+_Status: M8a–M8c shipped (analyze clean, 115/115 tests, commits in Sessions
+17–20); M8d–M8f pending. M8f was carved out by the Session-19 scope audit
 (items that were promised for M8 in PLAN.md but appear in no planned phase)._
 All-Dart milestone (no Kotlin/Gradle changes) — verifiable in the same
 device run as M7.
@@ -12,7 +12,7 @@ device run as M7.
 |---|---|---|
 | **M8a** | Settings cluster: sort + density persistence, theme picker (mode + accent), sleep timer (§10), settings hub rebuilt to Lark §11.1 sections | Everything persists to the v4 `app_settings` kv table |
 | **M8b** | Playlists: schema v5 (`playlists` + `playlist_tracks`), Playlists tab (§17.2 create dialog), detail screen (§17.1), add-songs flow, play/shuffle wiring | Lark: `playlist_table` + `playlist_media_table` — same shape. **SHIPPED** (Session 18) |
-| **M8c** | Multi-select (§17.3: long-press → "N selected" toolbar, batch add-to-playlist + hide) + A–Z rail (`scrollable_positioned_list`, spec L1660) on Songs/Artists/Albums | Delete = hide (isHidden); MediaStore delete needs Kotlin → M9 |
+| **M8c** | Multi-select (§17.3: long-press → "N selected" toolbar, batch add-to-playlist + hide) + A–Z rail (`scrollable_positioned_list`, spec L1660) on Songs/Artists/Albums | Delete = user-hide (`isUserHidden`, schema v6 — NOT the scanner's `isHidden`, which a rescan rewrites); MediaStore delete needs Kotlin → M9. **SHIPPED** (Session 20) |
 | **M8d** | Lyrics fetch (the M5b deferral): keyless chain LRCLIB → Lyrics.ovh, optional Genius via `--dart-define GENIUS_ACCESS_TOKEN`, LRC cache reuse, settings toggle | **Groq Whisper BYOK → v1.1** (needs key-entry UI + audio extraction). Notification like-button needs custom Kotlin → M9 |
 | **M8e** | Video deferred bits: Rotate button, more-sheet (aspect ratio), double-tap seek + arc ripples | Deferral list in M7 doc §3 |
 | **M8f** | **Carried original-M8 scope** (Session-19 audit — none of it is in M8a–M8e): local **search** (head icon is a snackbar stub), **battery-optimization** prompt (PLAN.md §4 risk 1 — Lark's "Prevent music stop"), runtime **POST_NOTIFICATIONS** request (manifest-declared only → notification silently absent on Android 13+), Settings back-stack fix (`go` → `push`) | Lands before M9; see the M8f section at the end of this doc |
@@ -160,6 +160,81 @@ arrange/reorder · sort inside the detail screen · manage/multi-select icon
 - widget (8): head `+` playlists-only + create · empty-state create ·
   detail play-all/shuffle/row-tap queue · add-songs tick+append · long-press
   remove · long-press rename · more-menu delete+pop · bad deep link.
+
+## M8c design (Session 20 — multi-select + A–Z rail)
+
+### Schema v6 — why a new column, not reuse
+`applyScan` upserts with `insertOnConflictUpdate`, and the scanner reports
+`isHidden` from the FILESYSTEM (`isHiddenPath` — dot-files). Reusing that
+column for "user deleted this song" meant **every pull-to-refresh would
+resurrect every deleted song**. v6 adds `isUserHidden` (default false):
+
+- `applyScan` never writes it (its companions omit the field), so deletions
+  survive rescans.
+- Every feed filters BOTH flags: songs, videos, groups (SQL `_groupWhere`),
+  group detail, playlist detail, counts.
+- Migration: `if (from < 6) addColumn(tracks, isUserHidden)`; existing rows
+  default to false, so nothing disappears on upgrade.
+
+### Multi-select (§17.3, trimmed to what v1 can honestly do)
+- `selectionProvider` is a `Set<int>`; **empty = mode off** (no second flag
+  to desync). Long-press starts it, tap/long-press toggles while active,
+  deselecting the last row exits.
+- The whole head is replaced: close · "N selected" · select-all; the tab
+  strip is hidden (Lark's selection screen is modal) and system back exits
+  selection first (`PopScope`).
+- Operation bar above the minibar inset: **Add / Delete / Info**.
+  - **Add** opens a playlist sheet (existing rows or "New playlist" → the
+    §17.2 dialog), then confirms and clears the selection.
+  - **Delete** sets `isUserHidden`, shows "N songs removed · Undo", and
+    Settings → Library → "Removed songs" restores all (the only path after
+    the snackbar expires).
+  - **Info** is single-selection only: title/artist/album/duration/year/
+    track/genre/file/folder/type/bitrate/size/play count.
+- Deferred: Share / Ringtone (platform intents), multi-select on
+  artists/albums/videos, per-item "play next / queue" panel, a full
+  Recently-deleted list (the flag is already there).
+
+### A–Z rail
+- New dependency `scrollable_positioned_list 0.3.8` (Dart-only; already in
+  the pub cache). A keyed lazy `ListView` cannot jump to a section outside
+  the viewport, and offset estimation breaks with density/text-scale.
+- `AlphabetList<T>` flattens sections into header/row entries, renders the
+  rail (tap = animated jump, drag = scrub, letter bubble), and is used on
+  **Songs, Artists, Albums only while the sort is A to Z** — grouping by
+  title letter under "Newest"/"Most played" would lie about the order.
+  `#` (digits/symbols/non-Latin starts) sorts after Z.
+- Group headers are plain `labelLarge` in the hint colour; the rail sits in
+  the last 28 dp of the list.
+
+### M8c traps
+1. **The rescan-resurrection bug** above — the reason for schema v6. Caught
+   by reading `applyScan` before building UI on `isHidden`.
+2. **`ref` after unmount**: the Delete snackbar's Undo action outlives the
+   selection bar (clearing the selection unmounts it) → capture the
+   repository/notifier/messenger BEFORE the await. Riverpod throws "Using
+   ref when a widget is about to or has been unmounted".
+3. **Riverpod 3 rejects duplicate overrides**: `ProviderScope(overrides:
+   [x, ...extra])` with `x` also overriding the same provider throws
+   "Tried to override a provider twice". Harness parameters must REPLACE.
+4. **Drift streams in a fakeAsync settings test** leave a cache timer →
+   "A Timer is still pending" and a hung `db.close()` in tearDown. The
+   harness overrides `hiddenCountProvider`; DB verification uses a DIRECT
+   query (safe in `testWidgets`), not a second subscription.
+5. **`Ahem` + rail**: all letters are square glyphs and equal height, so the
+   rail renders fine in tests; the bubble uses `inverseSurface` and was
+   checked at the 400×900 phone viewport.
+6. **RefreshIndicator over ScrollablePositionedList** compiles and renders;
+   pull-to-refresh on the alphabetised tabs still deserves a device check
+   (the empty-state Rescan button is the fallback).
+
+### M8c tests (12 new, 103 → 115)
+- DB (6): hide/count, **rescan does not resurrect**, scanner-hidden ≠
+  removed, restore-all, playlist membership survives, group counts drop.
+- Host widget (2): long-press → count → select-all → delete → undo;
+  selection → add to a newly created playlist (pumped drift read).
+- Rail (3): grouping rules ×2, far jump to Z + rail absent on "Newest".
+- Settings (1): "Removed songs" row restores and the DB agrees.
 
 ## M8f — carried M8 scope (Session-19 audit)
 
