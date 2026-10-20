@@ -205,7 +205,7 @@ lib/
 | 4 | **Minibar → full player** | the Lark MotionLayout state machine, rebuilt as one `AnimationController` |
 | 5 | **Playlists** | create, add/remove, reorder (drag), smart (Liked / Recently played) |
 | 6 | **Synced lyrics (LRC)** | parse, auto-scroll, tap-to-seek, offset nudge (±) |
-| 6b | **AI lyrics sync (optional, BYOK)** | Groq Whisper transcription + word-level alignment (§4.1b). Degrades gracefully to plain LRC lookup when no key. **Superseded 2026-10-17 (user decision): port scheduled for M8 / v1.1 — M5 shipped offline LRC only; the `lyrics/<trackId>.lrc` cache path it would write already exists and is resolver-first** |
+| 6b | **AI lyrics sync (optional, BYOK)** | Groq Whisper transcription + word-level alignment (§4.1b). Degrades gracefully to plain LRC lookup when no key. **Superseded 2026-10-17 (user decision): port scheduled for M8 / v1.1 — M5 shipped offline LRC only; the local `lyrics` SQLite table + resolver are already in place for it** |
 | 7 | **EQ — wired** | Android audiofx: bands + preamp + BassBoost + Virtualizer + presets |
 | 8 | **Video playback** | inline + fullscreen + landscape, via media_kit |
 | 9 | **Local search** | across title/artist/album/folder |
@@ -406,10 +406,10 @@ library and About rows only — no inert "Language" entry.
 | Playlists | Drag reorder (persisted), custom covers via SAF, cover/rename/delete sheet, add songs, play/shuffle |
 | Queue | Drag reorder, remove one, clear, save current queue as a playlist; play-next / add-to-queue per track |
 | Hidden files / trash | Scanner-hidden vault with per-file restore; user-hidden "Removed songs" screen; listening stats/playtime screen |
-| Backup | Versioned JSON export/import through Android SAF; playlists, likes, recents, hidden state, play counts, listening time and settings; same-device merge |
+| Backup | Versioned JSON export/import through Android SAF; playlists, likes, recents, hidden state, play counts, listening time, app-managed lyrics and settings; same-device merge |
 | Media info / tags | Read-only file details plus "Edit library tags" for title/artist/album/year/track; edits go to MediaStore and survive rescans |
 | Ringtone | "Set as ringtone" on the per-track sheet; Android's Modify-system-settings grant is opened when needed |
-| Lyrics | Synced LRC, seek-on-tap, session ±0.5 s offset controls, inline editor with save; online fetch remains optional |
+| Lyrics | Synced LRC, seek-on-tap, session ±0.5 s offset controls, inline editor with save; app-managed lyrics live in the local SQLite `lyrics` table (schema v8), sidecars stay external, and online fetch remains optional |
 | Search | Local title/artist/album **and folder/file-name** matching; multi-token AND, case-insensitive |
 | Player experience | Landscape two-column player (artwork + transport), player wallpaper, app font-size setting, waveform/cover-shape polish |
 | First run | Three-card onboarding overlay; one-time marker persisted; existing installs never flash it |

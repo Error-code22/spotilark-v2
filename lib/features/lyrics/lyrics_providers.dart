@@ -9,14 +9,16 @@ import '../../core/db/app_settings_store.dart';
 import '../../core/db/database_provider.dart';
 import 'lrc_parser.dart';
 import 'lyrics_fetcher.dart';
+import 'lyrics_store.dart';
 
-/// The fetched-lyrics cache directory (`<appDocuments>/lyrics`), or null when
-/// path_provider is unavailable.
+/// Legacy fetched-lyrics directory (`<appDocuments>/lyrics`), or null when
+/// path_provider is unavailable. Schema v8 stores new lyrics in SQLite; this
+/// seam remains so existing `<trackId>.lrc` files are imported on first read.
 ///
 /// Its own provider so tests can override the VALUE: path_provider is a
 /// platform channel, and platform-channel futures never resolve inside a
-/// widget test's fake-async zone (M4 trap; file IO hangs the same way, which
-/// is why resolution runs in plain tests — see lyrics_resolution_test.dart).
+/// widget test's fake-async zone (M4 trap; file IO hangs the same way, which is
+/// why resolution runs in plain tests — see lyrics_resolution_test.dart).
 final lyricsCacheDirProvider = FutureProvider<String?>((ref) async {
   try {
     final docs = await getApplicationDocumentsDirectory();
@@ -29,16 +31,18 @@ final lyricsCacheDirProvider = FutureProvider<String?>((ref) async {
 /// Lyrics resolution (Screen-Spec §6.1 wiring: `LYRICS_SOURCE_META` /
 /// `OPEN_LYRICS_FILE` / `LOCAL_MATCH` — v1 ships the local-match sources).
 ///
-/// Candidate paths per track, first hit wins:
-/// 1. `<cacheDir>/<trackId>.lrc` — fetched-lyrics cache, reserved for the
-///    M5b remote fetch.
-/// 2. `<track folder>/<audio basename>.lrc` — the sidecar, resolved on
+/// First hit wins:
+/// 1. The local SQLite `lyrics` row — online-fetch hits, user edits, and
+///    legacy cache files imported on an earlier read.
+/// 2. `<cacheDir>/<trackId>.lrc` — the pre-v8 cache file. It is parsed and
+///    copied into SQLite once, then the SQL row wins.
+/// 3. `<track folder>/<audio basename>.lrc` — the sidecar, resolved on
 ///    demand (no scan coupling: a file copied next to a song later is found
-///    on next open; no schema change needed).
+///    on next open; the external file is never copied into SQLite).
 ///
-/// All filesystem failures (missing file, Android 13+ scoped-storage denial
-/// for non-media files) resolve to null — lyrics are an enhancement, never a
-/// crash surface.
+/// All storage/filesystem failures (missing file, Android 13+ scoped-storage
+/// denial for non-media files) resolve to null — lyrics are an enhancement,
+/// never a crash surface.
 final lyricsForTrackProvider = FutureProvider.autoDispose
     .family<LrcDocument?, String>((ref, itemId) async {
       final trackId = trackIdForItemId(itemId);
@@ -50,17 +54,32 @@ final lyricsForTrackProvider = FutureProvider.autoDispose
       )..where((t) => t.id.equals(trackId))).getSingleOrNull();
       if (track == null) return null;
 
-      final cacheDir = await ref.read(lyricsCacheDirProvider.future);
-      final candidates = <String>[];
-      if (cacheDir != null) candidates.add(p.join(cacheDir, '$trackId.lrc'));
-      if (track.folderPath.isNotEmpty && track.fileName.isNotEmpty) {
-        final base = p.basenameWithoutExtension(track.fileName);
-        candidates.add(p.join(track.folderPath, '$base.lrc'));
+      final store = ref.read(lyricsStoreProvider);
+      final stored = await store.read(trackId);
+      if (stored != null) {
+        final doc = LrcParser.parse(stored);
+        if (!doc.isEmpty) return doc;
       }
 
-      for (final path in candidates) {
-        final doc = await _readAndParse(path);
-        if (doc != null && !doc.isEmpty) return doc;
+      final cacheDir = await ref.read(lyricsCacheDirProvider.future);
+      if (cacheDir != null) {
+        final legacy = await _readLyricsFile(p.join(cacheDir, '$trackId.lrc'));
+        if (legacy != null) {
+          await store.write(
+            trackId: trackId,
+            content: legacy.text,
+            source: 'legacy',
+          );
+          return legacy.document;
+        }
+      }
+
+      if (track.folderPath.isNotEmpty && track.fileName.isNotEmpty) {
+        final base = p.basenameWithoutExtension(track.fileName);
+        final sidecar = await _readLyricsFile(
+          p.join(track.folderPath, '$base.lrc'),
+        );
+        if (sidecar != null) return sidecar.document;
       }
       return null;
     });
@@ -73,11 +92,15 @@ int? trackIdForItemId(String itemId) {
   return int.tryParse(uri.pathSegments.last);
 }
 
-Future<LrcDocument?> _readAndParse(String path) async {
+Future<({String text, LrcDocument document})?> _readLyricsFile(
+  String path,
+) async {
   try {
     final file = File(path);
     if (!await file.exists()) return null;
-    return LrcParser.parse(await file.readAsString());
+    final text = await file.readAsString();
+    final document = LrcParser.parse(text);
+    return document.isEmpty ? null : (text: text, document: document);
   } catch (_) {
     // Unreadable (permission) or invalid encoding — treat as no lyrics.
     return null;
@@ -142,9 +165,9 @@ class LyricsOnlineController extends Notifier<bool> {
 }
 
 /// One online search for a MediaItem: resolves the track row, runs the
-/// [LyricsFetcher] chain, writes a hit to the resolver's FIRST cache
-/// candidate (`<trackId>.lrc`) and invalidates the resolver so every surface
-/// (inline line, page reopened later) picks it up under its own weight.
+/// [LyricsFetcher] chain, writes a hit to the local `lyrics` table and
+/// invalidates the resolver so every surface (inline line, page reopened later)
+/// picks it up under its own weight.
 class LyricsFetchController {
   LyricsFetchController(this._ref);
 
@@ -162,36 +185,29 @@ class LyricsFetchController {
 
     final result = await _ref.read(lyricsFetcherProvider).fetch(track);
     if (result.status == LyricsFetchStatus.found && result.lrcText != null) {
-      await _writeCache(trackId, result.lrcText!);
+      await _ref
+          .read(lyricsStoreProvider)
+          .write(
+            trackId: trackId,
+            content: result.lrcText!,
+            source: result.source ?? 'online',
+          );
       _ref.invalidate(lyricsForTrackProvider(itemId));
     }
     return result;
   }
 
-  /// Writes the user's edits to the fetched-lyrics cache. Returns false when
-  /// storage is unavailable, so the page says "session only" instead of
+  /// Writes the user's edits to the local `lyrics` table. Returns false when
+  /// SQLite rejects the write, so the page says "session only" instead of
   /// claiming a durable save.
   Future<bool> saveFor(String itemId, String text) async {
     final trackId = trackIdForItemId(itemId);
     if (trackId == null) return false;
-    final ok = await _writeCache(trackId, text);
+    final ok = await _ref
+        .read(lyricsStoreProvider)
+        .write(trackId: trackId, content: text, source: 'user');
     if (ok) _ref.invalidate(lyricsForTrackProvider(itemId));
     return ok;
-  }
-
-  Future<bool> _writeCache(int trackId, String text) async {
-    try {
-      final dir = await _ref.read(lyricsCacheDirProvider.future);
-      if (dir == null) return false;
-      final folder = Directory(dir);
-      if (!await folder.exists()) await folder.create(recursive: true);
-      await File(p.join(dir, '$trackId.lrc')).writeAsString(text);
-      return true;
-    } catch (_) {
-      // Read-only storage or a denied path — the in-memory result still
-      // renders this session; the next open simply searches again.
-      return false;
-    }
   }
 }
 

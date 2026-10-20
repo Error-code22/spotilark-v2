@@ -145,7 +145,32 @@ class PlaylistTracks extends Table {
   Set<Column> get primaryKey => {playlistId, trackId};
 }
 
-@DriftDatabase(tables: [Tracks, AppSettings, Playlists, PlaylistTracks])
+/// App-managed lyrics (schema v8). One row per track; the raw LRC/plain text is
+/// stored in SQLite so the offline library never depends on an app-data file.
+/// Sibling `.lrc` files remain an external source and are resolved on demand;
+/// only content the app fetches or the user edits is persisted here.
+class TrackLyrics extends Table {
+  @override
+  String get tableName => 'lyrics';
+
+  IntColumn get trackId => integer().customConstraint(
+    'NOT NULL REFERENCES tracks(id) ON DELETE CASCADE',
+  )();
+
+  TextColumn get content => text()();
+
+  /// `legacy` (imported old `<trackId>.lrc`), an online provider name, or `user`.
+  TextColumn get source => text().withDefault(const Constant('local'))();
+
+  IntColumn get updatedAtMs => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {trackId};
+}
+
+@DriftDatabase(
+  tables: [Tracks, AppSettings, Playlists, PlaylistTracks, TrackLyrics],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_open());
 
@@ -157,9 +182,10 @@ class AppDatabase extends _$AppDatabase {
   /// (M8b); v6 adds isUserHidden (M8c multi-select delete — kept apart from
   /// the scanner's isHidden so rescans can't un-delete anything);
   /// v7 closes the offline-v1 feature gaps: favorites, recents, listening
-  /// time, per-file hidden override and playlist covers.
+  /// time, per-file hidden override and playlist covers. v8 moves app-managed
+  /// lyrics out of app-data files into the local `lyrics` table.
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -199,7 +225,18 @@ class AppDatabase extends _$AppDatabase {
           await m.addColumn(tracks, tracks.isHiddenSuppressed);
           await m.addColumn(playlists, playlists.coverPath);
         }
+        if (from < 8) {
+          // Additive. Legacy <trackId>.lrc files are imported lazily by the
+          // lyrics resolver, so an upgrade never needs path_provider here.
+          await m.createTable(trackLyrics);
+        }
       }
+    },
+    // The lyrics table references tracks. Drift opens SQLite with foreign
+    // keys off by default, so enable them per connection; this makes track
+    // deletion clean up its lyrics row instead of leaving an orphan.
+    beforeOpen: (details) async {
+      await customStatement('PRAGMA foreign_keys = ON');
     },
   );
 

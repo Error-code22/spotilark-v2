@@ -13,6 +13,7 @@ import '../../../core/db/app_database.dart';
 ///    library has not been rescanned yet),
 ///  - playlists with their member order,
 ///  - favorites / recents / hidden / listening counters,
+///  - app-managed lyrics from the local `lyrics` table,
 ///  - every app setting except the active sleep timer and the one-time
 ///    notification prompt marker.
 ///
@@ -36,6 +37,7 @@ class BackupService {
             ]))
             .get();
     final settingRows = await _db.select(_db.appSettings).get();
+    final lyricRows = await _db.select(_db.trackLyrics).get();
 
     final members = <int, List<int>>{};
     for (final row in memberRows) {
@@ -54,6 +56,15 @@ class BackupService {
             'createdAtMs': playlist.createdAtMs,
             'coverPath': playlist.coverPath,
             'trackIds': members[playlist.id] ?? const <int>[],
+          },
+      ],
+      'lyrics': [
+        for (final lyric in lyricRows)
+          {
+            'trackId': lyric.trackId,
+            'content': lyric.content,
+            'source': lyric.source,
+            'updatedAtMs': lyric.updatedAtMs,
           },
       ],
       'settings': {for (final row in settingRows) row.key: row.value},
@@ -85,6 +96,7 @@ class BackupService {
 
     final tracks = _listOfMaps(root['tracks'], 'tracks');
     final playlists = _listOfMaps(root['playlists'], 'playlists');
+    final lyrics = _listOfMaps(root['lyrics'], 'lyrics');
     final settings = root['settings'] is Map
         ? Map<String, Object?>.fromEntries(
             (root['settings'] as Map).entries.map(
@@ -100,11 +112,13 @@ class BackupService {
     await _db.transaction(() async {
       final existing = await _db.select(_db.tracks).get();
       final existingIds = existing.map((t) => t.id).toSet();
+      final restoreIds = {...existingIds};
 
       for (final row in tracks) {
         final id = _int(row['id']);
         final title = _string(row['title']);
         if (id == null || title == null || title.isEmpty) continue;
+        restoreIds.add(id);
         if (existingIds.contains(id)) {
           await (_db.update(_db.tracks)..where((t) => t.id.equals(id))).write(
             TracksCompanion(
@@ -152,6 +166,27 @@ class BackupService {
               );
         }
         restoredTracks++;
+      }
+
+      for (final row in lyrics) {
+        final trackId = _int(row['trackId']);
+        final content = _string(row['content']);
+        if (trackId == null ||
+            content == null ||
+            content.trim().isEmpty ||
+            !restoreIds.contains(trackId)) {
+          continue;
+        }
+        await _db
+            .into(_db.trackLyrics)
+            .insertOnConflictUpdate(
+              TrackLyricsCompanion.insert(
+                trackId: Value(trackId),
+                content: content,
+                source: Value(_string(row['source']) ?? 'restore'),
+                updatedAtMs: Value(_int(row['updatedAtMs']) ?? 0),
+              ),
+            );
       }
 
       for (final row in playlists) {

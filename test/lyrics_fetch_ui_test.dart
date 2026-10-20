@@ -1,9 +1,10 @@
 // M8d — the lyrics PAGE + online fetch flow. The real fetcher and parser run
-// against a MockClient; only the network transport and the file cache are
-// stubbed, so the test covers the whole chain → controller → cache →
-// invalidation path (with `lyricsCacheDirProvider` null: no file IO in
-// fakeAsync). The resolver is stubbed and counts re-resolutions, which is how
-// the invalidation contract is asserted.
+// against a MockClient; only the network transport is stubbed, so the test
+// covers the whole chain → controller → SQLite lyrics row → invalidation
+// path. Legacy file IO is disabled with `lyricsCacheDirProvider` null, keeping
+// fakeAsync free of path_provider/filesystem futures. The resolver is stubbed
+// and counts re-resolutions, which is how the invalidation contract is
+// asserted.
 import 'dart:convert';
 
 import 'package:audio_service/audio_service.dart';
@@ -44,8 +45,8 @@ List<Override> _stubs({
 }) => [
   databaseProvider.overrideWithValue(db),
   httpClientProvider.overrideWithValue(client),
-  // No file IO under fakeAsync; the write path is skipped, the in-memory
-  // result must still render (and the invalidation must still fire).
+  // No legacy file IO under fakeAsync; new hits are written to SQLite. The
+  // in-memory result still renders (and the invalidation still fires).
   lyricsCacheDirProvider.overrideWith((ref) => Future<String?>.value(null)),
   lyricsForTrackProvider.overrideWith((ref, itemId) async {
     onResolve();
@@ -123,7 +124,7 @@ void main() {
     final client = MockClient((request) async {
       requests++;
       if (request.url.host == 'lrclib.net') {
-        // What the cache write would supply: the resolver flips to the doc.
+        // What the SQLite write would supply: the resolver flips to the doc.
         resolved = LrcParser.parse(_lrc);
         return http.Response(
           jsonEncode({
@@ -151,9 +152,15 @@ void main() {
     expect(
       resolverCalls,
       greaterThanOrEqualTo(2),
-      reason: 'a hit invalidates the resolver (file cache path on device)',
+      reason: 'a hit invalidates the resolver (SQL cache path on device)',
     );
     expect(find.text('Lyrics found · LRCLIB'), findsOneWidget);
+
+    final stored = await (db.select(
+      db.trackLyrics,
+    )..where((t) => t.trackId.equals(1))).getSingleOrNull();
+    expect(stored?.content, _lrc);
+    expect(stored?.source, 'LRCLIB');
 
     await _close(tester, db);
   });

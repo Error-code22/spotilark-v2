@@ -94,17 +94,26 @@ the saved result is a local file/URI read, not an HTTP lyrics API.
 Spotilark already has the better version of this pipeline; it should not copy
 Lark’s WebView scraper:
 
-- `lyricsForTrackProvider` checks `<app documents>/lyrics/<trackId>.lrc` first,
-  then the song’s sidecar `<audio basename>.lrc`. Local files win before any
-  network call.
-- When both miss, `LyricsPage._maybeAutoFetch` runs once for the track (and only
+- `lyricsForTrackProvider` checks the local SQLite `lyrics` row first. Schema
+  v8 stores app-managed lyrics there (online hits, user edits, and pre-v8
+  `<trackId>.lrc` files imported once). A song's sidecar
+  `<audio basename>.lrc` remains the next fallback and is read from disk.
+- When all miss, `LyricsPage._maybeAutoFetch` runs once for the track (and only
   when Settings → Lyrics → “Search lyrics online” is on).
 - `LyricsFetcher` tries LRCLIB exact, LRCLIB search, optional Genius (only when
   `GENIUS_ACCESS_TOKEN` is supplied), then Lyrics.ovh.
-- `LyricsFetchController` writes a hit to `<trackId>.lrc`, so the next open is
-  local and appears immediately with the page. This is the same
+- `LyricsFetchController` upserts a hit into the `lyrics` table, so the next
+  open is local and appears immediately with the page. This is the same
   “already there” effect Lark gets from its cache, but with deterministic
   sources instead of Google page markup and a server-delivered JS snippet.
+  Sidecar files are never copied into SQLite, so editing one still takes effect
+  on the next open.
+
+Supabase is **not** part of the v1 lyrics path: there is no lyrics database to
+query, and the app stores only licensed/user-supplied lyrics locally. If cloud
+sync is added later, the `lyrics` table is the data to sync through a private,
+RLS-protected store with canonical track identifiers — never by scraping
+Lark's APK or reusing its credentials.
 
 The one behavioural difference: Spotilark fetches when the lyrics page first
 opens, not when the track starts. Cached lyrics are instant; an uncached song

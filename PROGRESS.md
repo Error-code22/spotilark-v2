@@ -1597,3 +1597,39 @@ page opens, not on track change.
 **Checks.** `flutter analyze` clean; `flutter test --concurrency=1` 171/171.
 Device pass and the signed release build are still pending; no online-version
 work was started.
+
+## Session 31 — lyrics move into local SQLite (schema v8)
+
+**Decision.** v1 stays offline-first: app-managed lyrics are stored in the
+app's SQLite database, not Supabase and not app-data cache files. Supabase
+remains a future private sync/cache layer for licensed or user-supplied lyrics;
+no Lark lyrics data, local database or private API is reused.
+
+**Storage.** New drift table `lyrics` (`TrackLyrics`): one row per track with
+the raw LRC/plain text, `source` (`LRCLIB`, `Genius`, `Lyrics.ovh`, `user`,
+`legacy`) and `updatedAtMs`. `LyricsStore` owns reads/writes, an empty edit
+deletes the row, and a foreign key with `ON DELETE CASCADE` (enabled per
+connection) cleans up when a track is removed.
+
+**Resolution order.** `lyricsForTrackProvider` now checks:
+1. the SQLite row;
+2. a pre-v8 `<appDocuments>/lyrics/<trackId>.lrc` file, imported once into
+   SQLite and then authoritative;
+3. the song's external `<audio basename>.lrc` sidecar.
+
+Online fetch hits and inline-editor saves now write the SQL row. Sidecars stay
+external, so editing one still takes effect; they are never copied into SQL.
+
+**Migration and backup.** Schema v8 adds the table additively in `onUpgrade`
+(no `path_provider` needed during migration); the v7→v8 path is covered by
+`db_migration_test`. Backup JSON now includes app-managed lyrics and restores
+them only for tracks present after the track merge.
+
+**Tests.** 175/175, `flutter analyze` clean. Added `lyrics_store_test` (SQL
+round-trip, clear, FK refusal), SQL-priority/legacy-import coverage in
+`lyrics_resolution_test`, a SQL write assertion in `lyrics_fetch_ui_test`, the
+v7→v8 migration test and a lyrics round-trip in `backup_service_test`.
+
+**Still pending.** Device pass must verify the real v7→v8 migration on the
+installed build, save/edit lyrics, restore a backup with lyrics, and the
+existing offline checklist. Signed release remains blocked on the keystore.

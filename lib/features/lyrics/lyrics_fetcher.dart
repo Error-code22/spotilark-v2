@@ -51,8 +51,8 @@ class LyricsFetchResult {
   /// Source name for the confirmation snackbar ("LRCLIB").
   final String? source;
 
-  /// The source text EXACTLY as received — this is what gets written to
-  /// `<trackId>.lrc`, so repeated opens never hit the network again.
+  /// The source text EXACTLY as received — the controller stores it in the
+  /// local `lyrics` table, so repeated opens never hit the network again.
   final String? lrcText;
 }
 

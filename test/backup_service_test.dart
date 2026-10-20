@@ -8,7 +8,7 @@ import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/app_settings_store.dart';
 import 'package:spotilark/features/settings/data/backup_service.dart';
 
-/// v7 local backup: export -> restore into a fresh database keeps playlists,
+/// Local backup: export -> restore into a fresh database keeps playlists,
 /// user state and settings, while a merge restore never overwrites scan
 /// metadata. Same-device only (track ids are MediaStore ids).
 void main() {
@@ -28,12 +28,21 @@ void main() {
   );
 
   test(
-    'round-trip restores tracks, playlists, favorites and settings',
+    'round-trip restores tracks, playlists, favorites, lyrics and settings',
     () async {
       await db.applyScan([track(1, 'Alpha'), track(2, 'Bravo'), track(3, 'C')]);
       await db.setTrackFavorite(1, favorite: true);
       await db.recordListened(1, 5500);
       await db.setTracksUserHidden([2], hidden: true);
+      await db
+          .into(db.trackLyrics)
+          .insert(
+            TrackLyricsCompanion.insert(
+              trackId: const Value(1),
+              content: '[00:01.00]backed-up line',
+              source: const Value('user'),
+            ),
+          );
 
       final roadTrip = await db.createPlaylist('Road trip');
       await db.addPlaylistTracks(roadTrip, [3, 1]);
@@ -76,6 +85,12 @@ void main() {
         fresh.playlistTracks,
       )..orderBy([(pt) => OrderingTerm(expression: pt.position)])).get();
       expect(members.map((m) => m.trackId), [3, 1]);
+
+      final restoredLyric = await (fresh.select(
+        fresh.trackLyrics,
+      )..where((l) => l.trackId.equals(1))).getSingle();
+      expect(restoredLyric.content, '[00:01.00]backed-up line');
+      expect(restoredLyric.source, 'user');
 
       final settings = AppSettingsStore(fresh);
       expect(await settings.get('settings.theme.mode'), 'dark');

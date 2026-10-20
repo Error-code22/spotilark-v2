@@ -2265,6 +2265,309 @@ class PlaylistTracksCompanion extends UpdateCompanion<PlaylistTrack> {
   }
 }
 
+class $TrackLyricsTable extends TrackLyrics
+    with TableInfo<$TrackLyricsTable, TrackLyric> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TrackLyricsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _trackIdMeta = const VerificationMeta(
+    'trackId',
+  );
+  @override
+  late final GeneratedColumn<int> trackId = GeneratedColumn<int>(
+    'track_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL REFERENCES tracks(id) ON DELETE CASCADE',
+  );
+  static const VerificationMeta _contentMeta = const VerificationMeta(
+    'content',
+  );
+  @override
+  late final GeneratedColumn<String> content = GeneratedColumn<String>(
+    'content',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sourceMeta = const VerificationMeta('source');
+  @override
+  late final GeneratedColumn<String> source = GeneratedColumn<String>(
+    'source',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('local'),
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [trackId, content, source, updatedAtMs];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'lyrics';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<TrackLyric> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('track_id')) {
+      context.handle(
+        _trackIdMeta,
+        trackId.isAcceptableOrUnknown(data['track_id']!, _trackIdMeta),
+      );
+    }
+    if (data.containsKey('content')) {
+      context.handle(
+        _contentMeta,
+        content.isAcceptableOrUnknown(data['content']!, _contentMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_contentMeta);
+    }
+    if (data.containsKey('source')) {
+      context.handle(
+        _sourceMeta,
+        source.isAcceptableOrUnknown(data['source']!, _sourceMeta),
+      );
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {trackId};
+  @override
+  TrackLyric map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TrackLyric(
+      trackId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}track_id'],
+      )!,
+      content: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}content'],
+      )!,
+      source: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source'],
+      )!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $TrackLyricsTable createAlias(String alias) {
+    return $TrackLyricsTable(attachedDatabase, alias);
+  }
+}
+
+class TrackLyric extends DataClass implements Insertable<TrackLyric> {
+  final int trackId;
+  final String content;
+
+  /// `legacy` (imported old `<trackId>.lrc`), an online provider name, or `user`.
+  final String source;
+  final int updatedAtMs;
+  const TrackLyric({
+    required this.trackId,
+    required this.content,
+    required this.source,
+    required this.updatedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['track_id'] = Variable<int>(trackId);
+    map['content'] = Variable<String>(content);
+    map['source'] = Variable<String>(source);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    return map;
+  }
+
+  TrackLyricsCompanion toCompanion(bool nullToAbsent) {
+    return TrackLyricsCompanion(
+      trackId: Value(trackId),
+      content: Value(content),
+      source: Value(source),
+      updatedAtMs: Value(updatedAtMs),
+    );
+  }
+
+  factory TrackLyric.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TrackLyric(
+      trackId: serializer.fromJson<int>(json['trackId']),
+      content: serializer.fromJson<String>(json['content']),
+      source: serializer.fromJson<String>(json['source']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'trackId': serializer.toJson<int>(trackId),
+      'content': serializer.toJson<String>(content),
+      'source': serializer.toJson<String>(source),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+    };
+  }
+
+  TrackLyric copyWith({
+    int? trackId,
+    String? content,
+    String? source,
+    int? updatedAtMs,
+  }) => TrackLyric(
+    trackId: trackId ?? this.trackId,
+    content: content ?? this.content,
+    source: source ?? this.source,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
+  TrackLyric copyWithCompanion(TrackLyricsCompanion data) {
+    return TrackLyric(
+      trackId: data.trackId.present ? data.trackId.value : this.trackId,
+      content: data.content.present ? data.content.value : this.content,
+      source: data.source.present ? data.source.value : this.source,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TrackLyric(')
+          ..write('trackId: $trackId, ')
+          ..write('content: $content, ')
+          ..write('source: $source, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(trackId, content, source, updatedAtMs);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TrackLyric &&
+          other.trackId == this.trackId &&
+          other.content == this.content &&
+          other.source == this.source &&
+          other.updatedAtMs == this.updatedAtMs);
+}
+
+class TrackLyricsCompanion extends UpdateCompanion<TrackLyric> {
+  final Value<int> trackId;
+  final Value<String> content;
+  final Value<String> source;
+  final Value<int> updatedAtMs;
+  const TrackLyricsCompanion({
+    this.trackId = const Value.absent(),
+    this.content = const Value.absent(),
+    this.source = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+  });
+  TrackLyricsCompanion.insert({
+    this.trackId = const Value.absent(),
+    required String content,
+    this.source = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+  }) : content = Value(content);
+  static Insertable<TrackLyric> custom({
+    Expression<int>? trackId,
+    Expression<String>? content,
+    Expression<String>? source,
+    Expression<int>? updatedAtMs,
+  }) {
+    return RawValuesInsertable({
+      if (trackId != null) 'track_id': trackId,
+      if (content != null) 'content': content,
+      if (source != null) 'source': source,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+    });
+  }
+
+  TrackLyricsCompanion copyWith({
+    Value<int>? trackId,
+    Value<String>? content,
+    Value<String>? source,
+    Value<int>? updatedAtMs,
+  }) {
+    return TrackLyricsCompanion(
+      trackId: trackId ?? this.trackId,
+      content: content ?? this.content,
+      source: source ?? this.source,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (trackId.present) {
+      map['track_id'] = Variable<int>(trackId.value);
+    }
+    if (content.present) {
+      map['content'] = Variable<String>(content.value);
+    }
+    if (source.present) {
+      map['source'] = Variable<String>(source.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TrackLyricsCompanion(')
+          ..write('trackId: $trackId, ')
+          ..write('content: $content, ')
+          ..write('source: $source, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2272,6 +2575,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $AppSettingsTable appSettings = $AppSettingsTable(this);
   late final $PlaylistsTable playlists = $PlaylistsTable(this);
   late final $PlaylistTracksTable playlistTracks = $PlaylistTracksTable(this);
+  late final $TrackLyricsTable trackLyrics = $TrackLyricsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2281,7 +2585,18 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     appSettings,
     playlists,
     playlistTracks,
+    trackLyrics,
   ];
+  @override
+  StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'tracks',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('lyrics', kind: UpdateKind.delete)],
+    ),
+  ]);
 }
 
 typedef $$TracksTableCreateCompanionBuilder =
@@ -2344,6 +2659,29 @@ typedef $$TracksTableUpdateCompanionBuilder =
       Value<bool> isHiddenSuppressed,
       Value<bool> isDeleted,
     });
+
+final class $$TracksTableReferences
+    extends BaseReferences<_$AppDatabase, $TracksTable, Track> {
+  $$TracksTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<$TrackLyricsTable, List<TrackLyric>>
+  _trackLyricsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.trackLyrics,
+    aliasName: $_aliasNameGenerator(db.tracks.id, db.trackLyrics.trackId),
+  );
+
+  $$TrackLyricsTableProcessedTableManager get trackLyricsRefs {
+    final manager = $$TrackLyricsTableTableManager(
+      $_db,
+      $_db.trackLyrics,
+    ).filter((f) => f.trackId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_trackLyricsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
 
 class $$TracksTableFilterComposer
     extends Composer<_$AppDatabase, $TracksTable> {
@@ -2488,6 +2826,31 @@ class $$TracksTableFilterComposer
     column: $table.isDeleted,
     builder: (column) => ColumnFilters(column),
   );
+
+  Expression<bool> trackLyricsRefs(
+    Expression<bool> Function($$TrackLyricsTableFilterComposer f) f,
+  ) {
+    final $$TrackLyricsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.trackLyrics,
+      getReferencedColumn: (t) => t.trackId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TrackLyricsTableFilterComposer(
+            $db: $db,
+            $table: $db.trackLyrics,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$TracksTableOrderingComposer
@@ -2748,6 +3111,31 @@ class $$TracksTableAnnotationComposer
 
   GeneratedColumn<bool> get isDeleted =>
       $composableBuilder(column: $table.isDeleted, builder: (column) => column);
+
+  Expression<T> trackLyricsRefs<T extends Object>(
+    Expression<T> Function($$TrackLyricsTableAnnotationComposer a) f,
+  ) {
+    final $$TrackLyricsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.trackLyrics,
+      getReferencedColumn: (t) => t.trackId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TrackLyricsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.trackLyrics,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$TracksTableTableManager
@@ -2761,9 +3149,9 @@ class $$TracksTableTableManager
           $$TracksTableAnnotationComposer,
           $$TracksTableCreateCompanionBuilder,
           $$TracksTableUpdateCompanionBuilder,
-          (Track, BaseReferences<_$AppDatabase, $TracksTable, Track>),
+          (Track, $$TracksTableReferences),
           Track,
-          PrefetchHooks Function()
+          PrefetchHooks Function({bool trackLyricsRefs})
         > {
   $$TracksTableTableManager(_$AppDatabase db, $TracksTable table)
     : super(
@@ -2893,9 +3281,36 @@ class $$TracksTableTableManager
                 isDeleted: isDeleted,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) =>
+                    (e.readTable(table), $$TracksTableReferences(db, table, e)),
+              )
               .toList(),
-          prefetchHooksCallback: null,
+          prefetchHooksCallback: ({trackLyricsRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [if (trackLyricsRefs) db.trackLyrics],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (trackLyricsRefs)
+                    await $_getPrefetchedData<Track, $TracksTable, TrackLyric>(
+                      currentTable: table,
+                      referencedTable: $$TracksTableReferences
+                          ._trackLyricsRefsTable(db),
+                      managerFromTypedResult: (p0) => $$TracksTableReferences(
+                        db,
+                        table,
+                        p0,
+                      ).trackLyricsRefs,
+                      referencedItemsForCurrentItem: (item, referencedItems) =>
+                          referencedItems.where((e) => e.trackId == item.id),
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
         ),
       );
 }
@@ -2910,9 +3325,9 @@ typedef $$TracksTableProcessedTableManager =
       $$TracksTableAnnotationComposer,
       $$TracksTableCreateCompanionBuilder,
       $$TracksTableUpdateCompanionBuilder,
-      (Track, BaseReferences<_$AppDatabase, $TracksTable, Track>),
+      (Track, $$TracksTableReferences),
       Track,
-      PrefetchHooks Function()
+      PrefetchHooks Function({bool trackLyricsRefs})
     >;
 typedef $$AppSettingsTableCreateCompanionBuilder =
     AppSettingsCompanion Function({
@@ -3390,6 +3805,301 @@ typedef $$PlaylistTracksTableProcessedTableManager =
       PlaylistTrack,
       PrefetchHooks Function()
     >;
+typedef $$TrackLyricsTableCreateCompanionBuilder =
+    TrackLyricsCompanion Function({
+      Value<int> trackId,
+      required String content,
+      Value<String> source,
+      Value<int> updatedAtMs,
+    });
+typedef $$TrackLyricsTableUpdateCompanionBuilder =
+    TrackLyricsCompanion Function({
+      Value<int> trackId,
+      Value<String> content,
+      Value<String> source,
+      Value<int> updatedAtMs,
+    });
+
+final class $$TrackLyricsTableReferences
+    extends BaseReferences<_$AppDatabase, $TrackLyricsTable, TrackLyric> {
+  $$TrackLyricsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $TracksTable _trackIdTable(_$AppDatabase db) => db.tracks.createAlias(
+    $_aliasNameGenerator(db.trackLyrics.trackId, db.tracks.id),
+  );
+
+  $$TracksTableProcessedTableManager get trackId {
+    final $_column = $_itemColumn<int>('track_id')!;
+
+    final manager = $$TracksTableTableManager(
+      $_db,
+      $_db.tracks,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_trackIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$TrackLyricsTableFilterComposer
+    extends Composer<_$AppDatabase, $TrackLyricsTable> {
+  $$TrackLyricsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get content => $composableBuilder(
+    column: $table.content,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$TracksTableFilterComposer get trackId {
+    final $$TracksTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.trackId,
+      referencedTable: $db.tracks,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TracksTableFilterComposer(
+            $db: $db,
+            $table: $db.tracks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TrackLyricsTableOrderingComposer
+    extends Composer<_$AppDatabase, $TrackLyricsTable> {
+  $$TrackLyricsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get content => $composableBuilder(
+    column: $table.content,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$TracksTableOrderingComposer get trackId {
+    final $$TracksTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.trackId,
+      referencedTable: $db.tracks,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TracksTableOrderingComposer(
+            $db: $db,
+            $table: $db.tracks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TrackLyricsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $TrackLyricsTable> {
+  $$TrackLyricsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get content =>
+      $composableBuilder(column: $table.content, builder: (column) => column);
+
+  GeneratedColumn<String> get source =>
+      $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+
+  $$TracksTableAnnotationComposer get trackId {
+    final $$TracksTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.trackId,
+      referencedTable: $db.tracks,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TracksTableAnnotationComposer(
+            $db: $db,
+            $table: $db.tracks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TrackLyricsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TrackLyricsTable,
+          TrackLyric,
+          $$TrackLyricsTableFilterComposer,
+          $$TrackLyricsTableOrderingComposer,
+          $$TrackLyricsTableAnnotationComposer,
+          $$TrackLyricsTableCreateCompanionBuilder,
+          $$TrackLyricsTableUpdateCompanionBuilder,
+          (TrackLyric, $$TrackLyricsTableReferences),
+          TrackLyric,
+          PrefetchHooks Function({bool trackId})
+        > {
+  $$TrackLyricsTableTableManager(_$AppDatabase db, $TrackLyricsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TrackLyricsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TrackLyricsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TrackLyricsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> trackId = const Value.absent(),
+                Value<String> content = const Value.absent(),
+                Value<String> source = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+              }) => TrackLyricsCompanion(
+                trackId: trackId,
+                content: content,
+                source: source,
+                updatedAtMs: updatedAtMs,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> trackId = const Value.absent(),
+                required String content,
+                Value<String> source = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+              }) => TrackLyricsCompanion.insert(
+                trackId: trackId,
+                content: content,
+                source: source,
+                updatedAtMs: updatedAtMs,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$TrackLyricsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({trackId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (trackId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.trackId,
+                                referencedTable: $$TrackLyricsTableReferences
+                                    ._trackIdTable(db),
+                                referencedColumn: $$TrackLyricsTableReferences
+                                    ._trackIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$TrackLyricsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TrackLyricsTable,
+      TrackLyric,
+      $$TrackLyricsTableFilterComposer,
+      $$TrackLyricsTableOrderingComposer,
+      $$TrackLyricsTableAnnotationComposer,
+      $$TrackLyricsTableCreateCompanionBuilder,
+      $$TrackLyricsTableUpdateCompanionBuilder,
+      (TrackLyric, $$TrackLyricsTableReferences),
+      TrackLyric,
+      PrefetchHooks Function({bool trackId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -3402,4 +4112,6 @@ class $AppDatabaseManager {
       $$PlaylistsTableTableManager(_db, _db.playlists);
   $$PlaylistTracksTableTableManager get playlistTracks =>
       $$PlaylistTracksTableTableManager(_db, _db.playlistTracks);
+  $$TrackLyricsTableTableManager get trackLyrics =>
+      $$TrackLyricsTableTableManager(_db, _db.trackLyrics);
 }
