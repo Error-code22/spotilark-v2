@@ -61,8 +61,8 @@ class VideoControlsOverlay extends StatelessWidget {
   final VoidCallback onNext;
   final VoidCallback onRateCycle;
 
-  /// Lark's `ll_switch_orientation` — landscape ↔ portrait (portrait is
-  /// letterboxed, one video at a time).
+  /// Lark's `ll_switch_orientation` — portrait ↔ landscape. The player opens
+  /// portrait (letterboxed, one video at a time); Rotate chooses landscape.
   final VoidCallback onRotate;
 
   /// Lark's `iv_more` — aspect-ratio sheet.

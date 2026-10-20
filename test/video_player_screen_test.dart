@@ -226,18 +226,15 @@ void main() {
       expect(handler.calls, contains('pause'));
       // Shell hidden for the fullscreen route; restored on dispose.
       expect(container.read(shellHiddenProvider), isTrue);
-      // Landscape + immersive on entry.
+      // Portrait + immersive on entry (Rotate is the explicit landscape
+      // choice, matching Lark's un-oriented video activity).
       final orientations = platformCalls
           .where((c) => c.method == 'SystemChrome.setPreferredOrientations')
           .toList();
       expect(orientations, isNotEmpty);
-      expect(
-        (orientations.first.arguments as List),
-        containsAllInOrder([
-          'DeviceOrientation.landscapeLeft',
-          'DeviceOrientation.landscapeRight',
-        ]),
-      );
+      expect((orientations.first.arguments as List), [
+        'DeviceOrientation.portraitUp',
+      ]);
       expect(
         platformCalls
             .where((c) => c.method == 'SystemChrome.setEnabledSystemUIMode')
@@ -459,7 +456,9 @@ void main() {
     await tester.pump(const Duration(seconds: 5)); // auto-hide timer
   });
 
-  testWidgets('rotate toggles portrait and back to landscape', (tester) async {
+  testWidgets('opens portrait; rotate toggles landscape and back', (
+    tester,
+  ) async {
     final engine = FakeVideoEngine();
     final handler = FakeAudioHandler();
     final platformCalls = <MethodCall>[];
@@ -481,8 +480,6 @@ void main() {
                 .arguments
             as List<Object?>;
 
-    await tester.tap(find.byKey(const ValueKey('video-rotate')));
-    await tester.pump();
     expect(orientations(), ['DeviceOrientation.portraitUp']);
 
     await tester.tap(find.byKey(const ValueKey('video-rotate')));
@@ -491,6 +488,10 @@ void main() {
       'DeviceOrientation.landscapeLeft',
       'DeviceOrientation.landscapeRight',
     ]);
+
+    await tester.tap(find.byKey(const ValueKey('video-rotate')));
+    await tester.pump();
+    expect(orientations(), ['DeviceOrientation.portraitUp']);
 
     await tester.pump(const Duration(seconds: 5)); // auto-hide timer
   });

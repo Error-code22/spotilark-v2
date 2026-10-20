@@ -1,5 +1,6 @@
 // M7 — Lark's `MainProcessVideoPlayerActivity` (Screen-Spec §7.1):
-// landscape + immersive, gesture-driven, control layer from widgets/
+// portrait-first + immersive (Rotate flips to landscape, like Lark's
+// un-oriented activity), gesture-driven, control layer from widgets/
 // video_controls.dart.
 //
 // One media_kit engine per screen, created in initState and killed in
@@ -67,9 +68,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   bool _controlsVisible = true;
 
   /// M8e — source-aspect mode (iv_more, default = Lark's letterbox) and the
-  /// landscape↔portrait toggle (`ll_switch_orientation`).
+  /// portrait↔landscape toggle (`ll_switch_orientation`). The player opens
+  /// portrait; the Rotate control is the explicit way to go landscape.
   BoxFit _fit = BoxFit.contain;
-  bool _portrait = false;
+  bool _portrait = true;
 
   /// M8e — the last double-tap's position decides seek-left / play / seek-right.
   Offset _lastDoubleTap = Offset.zero;
@@ -107,6 +109,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   _GestureKind? _indicatorKind;
   double _indicatorValue = 0;
 
+  static const _portraitOrientations = [DeviceOrientation.portraitUp];
   static const _landscapeOrientations = [
     DeviceOrientation.landscapeLeft,
     DeviceOrientation.landscapeRight,
@@ -146,7 +149,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
     _shellHidden = ref.read(shellHiddenProvider.notifier);
     _setShellHidden(true);
-    _enterImmersive();
+    _enterVideoMode();
     if (widget.args.videos.isEmpty) {
       _error = 'No video selected';
     } else {
@@ -169,7 +172,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     _setShellHidden(false);
     // Back to the music app's world: portrait + Flutter's default manual
     // system-UI mode (the app sets no mode of its own — verified M7).
-    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    SystemChrome.setPreferredOrientations(_portraitOrientations);
     SystemChrome.setEnabledSystemUIMode(
       SystemUiMode.manual,
       overlays: SystemUiOverlay.values,
@@ -183,10 +186,12 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     super.dispose();
   }
 
-  void _enterImmersive() {
+  void _enterVideoMode() {
     // Unawaited on purpose: platform-channel futures never resolve in
     // `flutter test` (documented trap) and nothing blocks on them.
-    SystemChrome.setPreferredOrientations(_landscapeOrientations);
+    // Portrait first; Rotate is the explicit landscape choice (Lark's
+    // activity declares no screenOrientation, unlike the old landscape lock).
+    SystemChrome.setPreferredOrientations(_portraitOrientations);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
@@ -255,13 +260,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   // ── M8e: rotate, aspect ratio, double-tap seek ──────────────────────────
 
-  /// Lark's `ll_switch_orientation` ("Rotate"): the screen opens landscape;
-  /// the button flips to portrait letterboxing and back. dispose() always
-  /// restores portrait for the library UI.
+  /// Lark's `ll_switch_orientation` ("Rotate"): the screen opens portrait
+  /// (letterboxed video); the button flips to landscape and back. dispose()
+  /// always restores portrait for the library UI.
   void _toggleOrientation() {
     setState(() => _portrait = !_portrait);
     SystemChrome.setPreferredOrientations(
-      _portrait ? const [DeviceOrientation.portraitUp] : _landscapeOrientations,
+      _portrait ? _portraitOrientations : _landscapeOrientations,
     );
     _restartHideTimer();
   }

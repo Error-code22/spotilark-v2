@@ -1453,3 +1453,30 @@ Dart change. The M7 device checklist (video tap → landscape, transport,
 prev/next, speed, gestures) still needs a device pass.
 
 **Next:** rebuild/reinstall, then the v1 device pass.
+
+## Session 28 — video player opens portrait first (Rotate = landscape)
+
+**Report.** The player forced landscape on entry (`setPreferredOrientations`
+landscape in initState). Lark opens its video activity in the current — normally
+portrait — orientation and leaves landscape to the Rotate control; the user
+asked for the same.
+
+**Evidence.** The reference manifest's `MainProcessVideoPlayerActivity` (and
+`OneTimeVideoPlayerActivity`) declares only
+`configChanges="orientation|screenSize"` — **no** `android:screenOrientation`,
+so the Activity does not force landscape. The `ll_switch_orientation` control
+is the explicit toggle.
+
+**Change.** `_portrait` starts `true`; `_enterVideoMode()` now sets
+`[portraitUp]` + `immersiveSticky` on entry. Rotate flips to
+`[landscapeLeft, landscapeRight]` and back; `dispose()` still restores
+portrait for the library. The video is letterboxed in portrait; aspect/fit,
+gestures, and the controls layout are orientation-agnostic, so no layout
+branch changed.
+
+**Tests:** updated `video_player_screen_test` — entry is portrait, and the
+rotate test now walks portrait → landscape → portrait. 153/153 tests, analyze
+clean. Dart-only.
+
+**Next:** rebuild/reinstall; the video checklist now starts in portrait and
+uses Rotate to reach landscape.

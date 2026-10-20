@@ -47,14 +47,14 @@ media_kit's). Tests inject a fake through `videoEngineFactoryProvider`
 
 | Lark id (`activity_video_player` / `video_player_item`) | Spotilark |
 |---|---|
-| `MainProcessVideoPlayerActivity` (landscape, immersive) | `VideoPlayerScreen` — `setPreferredOrientations(landscape*)` + `immersiveSticky` on entry; portrait + manual UI mode on dispose |
+| `MainProcessVideoPlayerActivity` (portrait-first, immersive) | `VideoPlayerScreen` — `setPreferredOrientations(portraitUp)` + `immersiveSticky` on entry; portrait + manual UI mode on dispose. Lark's activity declares no `screenOrientation`, so it starts in the current (normally portrait) orientation and Rotate chooses landscape; we make portrait explicit. |
 | `iv_back` / `tv_title` | head bar back / 1-line title |
 | `iv_speed` (0.5×…2.0×) | speed chip cycling `kVideoSpeeds` = 0.5/0.75/1.0/1.25/1.5/2.0 |
 | `iv_more` (settings sheet) | **shipped M8e** — aspect-ratio sheet: Fit (contain) / Fill (cover) / Stretch (fill); picking applies live and closes |
 | `iv_play` / `iv_play_previous` / `iv_play_next` | center transport; prev/next grey at list bounds |
 | `pgs_current` / `seekbar` / `pgs_total` | bottom row, live-scrub slider (start/update/end all seek) |
 | `ll_lock` / `ll_unlock` | lock → only the Unlock pill remains (all gestures+controls dead) |
-| `ll_switch_orientation` ("Rotate") | **shipped M8e** — landscape ↔ portrait toggle (portrait letterboxed; percentage gesture zones keep working) |
+| `ll_switch_orientation` ("Rotate") | **shipped M8e** — portrait ↔ landscape toggle; the player opens portrait (letterboxed) and Rotate is the explicit landscape choice. Percentage gesture zones keep working in both. |
 | `ll_play_as_audio` ("Listen") | **deferred** (needs media-session handoff between engines) |
 | `ll_playlist` ("Queue") | the queue IS the Videos tab's sorted order; sheet **deferred → M8** |
 | gesture overlay (edge swipes, double-tap, drag) | see §4 |
@@ -119,8 +119,9 @@ gesture arena resolves movement→drag, timeout→tap.
 
 ## 7. Device checklist (user's `flutter run` — Gradle deps changed)
 
-1. Videos tab → tap a card → player opens **landscape + immersive**, music
-   (if playing) pauses, screen stays awake.
+1. Videos tab → tap a card → player opens **portrait + immersive**, music
+   (if playing) pauses, screen stays awake. Rotate switches to landscape and
+   back; the video is letterboxed in portrait.
 2. Controls: tap toggles; auto-hide after ~4s while playing; back returns to
    the **portrait** library with the minibar restored (no video leftovers).
 3. Transport: play/pause, prev/next walk the grid order, speed chip (audible
