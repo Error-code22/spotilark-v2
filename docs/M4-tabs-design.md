@@ -80,6 +80,11 @@ Affects: song row height/art size, group row height, video grid columns (3/2/1).
   loads, caches misses too; simple insertion-order eviction at 300 entries).
 - `AlbumArt` widget: placeholder (accent tint + icon) until bytes arrive. Used by song
   rows, group rows, folder rows; `VideoThumb` wraps the same pattern.
+- **Player covers (session 25 fix):** the M3 morph cover was never switched over
+  and stayed a hardcoded note glyph. It now renders the same `AlbumArt`; because
+  the shell only sees the queue `MediaItem`, `_toMediaItem` carries the DB
+  `albumId` in `extras`. The optional `borderRadius` keeps the player's rounded
+  square while library rows stay circles.
 - **Rebuild note:** Kotlin changes ⇒ one full `flutter run` for M4 (Dart-only hot reload
   will NOT pick these up).
 

@@ -1328,3 +1328,36 @@ v1 is code-complete.
 
 **Next:** none in code — v1 verification on the phone, then v2 planning
 (cloud/auth/YouTube/Connect per PLAN).
+
+## Session 25 - fix: player cover art (post-M9 device report)
+
+**Report.** On device the minibar and the full player still showed the M3
+music-note placeholder while library rows had real covers.
+
+**Cause.** `_MorphLayer` in `player_shell.dart` was never updated when M4 added
+`AlbumArt` (its comment still read "placeholder art until album covers land in
+M4"). The player only ever sees the queue `MediaItem`, which carried no
+`albumId`, so there was no path back to the art cache.
+
+**Fix.** `_toMediaItem` (`playback_providers.dart`) now puts the DB `albumId` on
+`MediaItem.extras`; `_MorphLayer` reads it and renders the shared `AlbumArt`.
+The widget gained an optional `borderRadius` so the player's rounded-square
+cover reuses the library placeholder/bytes path while library rows stay
+circles. Missing extras or a file without an embedded cover still shows the
+accent placeholder in both places.
+
+**Tests:** 146/146 (+1). `player_shell_test` asserts the cover is `AlbumArt`
+with `albumId: 42` from extras and a non-null radius; the playlist play-all
+test asserts the queued items carry `[11, 22, 33]` album ids. Analyze clean.
+
+### Trap (session 25)
+
+| Area | Trap + fix |
+|---|---|
+| **Queue is the only layer the shell sees** | Do not read the DB from the player: media items are the boundary. Any per-track metadata the player needs (albumId now; more later) must ride on `MediaItem.extras` in `_toMediaItem`. |
+
+**Status:** covers fixed in code, awaiting the next rebuilt install. The lyrics
+button was re-checked end-to-end (content-URI id -> sidecar -> fetched cache ->
+keyless online chain) and is wired; no change needed.
+
+**Next:** unchanged — user release build + v1 device pass.

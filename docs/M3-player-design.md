@@ -51,7 +51,7 @@ extrapolate ~5% past full size — that *is* the bounce.
 
 | Piece | Milestone |
 |---|---|
-| Album art (placeholder icon now) | M4 |
+| Album art (placeholder icon now) | M4 data; player cover wired in session 25 |
 | Lyrics tab + inline lyric line | M5 |
 | EQ button + badge | M6 |
 | Like heart (+ favorites schema), more-sheet, speed picker | M8 |

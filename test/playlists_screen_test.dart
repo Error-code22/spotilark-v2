@@ -296,6 +296,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(_handler.starts, [0]);
     expect(_handler.queues.single, hasLength(3));
+    // Cover art plumbing: queue items carry the DB albumId so the player
+    // morph can resolve art without DB access.
+    expect(
+      _handler.queues.single.map((m) => m.extras?['albumId']).toList(),
+      [11, 22, 33],
+    );
     expect(_handler.shuffles.last, AudioServiceShuffleMode.none);
 
     // Tapping a row plays the playlist from that index (M4 contract).

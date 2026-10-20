@@ -163,6 +163,9 @@ MediaItem _toMediaItem(Track track, AppDatabase _) {
     duration: track.durationMs > 0
         ? Duration(milliseconds: track.durationMs)
         : null,
+    // The player's cover morph reads this back from the MediaItem; the queue
+    // otherwise loses the DB's albumId by the time it reaches the shell.
+    extras: track.albumId == null ? null : {'albumId': track.albumId},
   );
 }
 

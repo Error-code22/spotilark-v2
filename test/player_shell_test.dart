@@ -11,6 +11,8 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:spotilark/features/equalizer/data/eq_controller.dart';
+import 'package:spotilark/features/library/data/art_cache.dart';
+import 'package:spotilark/features/library/presentation/widgets/album_art.dart';
 import 'package:spotilark/features/lyrics/lyrics_providers.dart';
 import 'package:spotilark/features/player/presentation/player_shell.dart';
 import 'package:spotilark/features/player/presentation/widgets/eq_panel.dart';
@@ -42,6 +44,9 @@ List<Override> _stubs({MediaItem? item}) => [
   // M5: no DB / path_provider in this harness — an empty document is
   // enough to exercise the page's shell wiring (open/close/back).
   lyricsForTrackProvider.overrideWith((ref, itemId) async => null),
+  // Cover art is a platform-channel call in production; the harness only
+  // asserts the albumId plumbing, so an immediate miss is enough.
+  albumArtProvider.overrideWith((ref, albumId) async => null),
   // M8d: the empty state auto-fetches when online search is on; keep it
   // OFF so this harness never reaches a DB, path_provider or the network.
   lyricsOnlineProvider.overrideWith(_OnlineOff.new),
@@ -99,6 +104,34 @@ void main() {
     expect(find.text('LIBRARY CONTENT'), findsOneWidget);
     expect(find.byType(MiniControls), findsNothing);
     expect(find.byType(FullControls), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('cover art resolves from the media item albumId extras', (
+    tester,
+  ) async {
+    final item = MediaItem(
+      id: 'test-1',
+      title: 'Test Song',
+      extras: const {'albumId': 42},
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: _stubs(item: item),
+        child: const MaterialApp(
+          home: PlayerShell(child: Scaffold(body: Text('LIBRARY CONTENT'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The morph cover is M4's AlbumArt, not M3's placeholder; the albumId
+    // rides on the MediaItem (the shell has no DB row) and the morph supplies
+    // the rounded-square radius.
+    final art = tester.widget<AlbumArt>(find.byType(AlbumArt));
+    expect(art.albumId, 42);
+    expect(art.borderRadius, isNotNull);
     expect(tester.takeException(), isNull);
   });
 

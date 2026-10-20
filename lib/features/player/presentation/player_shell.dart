@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../playback/data/playback_providers.dart';
+import '../../library/presentation/widgets/album_art.dart';
 import 'widgets/eq_panel.dart';
 import 'widgets/full_controls.dart';
 import 'widgets/inline_lyric.dart';
@@ -884,6 +885,12 @@ class _MorphLayer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final playing = ref.watch(isPlayingProvider);
+
+    // The shell only sees the MediaItem, never the DB row: the album id is
+    // carried on the queue item's extras by _toMediaItem.
+    final rawAlbumId = item.extras?['albumId'];
+    final albumId = rawAlbumId is int ? rawAlbumId : null;
+
     // Text follows the morph without extrapolating (only the cover bounces).
     final tc = t.clamp(0.0, 1.0);
     final pc = p.clamp(0.0, 1.0);
@@ -968,20 +975,13 @@ class _MorphLayer extends ConsumerWidget {
               scale: playing ? 1.0 : 0.90,
               duration: const Duration(milliseconds: 300),
               curve: const Cubic(0.2, 0, 0.4, 1),
-              child: Container(
-                width: side,
-                height: side,
-                decoration: BoxDecoration(
-                  borderRadius: radius,
-                  // Placeholder art until album covers land in M4 (§4b:
-                  // Lark's literal cover assets are not shipped).
-                  color: theme.colorScheme.surfaceContainerHighest,
-                ),
-                child: Icon(
-                  Icons.music_note,
-                  size: side * 0.38,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.45),
-                ),
+              // Real cover art (M4's AlbumArt) instead of M3's placeholder.
+              // The same widget covers minibar, full player and the compact
+              // header thumb; the morph supplies size and corner radius.
+              child: AlbumArt(
+                albumId: albumId,
+                size: side,
+                borderRadius: radius,
               ),
             ),
           ),

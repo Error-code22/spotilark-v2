@@ -15,11 +15,16 @@ class AlbumArt extends ConsumerWidget {
     required this.albumId,
     this.size = 48,
     this.icon = Icons.music_note,
+    this.borderRadius,
   });
 
   final int? albumId;
   final double size;
   final IconData icon;
+
+  /// Rounded-rectangle cover (the player's morphing square); null keeps the
+  /// library's circle.
+  final BorderRadius? borderRadius;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -31,7 +36,8 @@ class AlbumArt extends ConsumerWidget {
       height: size,
       decoration: BoxDecoration(
         color: accent.withValues(alpha: 0.15),
-        shape: BoxShape.circle,
+        shape: borderRadius == null ? BoxShape.circle : BoxShape.rectangle,
+        borderRadius: borderRadius,
       ),
       child: Icon(icon, size: size * 0.5, color: accent),
     );
@@ -41,7 +47,8 @@ class AlbumArt extends ConsumerWidget {
     final art = ref.watch(albumArtProvider(albumId!)).value;
     if (art == null) return placeholder;
 
-    return ClipOval(
+    return ClipRRect(
+      borderRadius: borderRadius ?? BorderRadius.circular(size / 2),
       child: Image.memory(
         art,
         width: size,
