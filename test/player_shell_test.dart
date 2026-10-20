@@ -385,10 +385,13 @@ void main() {
     },
   );
 
-  testWidgets('M7: shellHiddenProvider hides the whole shell', (tester) async {
-    // The video player (a fullscreen route) flips this — the shell renders
-    // ABOVE the Navigator, so without hiding, the minibar would float over
-    // the video surface.
+  testWidgets('M7: shellHiddenProvider hides the player chrome, not content', (
+    tester,
+  ) async {
+    // The video player (a fullscreen route) flips this so the minibar cannot
+    // float over the video. The routed content MUST stay mounted: removing
+    // the Navigator rebuilds the route from its URL without `extra` (the
+    // /video VideoArgs regression), and the video screen hides again.
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -403,7 +406,7 @@ void main() {
       ),
     );
 
-    expect(find.text('LIBRARY CONTENT'), findsNothing);
+    expect(find.text('LIBRARY CONTENT'), findsOneWidget);
     expect(find.byType(MiniControls), findsNothing);
     expect(tester.takeException(), isNull);
   });

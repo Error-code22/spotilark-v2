@@ -1413,3 +1413,43 @@ No Kotlin changes this session.
 as M9. The signature note is unchanged (uninstall if the signing key changed).
 
 **Next:** unchanged — user release build + v1 device pass.
+
+## Session 27 — video route fix: hiding the shell must keep the Navigator
+
+**Report (device screenshot).** Tapping a video opened the fullscreen player
+but showed "Can't play this video" / "No video selected" (the empty
+`VideoArgs` state) instead of playing.
+
+**Root cause.** `PlayerShell` sits in `MaterialApp.builder` ABOVE the
+Navigator, and its hidden branch returned `SizedBox.shrink()` — the whole
+Navigator disappeared the moment the video screen set
+`shellHiddenProvider = true`. GoRouter then rebuilt the pushed `/video` route
+from its URL, where `extra` does not exist, so the remounted screen received
+`VideoArgs.empty`, rendered "No video selected", and hid the shell again — an
+endless remount loop.
+
+**Fix.** `_buildPlayer` keeps `widget.child` mounted at a stable element
+position at all times: the content is always wrapped in the same
+`IgnorePointer > MediaQuery` path (the bottom inset drops by `miniBarHeight`
+while hidden), and hiding only skips the player chrome
+(`item = hidden ? null : mediaItem`). Popping the video route restores the
+shell without touching the route stack.
+
+**Regression tests.** New `video_route_test` drives the real path (real
+go_router + `PlayerShell`, in-memory drift library, mocked MediaStore, fake
+engine): tap Videos → card → `/video`, pump the hide/remount frames, then
+assert one engine, one screen, the tapped path opened, and no empty state.
+`player_shell_test` now asserts the routed content survives `shellHidden`.
+153/153 tests, analyze clean. Dart-only; no Kotlin/Gradle change.
+
+### Trap (session 27)
+
+| Area | Trap + fix |
+|---|---|
+| **Hiding an app-wide shell** | A `MaterialApp.builder` wrapper that returns `SizedBox.shrink()` also removes the Navigator it wraps. Any route-local `extra` is lost when GoRouter rebuilds from the URL, and a screen that re-hides the shell loops forever. Hide chrome, never `widget.child`; keep its element position stable (no conditional wrapper around the Navigator). |
+
+**Status:** fixed and covered by tests; the next install must include this
+Dart change. The M7 device checklist (video tap → landscape, transport,
+prev/next, speed, gestures) still needs a device pass.
+
+**Next:** rebuild/reinstall, then the v1 device pass.

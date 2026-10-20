@@ -326,12 +326,17 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     // AnimatedBuilder closure (documented Riverpod pattern; the closure runs
     // during the child's build pass, not this widget's).
     //
-    // M7: fullscreen experiences (video player) hide the shell entirely via
+    // M7: fullscreen experiences (video player) hide the player chrome via
     // shellHiddenProvider — it renders ABOVE the Navigator, so its minibar
     // would otherwise float over the video. The video screen restores it on
     // dispose.
+    //
+    // IMPORTANT: "hide" must never remove `widget.child` (the Navigator) from
+    // the tree. Doing so disposes the pushed route; GoRouter then rebuilds it
+    // from the URL, where `extra` does not exist (e.g. /video loses VideoArgs),
+    // and the remounted screen hides the shell again — an endless remount
+    // loop. The child stays mounted; only the player chrome is skipped below.
     final hidden = ref.watch(shellHiddenProvider);
-    if (hidden) return const SizedBox.shrink();
     final mediaItem = ref.watch(mediaItemProvider).value;
     final isPlaying = ref.watch(isPlayingProvider);
     final playMode = ref.watch(playModeProvider);
@@ -346,7 +351,11 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
         // header fades land with the panel arrival, not before it.
         final pc = _panelCurve.transform(p.clamp(0.0, 1.0));
         final screen = mq.size;
-        final item = mediaItem;
+        // Fullscreen routes hide the minibar/player, not the app content.
+        final item = hidden ? null : mediaItem;
+        final contentBottomInset =
+            mq.viewPadding.bottom +
+            (hidden || mediaItem == null ? 0.0 : PlayerShell.miniBarHeight);
 
         // Back is NOT handled here: PopScope registers with
         // ModalRoute.of(context), which is null above the Navigator — a
@@ -360,22 +369,21 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
             fit: StackFit.expand,
             children: [
               // ── app content ──────────────────────────────────────────────
-              // Bottom inset is STATIC while a track exists (an animated
+              // STATIC structure: the child must stay at the same element
+              // position whether or not a track exists / the shell is hidden.
+              // A conditional MediaQuery wrapper around it would reparent the
+              // Navigator (routes restart); keep the wrapper, vary the data.
+              // The bottom inset is static while a track exists (an animated
               // MediaQuery would rebuild the router subtree every frame for
               // no visible gain — the player covers it when expanded).
               IgnorePointer(
-                ignoring: t > 0.05,
-                child: item != null
-                    ? MediaQuery(
-                        data: mq.copyWith(
-                          padding: mq.padding.copyWith(
-                            bottom: mq.viewPadding.bottom +
-                                PlayerShell.miniBarHeight,
-                          ),
-                        ),
-                        child: widget.child,
-                      )
-                    : widget.child,
+                ignoring: !hidden && t > 0.05,
+                child: MediaQuery(
+                  data: mq.copyWith(
+                    padding: mq.padding.copyWith(bottom: contentBottomInset),
+                  ),
+                  child: widget.child,
+                ),
               ),
 
               if (item != null) ...[

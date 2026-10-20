@@ -78,10 +78,15 @@ gesture arena resolves movement→drag, timeout→tap.
 ## 5. Cross-cutting contracts
 
 - **Shell hidden** (`shellHiddenProvider`, playback_providers.dart): the
-  PlayerShell renders ABOVE the Navigator (M3 design), so its minibar would
-  float over the fullscreen route. The screen flips it true (initState) and
-  false (dispose); the shell early-returns `SizedBox.shrink()`. Any future
-  fullscreen route does the same.
+  PlayerShell renders ABOVE the Navigator (MaterialApp.builder), so its
+  minibar would otherwise float over the fullscreen route. The screen flips it
+  true (initState) and false (dispose). The hidden branch hides only the
+  player chrome — **`widget.child` (the Navigator) stays mounted**. Removing
+  the Navigator tears down the pushed route; GoRouter then rebuilds `/video`
+  from its URL, which has no `extra`, so the remounted screen gets
+  `VideoArgs.empty` ("No video selected") and hides the shell again — an
+  endless remount loop. Session 27 fixed the original `SizedBox.shrink()`
+  early return; `player_shell_test` now asserts the content survives.
 - **Path reconstruction**: the DB stores no path column (M0 decision);
   playback path = `folderPath + '/' + fileName` (scanner splits MediaStore
   `DATA`). Direct path reads are granted by READ_MEDIA_VIDEO (13+) /
@@ -105,7 +110,12 @@ gesture arena resolves movement→drag, timeout→tap.
   transport routing + speed ladder; prev/next + auto-advance + stop at end;
   error overlay + retry + late-warning immunity; right-edge volume drag;
   empty-args defensive state.
-- `player_shell_test` (+1): `shellHiddenProvider` hides everything.
+- `player_shell_test` (+1): `shellHiddenProvider` hides the player chrome
+  while the routed content stays mounted (Session-27 regression).
+- `video_route_test` (Session 27): the real Videos tab → card → `go_router`
+  `/video` path with `PlayerShell` in place; asserts the engine is created
+  once with the tapped path and the empty state never appears. This is the
+  test that would have caught the Navigator-teardown loop before a device run.
 
 ## 7. Device checklist (user's `flutter run` — Gradle deps changed)
 
