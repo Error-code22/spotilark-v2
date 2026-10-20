@@ -1,7 +1,21 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// M9 — release signing. `android/key.properties` is gitignored; when it is
+// absent (fresh clone, CI, plain `flutter run --release`) the release build
+// falls back to the debug key so nothing breaks. A distributable APK needs a
+// real keystore — see docs/M9-release.md.
+val keystorePropertiesFile = rootProject.file("key.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        FileInputStream(keystorePropertiesFile).use { load(it) }
+    }
 }
 
 android {
@@ -23,13 +37,36 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // M9 — arm64 only. libmpv (media_kit) ships ~40 MB of native libs per
+        // ABI; the v1 phone is arm64, so the universal release APK carries one
+        // ABI instead of four. Android 4.x/x86 devices are out of scope by
+        // PLAN §2.7 (Flutter's engine floor is API 24 anyway).
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            create("release") {
+                keyAlias = keystoreProperties["keyAlias"] as String
+                keyPassword = keystoreProperties["keyPassword"] as String
+                storeFile = file(keystoreProperties["storeFile"] as String)
+                storePassword = keystoreProperties["storePassword"] as String
+            }
+        }
     }
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+            // No minify/shrink in v1: media_kit and audio_service rely on
+            // reflection/JNI keep rules that would need device testing first.
         }
     }
 }

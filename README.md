@@ -27,7 +27,7 @@ and [`PLAN.md`](PLAN.md) for the locked foundation decisions and the milestone r
 | M6 EQ | Real wired EQ (Android) with presets | ✅ |
 | M7 Video | Fullscreen + landscape playback | ✅ |
 | M8 Polish | Theme picker, sleep timer, playlists, multi-select | ✅ M8a–M8f done |
-| M9 Ship | Signed APK | ⬜ |
+| M9 Ship | Signed APK | ◐ config done (user builds) |
 
 ---
 
@@ -69,6 +69,22 @@ playlists · synced lyrics · **wired EQ** · video · search · settings · sle
 flutter pub get
 flutter run          # Android device
 ```
+
+### Release build (M9)
+
+One-time signing setup — full checklist in [`docs/M9-release.md`](docs/M9-release.md):
+
+```powershell
+keytool -genkey -v -keystore android\spotilark-release.jks `
+  -keyalg RSA -keysize 2048 -validity 10000 -alias spotilark
+Copy-Item android\key.properties.example android\key.properties
+# fill in the four values, then:
+flutter build apk --release
+```
+
+Output: `build\app\outputs\flutter-apk\app-release.apk` (arm64-v8a only).
+Without `android/key.properties` the build still works but is signed with the
+debug key — fine for local testing, not for distribution.
 
 Progress is logged append-only in [`PROGRESS.md`](PROGRESS.md) — entries are added, never deleted.
 

@@ -116,7 +116,7 @@ Matches Lark's URI scheme (`larkplayer://...`) so deep links map 1:1. Route tabl
 | **App ID (permanent)** | **`com.spotilark.app`** — decided 2026-10-17. Old project used `com.spotilark.spotilark_app` (auto-generated junk), so this project takes the clean ID. Distinct from the old app ⇒ both install side-by-side on the phone. |
 | **Display name** | **Spotilark** |
 | Min Android | **API 24 (Android 7.0)** — this is Flutter 3.38's hard engine floor, not a choice |
-| Signing (v1) | **Debug keys** for now. Release keystore created at M9 — nothing is lost by deferring. |
+| Signing (v1) | **Debug keys** for now. Release keystore created at M9 - nothing is lost by deferring. **M9 (Session 24): the release signing config + arm64 `abiFilters` are in `android/app/build.gradle.kts`; the keystore itself is created by the user (docs/M9-release.md)** |
 
 > **Android 4.x is impossible with Flutter.** The 3.38 engine's minimum is API 24; older Flutters
 > bottom out at API 21. There is no `build.gradle` workaround — the engine binary has no code for
@@ -324,7 +324,7 @@ Each milestone is **demoable on your phone**. Watch them land one by one.
 | **M6** | EQ | Real EQ on Android, wired, with presets |
 | **M7** | Video | Video playback, fullscreen, landscape |
 | **M8** | Settings + polish | Theme picker, sleep timer, multi-select, notification - **Superseded 2026-10-20 (scope audit): phased as M8a-M8f (`docs/M8-polish-design.md`); M8a-M8f shipped (M8 complete, Session 23). Search, the battery-optimization prompt and the runtime POST_NOTIFICATIONS request - all promised for M8 here - were in none of the planned phases and were carried by M8f** |
-| **M9** | v1 ship | Signed APK, tested, documented |
+| **M9** | v1 ship | Signed APK, tested, documented - **config shipped Session 24 (release signing + arm64 `abiFilters` + docs/M9-release.md); the user runs `flutter build apk --release` and the device verification pass** |
 
 ---
 

@@ -1280,3 +1280,51 @@ still covers everything on the phone.
 
 **Next:** M9 — release signing config + arm64 `abiFilters` (the user runs the
 release build), then v1 device verification.
+
+## Session 24 - M9 config: release signing, arm64 packaging, release docs
+
+**Scope delivered.** The code half of "signed APK": the release build type can
+now use a real keystore, the universal APK is trimmed to the one ABI the v1
+phone uses, the version is 1.0.0+1, and the build/verification checklist is
+written down. **The release build itself is run by the user** (this machine
+does not run Gradle while the phone is the source of truth).
+
+**Signing.** `android/app/build.gradle.kts` loads `android/key.properties`
+(gitignored) when present and creates a `release` signing config from it;
+otherwise the release build keeps the old debug-key fallback so
+`flutter run --release` never breaks on a fresh clone. `storeFile` resolves
+relative to `android/app` (`../spotilark-release.jks` = `android/`).
+`.gitignore` now blocks `key.properties`, `*.jks` and `*.keystore`.
+`android/key.properties.example` documents the four keys and the one-time
+`keytool` invocation.
+
+**arm64 only.** `defaultConfig.ndk.abiFilters += listOf("arm64-v8a")` — libmpv
+ships ~40 MB of natives per ABI and the v1 target is arm64. No minify/shrink in
+v1 (media_kit/audio_service keep rules would need device testing first).
+
+**Docs.** New `docs/M9-release.md`: keystore generation, key.properties, build
+output path, the **signature trap** (debug-signed install cannot be updated by
+a keystore-signed APK — uninstall first), the v1 device checklist (M6-M8
+included), secrets rotation, and the analyze/test gate. README gained a
+Release build section and the M9 row; PLAN's signing + M9 rows are superseded
+in place.
+
+**Tests:** unchanged 145/145 (no Dart behaviour changed), `flutter analyze`
+clean. Version bumped to `1.0.0+1` in pubspec.
+
+### Traps (session 24)
+
+| Area | Trap + fix |
+|---|---|
+| **Signing identity** | A debug-signed release APK and a keystore-signed one cannot update each other. Uninstall before the first real-signed install; back the keystore up — losing it means the same. |
+| **ABI filter** | arm64-only breaks x86_64 emulators by design. Use a physical phone for v1 verification; add `x86_64` temporarily only if an emulator is ever needed. |
+| **Release manifest ≠ debug manifest** | INTERNET (M8d) and the battery permission (M8f) are only in the release manifest if declared in `src/main`. Verify the built APK, not `flutter run`. |
+| **Gradle not run here** | The signing Kotlin DSL is reviewed, not executed; the first `flutter build apk --release` will surface any script error. Expected output path is documented. |
+
+**Status:** config complete; **user action** = create `android/key.properties`
++ keystore, `flutter build apk --release`, install, and run the v1 device pass
+in docs/M9-release.md. M8 (`M8a-M8f`) remains the last shipped code milestone;
+v1 is code-complete.
+
+**Next:** none in code — v1 verification on the phone, then v2 planning
+(cloud/auth/YouTube/Connect per PLAN).

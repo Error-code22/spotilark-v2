@@ -19,6 +19,13 @@ android/app/debug/
 android/app/release/
 windows/flutter/ephemeral/
 
+# M9 — release signing. NEVER commit the keystore or key.properties.
+android/key.properties
+android/*.jks
+android/*.keystore
+*.jks
+*.keystore
+
 # Misc
 *.log
 .DS_Store

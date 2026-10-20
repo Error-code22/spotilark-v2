@@ -1,0 +1,18 @@
+# M9 — release signing template.
+#
+# 1. Copy this file to `android/key.properties` (gitignored).
+# 2. Generate the keystore (once; BACK IT UP — losing it means uninstall +
+#    reinstall for every future update):
+#
+#    keytool -genkey -v -keystore android/spotilark-release.jks ^
+#      -keyalg RSA -keysize 2048 -validity 10000 -alias spotilark
+#
+#    (Git Bash / PowerShell: one line without the ^.)
+# 3. Fill in the four values below.
+#
+# `storeFile` is resolved relative to android/app, so `../` = the android/
+# folder. An absolute path also works.
+storePassword=CHANGE_ME
+keyPassword=CHANGE_ME
+keyAlias=spotilark
+storeFile=../spotilark-release.jks
