@@ -36,7 +36,13 @@ class GroupTile extends StatelessWidget {
         vertical: artSize <= 40 ? 0 : 2,
       ),
       onTap: onTap,
-      leading: AlbumArt(albumId: albumId, size: artSize, icon: icon),
+      leading: AlbumArt(
+        albumId: albumId,
+        size: artSize,
+        icon: icon,
+        // Albums have a real cover slot; artists keep the person glyph.
+        brandedPlaceholder: albumId != null,
+      ),
       title: Text(
         title,
         maxLines: 1,
@@ -72,8 +78,7 @@ class FolderTile extends StatelessWidget {
     final palette = Theme.of(context).extension<SpotilarkPalette>();
     final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
     final weak = palette?.contentWeak;
-    final count =
-        '${folder.count} ${folder.count == 1 ? 'song' : 'songs'}';
+    final count = '${folder.count} ${folder.count == 1 ? 'song' : 'songs'}';
 
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),

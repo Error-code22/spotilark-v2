@@ -1,0 +1,120 @@
+# Lark Player lyrics: reverse-engineering notes
+
+**Target:** `Lark Player v2026.10.5 (ViP).apk` (`com.dywx.larkplayer`), the
+reference APK in `C:\src\LarkPlayer-Rebuild`.
+
+**Short answer:** this APK has **no automatic lyrics API** for arbitrary
+songs. It shows lyrics that are already local (embedded metadata, a matching
+`.lrc`, or a saved `lyrics_info` row), and it has a **manual** “Search lyrics”
+flow that opens Google in an in-app WebView, scrapes text out of the results
+page with a remote-config JavaScript snippet, and saves the selected text. The
+instant-before-playback effect comes from local resolution and a small in-memory
+cache, not from a hidden streaming/lyrics backend.
+
+## 1. The four lyric sources
+
+`com.dywx.larkplayer.data.Lyrics` defines the source constants:
+
+| Source | Meaning |
+|---|---|
+| `meta` / `meta_lyrics` | Lyrics read from the audio file’s embedded tags (`SYLT`/`USLT`). |
+| `local_match` | A sibling `.lrc` file whose name matches the song. |
+| `customize`, `open_lyrics_file` | Text the user pasted/imported/edited. |
+| `google_search` | Text the user selected from the manual Google-search WebView. |
+
+`com.dywx.larkplayer.feature.lyrics.logic.e` (decompiled file utils) resolves
+them in this order:
+
+1. `e.h(media)` → use `media.D()` if its `lyricUrl` is still readable, or if it
+   is the special `"meta_lyrics"` URI.
+2. `e.j(media)` / `e.g(media)` → read embedded metadata from the audio file.
+3. `e.f(media)` → look for `<song-name>.lrc` and other `.lrc` files in the same
+   folder. The result becomes a `local_match` `Lyrics` object.
+4. If nothing matches, return `null`; the lyrics page shows the empty state.
+
+The local `lyrics_info` database column (see `MediaWrapper.D()`) is the
+persistent cache for a previously saved/selected result.
+
+## 2. Playback path (why it can look preloaded)
+
+`com.dywx.v4.gui.viewmodels.m` is `PlayerMediaInfoViewModel`. On a media change
+its `o(media)` method calls:
+
+```text
+MediaInfoProvider.b(media, onlyFromDB = false, callback)
+  -> MediaInfoProvider$getLocalLyricsInfo$1
+    -> MediaInfoProvider.a(...)       // cache, then local resolution
+```
+
+`MediaInfoProvider` (`com.dywx.larkplayer.feature.lyrics.logic.g`) keeps an
+`LruCache` in `yp1`. `LyricsFragment.x0()` reads `MediaInfoProvider.c(media)`
+and renders a hit immediately. So a song with embedded lyrics, a sibling
+`.lrc`, or a saved database row has its lyrics available before the first
+frame of playback.
+
+`LyricsSearchConfig` (`LyricsSearchConfig.java`) has a `lyricsPreloadType` and
+`isEnableLyricsPreload()`, but the only use in the player is to choose which
+media the lyrics page should display (`LyricsFragment.o0()`/`x0()`). It is not a
+network prefetch and it does not fetch lyrics for songs without a local source.
+
+## 3. The only online path is manual Google search
+
+`LyricsFragment` wires the empty-state “Search lyrics” button to `w0(label)`.
+Decompiled `w0`:
+
+```java
+Uri uri = Uri.parse("https://www.google.com/search")
+    .buildUpon()
+    .appendQueryParameter("q", label + " " + searchTitle)
+    .build();
+// opens larkplayer://lyrics/search_lyrics with this URL
+```
+
+`searchTitle` is the title, plus the artist when the title is short. The route
+opens `LyricsWebViewFragment` (`search_lyrics_with_google`). On each page
+finished, `com.dywx.v4.gui.fragment.bottomsheet.c` calls:
+
+```java
+webView.evaluateJavascript(
+    "javascript:" + config.getString("google_lyrics_match") + "(false)",
+    callback);
+```
+
+`google_lyrics_match` is a **server-delivered JavaScript snippet**. It reads the
+Google result page and returns the visible lyrics text. The fragment also
+watches the clipboard, so copied lyrics can be imported with `LyricsViewModel.o`.
+Nothing runs this flow automatically; it starts from the button (or the add
+lyrics sheet), and the user must confirm/save with the sheet’s Use button.
+
+`o.nv3.b(uri)` only opens a `ContentResolver` stream (`openInputStream`), so even
+the saved result is a local file/URI read, not an HTTP lyrics API.
+
+## 4. How Spotilark compares
+
+Spotilark already has the better version of this pipeline; it should not copy
+Lark’s WebView scraper:
+
+- `lyricsForTrackProvider` checks `<app documents>/lyrics/<trackId>.lrc` first,
+  then the song’s sidecar `<audio basename>.lrc`. Local files win before any
+  network call.
+- When both miss, `LyricsPage._maybeAutoFetch` runs once for the track (and only
+  when Settings → Lyrics → “Search lyrics online” is on).
+- `LyricsFetcher` tries LRCLIB exact, LRCLIB search, optional Genius (only when
+  `GENIUS_ACCESS_TOKEN` is supplied), then Lyrics.ovh.
+- `LyricsFetchController` writes a hit to `<trackId>.lrc`, so the next open is
+  local and appears immediately with the page. This is the same
+  “already there” effect Lark gets from its cache, but with deterministic
+  sources instead of Google page markup and a server-delivered JS snippet.
+
+The one behavioural difference: Spotilark fetches when the lyrics page first
+opens, not when the track starts. Cached lyrics are instant; an uncached song
+shows the page’s “Searching online…” state once. Prefetching the current/next
+queue item on playback would close that gap, but it adds network work to every
+track change and is not part of the current v1 scope.
+
+## 5. Open verification
+
+The code proves this APK’s paths. If the installed build really shows lyrics for
+every song without any local/cache source, the next step is a runtime network
+capture (or a logcat trace of `LyricsViewModel`/WebView URLs) to find the
+modified provider. The static APK alone does not contain one.

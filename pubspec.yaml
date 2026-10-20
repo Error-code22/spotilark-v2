@@ -72,5 +72,8 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-  # Fonts, assets, and the Lark-derived palette are added in later milestones.
+  assets:
+    - assets/images/
+
+  # Fonts and the Lark-derived palette are added in later milestones.
   # See PLAN.md §4b: Lark's literal assets are placeholders-only, never shipped.

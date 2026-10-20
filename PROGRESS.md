@@ -1571,3 +1571,29 @@ export/import, and the existing video portrait/Rotate checklist.
 
 **Next:** commit, user runs `flutter build apk --release` (keystore required),
 then the full device/UI pass before any online-version work.
+
+## Session 30 — branding assets + Lark lyrics reverse-engineering
+
+**Branding.** Generated the launcher/app icons from the light outlined mark
+(`Gemini_Generated_Image_11ueso11ueso11ue.jpg`): Android mdpi–xxxhdpi legacy
+icons, an adaptive-icon foreground/backdrop, and the Windows `.ico`. The dark
+`spotilark logo v2.1 dark.jpg` mark is now the bundled no-cover art
+(`assets/images/cover_placeholder.png`); `AlbumArt` uses it for songs and album
+rows, while artist/folder rows keep their own icon. The raw
+`Spotilark-V2-Logoz/` folder stays untracked. There is no web target, so no
+site favicon is shipped.
+
+**Lyrics research.** `docs/LARK-LYRICS-RE.md` records the result: this APK has
+no automatic any-song lyrics API. It resolves embedded `SYLT`/`USLT`, a sibling
+`.lrc`, or a saved `lyrics_info` row, and its only online path is the manual
+“Search lyrics” Google WebView plus a remote `google_lyrics_match` JS scrape.
+`LyricsSearchConfig.isEnableLyricsPreload()` only chooses what the lyrics page
+displays. The apparent pre-playback availability is local/cache resolution.
+Spotilark already goes further with its local-first resolver and automatic
+LRCLIB → optional Genius → Lyrics.ovh chain, caching hits as
+`<trackId>.lrc`; the remaining difference is that it fetches when the lyrics
+page opens, not on track change.
+
+**Checks.** `flutter analyze` clean; `flutter test --concurrency=1` 171/171.
+Device pass and the signed release build are still pending; no online-version
+work was started.

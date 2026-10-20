@@ -5,11 +5,13 @@ import '../../../../core/theme/app_theme.dart';
 import '../../data/art_cache.dart';
 import '../../data/library_providers.dart';
 
-/// Album cover with Lark's placeholder until bytes arrive.
+/// Album cover with a branded placeholder until bytes arrive.
 ///
-/// The placeholder is the accent-tinted tile + note glyph (Lark's
-/// `ic_placeholder_cover`); real art fades in over it. `albumId == null` or
-/// a cached miss keeps the placeholder forever — one channel call at most.
+/// Songs without artwork use the Spotilark cover mark (`assets/images/
+/// cover_placeholder.png`); group tiles (artists, albums, folders) can keep
+/// the accent-tinted icon tile instead by passing [brandedPlaceholder] false.
+/// `albumId == null` or a cached miss keeps the placeholder forever — one
+/// channel call at most.
 ///
 /// Shape: the library's "Cover shape" setting (circle by default, squircle by
 /// choice). Callers that need a fixed shape — the player's morphing rounded
@@ -21,6 +23,7 @@ class AlbumArt extends ConsumerWidget {
     this.size = 48,
     this.icon = Icons.music_note,
     this.borderRadius,
+    this.brandedPlaceholder = true,
   });
 
   final int? albumId;
@@ -30,6 +33,10 @@ class AlbumArt extends ConsumerWidget {
   /// Explicit corner radius (the player's morph square). Null follows the
   /// user's [coverShapeProvider] setting.
   final BorderRadius? borderRadius;
+
+  /// Use the Spotilark cover mark for songs without artwork. Group rows pass
+  /// false so artist/folder icons keep their own identity.
+  final bool brandedPlaceholder;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -43,7 +50,7 @@ class AlbumArt extends ConsumerWidget {
         borderRadius ??
         BorderRadius.circular(size * ref.watch(coverShapeProvider).cornerRatio);
 
-    final placeholder = Container(
+    final iconTile = Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
@@ -52,6 +59,22 @@ class AlbumArt extends ConsumerWidget {
       ),
       child: Icon(icon, size: size * 0.5, color: accent),
     );
+
+    final placeholder = brandedPlaceholder
+        ? ClipRRect(
+            borderRadius: radius,
+            child: Image.asset(
+              'assets/images/cover_placeholder.png',
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.medium,
+              excludeFromSemantics: true,
+              // A missing/broken asset must not produce a red error tile.
+              errorBuilder: (_, _, _) => iconTile,
+            ),
+          )
+        : iconTile;
 
     if (albumId == null) return placeholder;
 
