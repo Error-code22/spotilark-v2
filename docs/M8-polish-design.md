@@ -1,10 +1,12 @@
 # M8 — Polish milestone (phased)
 
-_Status: M8a–M8d shipped (analyze clean, 130/130 tests, commits in Sessions
-17–21); M8e–M8f pending. M8f was carved out by the Session-19 scope audit
-(items that were promised for M8 in PLAN.md but appear in no planned phase)._
-All-Dart milestone (no Kotlin/Gradle changes) — verifiable in the same
-device run as M7.
+_Status: M8a–M8d and M8f shipped (analyze clean, 142/142 tests, commits in
+Sessions 17–22); M8e pending (the most deferrable slice). M8f was carved out by
+the Session-19 scope audit (items that were promised for M8 in PLAN.md but
+appear in no planned phase)._
+M8a–M8e are all-Dart; M8f adds two small Kotlin system calls (battery
+exemption + POST_NOTIFICATIONS), so it needs a full rebuild rather than a hot
+restart.
 
 ## Phases
 
@@ -15,7 +17,7 @@ device run as M7.
 | **M8c** | Multi-select (§17.3: long-press → "N selected" toolbar, batch add-to-playlist + hide) + A–Z rail (`scrollable_positioned_list`, spec L1660) on Songs/Artists/Albums | Delete = user-hide (`isUserHidden`, schema v6 — NOT the scanner's `isHidden`, which a rescan rewrites); MediaStore delete needs Kotlin → M9. **SHIPPED** (Session 20) |
 | **M8d** | Lyrics fetch (the M5b deferral): keyless chain LRCLIB → optional Genius → Lyrics.ovh, LRC cache reuse, auto-fetch on an empty lyrics page, settings toggle | Genius only via `--dart-define GENIUS_ACCESS_TOKEN` (no secrets in the repo); INTERNET declared in the MAIN manifest (release builds don't inherit debug's). **SHIPPED** (Session 21). **Groq Whisper BYOK → v1.1** (needs key-entry UI + audio extraction). Notification like-button needs custom Kotlin → M9 |
 | **M8e** | Video deferred bits: Rotate button, more-sheet (aspect ratio), double-tap seek + arc ripples | Deferral list in M7 doc §3 |
-| **M8f** | **Carried original-M8 scope** (Session-19 audit — none of it is in M8a–M8e): local **search** (head icon is a snackbar stub), **battery-optimization** prompt (PLAN.md §4 risk 1 — Lark's "Prevent music stop"), runtime **POST_NOTIFICATIONS** request (manifest-declared only → notification silently absent on Android 13+). Settings back-stack fix (`go` → `push`) landed in M8c (Session 20) | Lands before M9; see the M8f section at the end of this doc |
+| **M8f** | **Carried original-M8 scope** (Session-19 audit — none of it is in M8a–M8e): local **search** (`/search`, songs only), **battery-optimization** prompt ("Prevent music stop"), runtime **POST_NOTIFICATIONS** request on first play. Settings back-stack fix landed in M8c (Session 20) | **SHIPPED** (Session 22). Two Kotlin system calls → full rebuild. See the M8f design section at the end of this doc |
 
 ## M8a design
 
@@ -331,3 +333,80 @@ killed. Provisional order: M8c → M8d → M8f → M8e (M8e is the most deferrab
 Deliberately **not** in M8f (v1.1+): Favorites / Recent-played playlist rows,
 dynamic covers, duplicate members, manual arrange, the full Lark §11.1 settings
 tree (playback/storage/scan/legal), cloud/auth/YouTube, device-side delete.
+
+## M8f design (Session 22 — search, battery prompt, notifications)
+
+### Local search (`/search`)
+- The head magnifier now does `context.push('/search')` (no more "arrives in
+  M8" snackbar). `SearchScreen` = AppBar `TextField` (autofocus) + results over
+  `sortedTracksProvider` — the already-loaded library, so no query latency and
+  no network.
+- `searchSongs(tracks, query)` (pure, `features/search/data/song_search.dart`):
+  every whitespace token must appear in title / artist / album,
+  case-insensitive, order-independent ("queen opera" = "opera queen"). Blank
+  query returns nothing → the screen shows "Search your library" instead of
+  dumping the whole library.
+- Rows reuse `SongTile`; a tap calls `playTracks(ref, results, startIndex)`, so
+  the queue is the RESULTS list — searching then playing is one context.
+- Songs only (v1): Lark's tabbed songs/artists/albums search would need grouping
+  UI the milestone doesn't carry. Documented deferral, not an omission.
+- Clear button restores the hint state; "No matches" quotes the query.
+
+### Battery optimization ("Prevent music stop")
+- Kotlin (`spotilark/system`): `isIgnoringBatteryOptimizations` (PowerManager),
+  `requestIgnoreBatteryOptimizations` (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`
+  with the `package:` URI, falling back to the optimization LIST on OEMs that
+  remove the dialog). Manifest gains `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+- Settings → Playback row mirrors the state ("Tap to allow" vs "Allowed — …")
+  and opens the dialog. The row is a `StatefulWidget` with a
+  `WidgetsBindingObserver`: the dialog is a separate activity, so the state is
+  re-read on `AppLifecycleState.resumed` (and after the request returns, for
+  OEMs that answer synchronously).
+
+### POST_NOTIFICATIONS (Android 13+)
+- Declared since M0 but never requested → on a 13+ phone the media notification
+  silently never appears. `playTracks` now fires
+  `notificationPromptProvider.maybeRequest()` **without awaiting** after the
+  queue starts: audio must never wait on a system dialog.
+- Asked **once per install**: kv `settings.notifications.asked`. Already
+  granted → silent. After a denial (including "don't ask again") Settings →
+  Playback → "Playback notifications" is the retry path; if the OS refuses
+  again the snackbar offers "Open" → app notification settings. Below Android
+  13 the Kotlin side reports granted and the request is skipped.
+
+### Kotlin surface
+`spotilark/system` (same style as the MediaStore channel):
+`isIgnoringBatteryOptimizations`, `requestIgnoreBatteryOptimizations`,
+`notificationsGranted`, `requestNotifications`, `openNotificationSettings`.
+Every Dart wrapper catches platform errors and returns false — a missing OEM
+API degrades the rows, never the app. The notification request shares the
+existing `onRequestPermissionsResult` plumbing (request code 4244).
+
+### M8f tests (12 new, 130 → 142)
+- `song_search_test` (4): blank query; title/artist/album fields; multi-token
+  AND in either order; case-insensitivity.
+- `system_channel_test` (4): every method maps to the Kotlin name + the
+  platform-error fallbacks; `NotificationPrompt` asks once and records it;
+  silent when already granted.
+- `search_screen_test` (2): head magnifier pushes the screen; live filtering;
+  a tap plays the results list at the tapped row; multi-token miss wording;
+  clear restores the hint.
+- `settings_screen_test` (2): the battery row requests and flips to allowed;
+  the notifications row requests and flips.
+
+### M8f traps
+1. **`playTracks` is called in many harnesses** — the new fire-and-forget
+   prompt touches the kv store + the system channel on every play. Keep it
+   fully guarded (try/catch over the whole body) and fake `systemChannelProvider`
+   in harnesses that tap rows; an unmocked channel never answers under fakeAsync.
+2. **Battery state is another activity** — never trust the state you had before
+   `startActivity`; re-read on resume or the row lies until the next launch.
+3. **One prompt, not one per play** — Android stops showing the dialog after two
+   denials; a per-play prompt is both useless and hostile. The kv flag makes
+   the Settings row the only retry path.
+4. **Kotlin means a full rebuild** — hot reload/restart cannot add a MethodChannel
+   or a manifest permission. (Same rule as M8d's INTERNET: debug manifests are
+   not release manifests.)
+5. **Token matching must include the album** — "queen" legitimately matches
+   "Dancing Queen" by TITLE; test data must not assume artist-only matching
+   (this cost one test run).

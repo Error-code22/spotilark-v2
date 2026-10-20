@@ -103,6 +103,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
               else
                 _MainHeadView(
                   onSort: () => showSortSheet(context, _tabs[_index]),
+                  onSearch: () => context.push('/search'),
                   // Lark's playlists tab adds a `+` to the shared head
                   // (Screen-Spec §3.3) → the §17.2 create dialog.
                   onAdd: _tabs[_index] == LibraryTab.playlists
@@ -182,9 +183,14 @@ class _SelectionHead extends StatelessWidget {
 /// right. (The feedback badge of Lark's head has no v1 equivalent.)
 /// [onAdd] is the Playlists-tab `+` (Lark shows it only there).
 class _MainHeadView extends StatelessWidget {
-  const _MainHeadView({required this.onSort, this.onAdd});
+  const _MainHeadView({
+    required this.onSort,
+    required this.onSearch,
+    this.onAdd,
+  });
 
   final VoidCallback onSort;
+  final VoidCallback onSearch;
   final VoidCallback? onAdd;
 
   @override
@@ -226,19 +232,7 @@ class _MainHeadView extends StatelessWidget {
           IconButton(
             tooltip: 'Search',
             icon: const Icon(Icons.search),
-            // Local search lands with the M8 polish pass.
-            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                behavior: SnackBarBehavior.floating,
-                backgroundColor: Theme.of(
-                  context,
-                ).colorScheme.surfaceContainerHigh,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(1000),
-                ),
-                content: const Center(child: Text('Search arrives in M8')),
-              ),
-            ),
+            onPressed: onSearch,
           ),
           IconButton(
             tooltip: 'Settings',

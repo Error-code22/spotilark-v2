@@ -1182,3 +1182,58 @@ manifest change needs a **full rebuild/reinstall**, not a hot restart.
 
 **Next:** M8f (search, battery prompt, runtime POST_NOTIFICATIONS — the last
 carried M8 scope) → M8e (video Rotate/more-sheet/seek arcs) → M9 signed APK.
+
+## Session 22 - M8f shipped: search, "Prevent music stop", POST_NOTIFICATIONS
+
+**Scope delivered.** The three Session-19-audit gaps + the settings back-stack
+(already fixed in M8c) are closed. This is the first milestone since M0 with
+**Kotlin** changes, and they are deliberately two small system calls, not a
+plugin.
+
+**Search.** The head magnifier pushes `/search` (the "Search arrives in M8"
+snackbar is gone). One autofocused field over `sortedTracksProvider`; tokens
+AND across title/artist/album, case-insensitive, order-independent; blank query
+shows a hint instead of the whole library; rows reuse `SongTile` and a tap
+plays the RESULTS list at that row. Songs only — Lark's tabbed
+songs/artists/albums search is a documented v1.1 deferral.
+
+**Prevent music stop** (PLAN.md §4 risk 1). New `spotilark/system` channel:
+PowerManager state + the exemption dialog
+(`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` with a fallback to the settings
+LIST when an OEM removed the dialog). Settings → Playback row mirrors the
+state and is a `WidgetsBindingObserver`: the dialog is another activity, so the
+state re-reads on resume (and right after the call for synchronous OEMs).
+Manifest gained `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+
+**POST_NOTIFICATIONS (Android 13+).** `playTracks` fires a fire-and-forget
+prompt AFTER the queue starts (audio never waits on a dialog). Asked once per
+install (kv `settings.notifications.asked`); already granted → silent; denial →
+Settings → Playback → "Playback notifications" retries, with an "Open" action
+into app notification settings when the OS refuses to show the dialog again.
+Below 13 the Kotlin side reports granted. Request code 4244 joins the existing
+permission plumbing.
+
+**Tests:** 130 → **142/142**. `song_search_test` (4 pure filter cases),
+`system_channel_test` (2 channel mapping/fallback + 2 prompt-once),
+`search_screen_test` (2: head → search → live filter → tap plays the results;
+multi-token/miss/clear), settings (2: both Playback rows request and flip).
+`flutter analyze` clean. Note: the pure-test run caught that "queen" matches
+"Dancing Queen" by TITLE — test data must not assume artist-only matching.
+
+### Traps (session 22)
+
+| Area | Trap + fix |
+|---|---|
+| **The first-play prompt runs in every harness that taps a row** | `playTracks` now touches the kv table + the system channel on every play. Guard the whole prompt body with try/catch and fake `systemChannelProvider` in row-tapping harnesses — an unmocked channel never answers under fakeAsync. |
+| **Battery state lives in another activity** | After `startActivity` the old value is stale. Re-read on `AppLifecycleState.resumed`; also re-read once after the call for OEMs whose dialog is synchronous/absent. |
+| **One prompt per install** | Android permanently suppresses the dialog after two denials; asking per play is hostile and useless. kv flag + Settings row as the only retry path. |
+| **Kotlin/manifest ⇒ full rebuild** | Hot reload/restart cannot add a MethodChannel or a permission. `flutter run` must be restarted (the M8d INTERNET lesson, now enforced by a new channel). |
+| **Formatting whole directories** | `dart format <dir>` reflows untouched files under the new formatter (M8c/M8d churn). Format only the files a milestone edits. |
+
+**Status:** Dart + Kotlin + manifest. **Needs a full rebuild/reinstall** on the
+phone (new `spotilark/system` channel + battery permission). Search and the
+Settings rows are Dart-only and would survive a hot restart, but the Kotlin
+half will not exist until rebuilt.
+
+**Next:** M8e (video Rotate / more-sheet aspect ratios / double-tap seek arcs)
+→ M9 signed APK (signing config + arm64 `abiFilters`).

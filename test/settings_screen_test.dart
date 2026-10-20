@@ -17,14 +17,47 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/app_settings_store.dart';
 import 'package:spotilark/core/db/database_provider.dart';
+import 'package:spotilark/core/platform/system_channel.dart';
+import 'package:spotilark/core/platform/system_providers.dart';
 import 'package:spotilark/features/library/data/library_providers.dart';
 import 'package:spotilark/features/settings/presentation/settings_screen.dart';
 
 late AppDatabase db;
 
+/// M8f — the Playback rows ask Android about battery optimization and the
+/// notification permission; both must be faked here (an unmocked channel
+/// never answers under fakeAsync).
+class _FakeSystem extends SystemChannel {
+  bool batteryIgnored = false;
+  bool granted = false;
+  int batteryRequests = 0;
+  int notificationRequests = 0;
+
+  @override
+  Future<bool> isIgnoringBatteryOptimizations() async => batteryIgnored;
+
+  @override
+  Future<bool> requestIgnoreBatteryOptimizations() async {
+    batteryRequests++;
+    batteryIgnored = true;
+    return true;
+  }
+
+  @override
+  Future<bool> notificationsGranted() async => granted;
+
+  @override
+  Future<bool> requestNotifications() async {
+    notificationRequests++;
+    granted = true;
+    return true;
+  }
+}
+
 Future<void> pumpSettings(
   WidgetTester tester, {
   Stream<int>? hiddenCount,
+  SystemChannel? system,
 }) async {
   // Phone-shaped surface: the Lark §10 dialog holds 8 rows, and the default
   // 800×600 test window is far shorter than any real device — without this
@@ -46,6 +79,7 @@ Future<void> pumpSettings(
         hiddenCountProvider.overrideWith(
           (ref) => hiddenCount ?? Stream.value(0),
         ),
+        systemChannelProvider.overrideWithValue(system ?? _FakeSystem()),
       ],
       child: const MaterialApp(home: SettingsScreen()),
     ),
@@ -216,6 +250,45 @@ void main() {
       isFalse,
     );
     expect(await AppSettingsStore(db).get('settings.lyrics.online'), '0');
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'prevent music stop requests the exemption and flips to allowed',
+    (tester) async {
+      final system = _FakeSystem();
+      await pumpSettings(tester, system: system);
+
+      expect(find.text('Prevent music stop'), findsOneWidget);
+      expect(find.textContaining('Tap to allow'), findsOneWidget);
+
+      await tester.tap(find.text('Prevent music stop'));
+      await tester.pumpAndSettle();
+
+      expect(system.batteryRequests, 1);
+      expect(find.textContaining('Allowed — Android'), findsOneWidget);
+      expect(find.textContaining('Tap to allow'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('notifications row requests POST_NOTIFICATIONS and flips', (
+    tester,
+  ) async {
+    final system = _FakeSystem();
+    await pumpSettings(tester, system: system);
+
+    expect(find.text('Playback notifications'), findsOneWidget);
+    expect(find.textContaining('Off — Android 13+'), findsOneWidget);
+
+    await tester.tap(find.text('Playback notifications'));
+    await tester.pumpAndSettle();
+
+    expect(system.notificationRequests, 1);
+    expect(find.textContaining('Allowed — lock-screen'), findsOneWidget);
+    expect(find.textContaining('Off — Android 13+'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
   });

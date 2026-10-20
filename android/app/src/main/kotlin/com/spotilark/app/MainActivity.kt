@@ -2,6 +2,7 @@
 
 import android.Manifest
 import android.content.ContentUris
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -12,7 +13,9 @@ import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.Virtualizer
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Size
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -34,12 +37,15 @@ class MainActivity : AudioServiceActivity() {
 
     private val channelName = "spotilark/media_store"
     private val eqChannelName = "spotilark/equalizer"
+    private val systemChannelName = "spotilark/system"
     private val reqAudioPermission = 4242
     private val reqVideoPermission = 4243
+    private val reqNotificationPermission = 4244
 
     /** Held while a permission dialog is on screen, resolved in the callback. */
     private var pendingAudioResult: MethodChannel.Result? = null
     private var pendingVideoResult: MethodChannel.Result? = null
+    private var pendingNotificationResult: MethodChannel.Result? = null
 
     // ── M6 audiofx stack — attached to just_audio's session id (from Dart) ──
     private var eq: Equalizer? = null
@@ -63,6 +69,28 @@ class MainActivity : AudioServiceActivity() {
                     "albumArt" -> albumArt(result, (call.arguments as Number).toLong())
                     "videoThumb" -> videoThumb(result, (call.arguments as Number).toLong())
                     else -> result.notImplemented()
+                }
+            }
+
+        // M8f — system integration (no plugin for two calls).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, systemChannelName)
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "isIgnoringBatteryOptimizations" ->
+                            result.success(isIgnoringBatteryOptimizations())
+                        "requestIgnoreBatteryOptimizations" ->
+                            result.success(requestIgnoreBatteryOptimizations())
+                        "notificationsGranted" -> result.success(notificationsGranted())
+                        "requestNotifications" -> requestNotifications(result)
+                        "openNotificationSettings" -> {
+                            openNotificationSettings()
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (t: Throwable) {
+                    result.error("system_error", t.message, null)
                 }
             }
 
@@ -190,8 +218,90 @@ class MainActivity : AudioServiceActivity() {
                 pendingVideoResult = null
                 return
             }
+            reqNotificationPermission -> {
+                pendingNotificationResult?.success(granted)
+                pendingNotificationResult = null
+                return
+            }
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    // ── M8f: system integration ────────────────────────────────────────────
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            ?: return false
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    /**
+     * Opens the "ignore battery optimizations" dialog for this package
+     * (PLAN.md §4 risk 1 — Android's Doze otherwise kills background audio).
+     * Some OEMs/enterprise profiles remove that screen; fall back to the list
+     * so the user can still reach it, and report false only if neither works.
+     */
+    private fun requestIgnoreBatteryOptimizations(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        if (isIgnoringBatteryOptimizations()) return true
+        return try {
+            startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    .setData(Uri.parse("package:$packageName"))
+            )
+            true
+        } catch (t: Throwable) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                true
+            } catch (t2: Throwable) {
+                false
+            }
+        }
+    }
+
+    /** POST_NOTIFICATIONS is a runtime permission only on Android 13+. */
+    private fun notificationsGranted(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestNotifications(result: MethodChannel.Result) {
+        if (notificationsGranted()) {
+            result.success(true)
+            return
+        }
+        if (pendingNotificationResult != null) {
+            result.error("BUSY", "A permission request is already in progress.", null)
+            return
+        }
+        pendingNotificationResult = result
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            reqNotificationPermission
+        )
+    }
+
+    private fun openNotificationSettings() {
+        try {
+            val intent =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                else
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:$packageName")
+                    )
+            startActivity(intent)
+        } catch (_: Throwable) {
+            // No settings deep link on this OEM — the row just stays as-is.
+        }
     }
 
     // ── Scan ───────────────────────────────────────────────────────────────

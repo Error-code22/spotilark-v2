@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/platform/system_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../library/data/library_providers.dart';
@@ -91,6 +92,10 @@ class SettingsScreen extends ConsumerWidget {
             onChanged: (value) =>
                 ref.read(lyricsOnlineProvider.notifier).set(value),
           ),
+          const Divider(),
+          const _SectionHeader('Playback'),
+          const _PreventStopTile(),
+          const _NotificationTile(),
           const Divider(),
           const _SectionHeader('About'),
           ListTile(
@@ -495,6 +500,7 @@ class _SleepTimerDialogState extends ConsumerState<_SleepTimerDialog> {
   }
 }
 
+/// One small stepper button pair (sleep-timer custom row).
 class _Stepper extends StatelessWidget {
   const _Stepper({
     required this.label,
@@ -533,6 +539,121 @@ class _Stepper extends StatelessWidget {
           style: buttonStyle,
         ),
       ],
+    );
+  }
+}
+
+// ── M8f: Playback section ────────────────────────────────────────────────
+
+/// PLAN.md §4 risk 1 — Android's Doze/Battery Saver kills background audio.
+/// The row mirrors the system state and opens the exemption dialog; the state
+/// is re-read on resume because that dialog is a separate activity.
+class _PreventStopTile extends ConsumerStatefulWidget {
+  const _PreventStopTile();
+
+  @override
+  ConsumerState<_PreventStopTile> createState() => _PreventStopTileState();
+}
+
+class _PreventStopTileState extends ConsumerState<_PreventStopTile>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    ref.invalidate(batteryOptimizationIgnoredProvider);
+    ref.invalidate(notificationsGrantedProvider);
+  }
+
+  Future<void> _request() async {
+    await ref.read(systemChannelProvider).requestIgnoreBatteryOptimizations();
+    // Also re-read now: OEMs without the dialog report synchronously.
+    ref.invalidate(batteryOptimizationIgnoredProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ignored = ref.watch(batteryOptimizationIgnoredProvider).value;
+    final accent = ref.watch(accentProvider).color;
+
+    return ListTile(
+      leading: Icon(
+        ignored == true ? Icons.battery_saver : Icons.battery_alert,
+        color: ignored == true ? accent : null,
+      ),
+      title: const Text('Prevent music stop'),
+      subtitle: Text(
+        ignored == null
+            ? 'Checking…'
+            : ignored
+            ? 'Allowed — Android can keep playback alive in the background'
+            : 'Android may stop music in the background. Tap to allow.',
+      ),
+      trailing: ignored == true
+          ? const Icon(Icons.check)
+          : const Icon(Icons.chevron_right),
+      onTap: ignored == true ? null : _request,
+    );
+  }
+}
+
+/// Android 13+ runtime permission recovery (the first-play prompt lives in
+/// playback_providers.dart; this row is where a "don't ask again" is undone).
+class _NotificationTile extends ConsumerWidget {
+  const _NotificationTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final granted = ref.watch(notificationsGrantedProvider).value;
+
+    if (granted == true) {
+      return const ListTile(
+        leading: Icon(Icons.notifications_active_outlined),
+        title: Text('Playback notifications'),
+        subtitle: Text('Allowed — lock-screen and notification controls work'),
+        trailing: Icon(Icons.check),
+      );
+    }
+
+    return ListTile(
+      leading: const Icon(Icons.notifications_off_outlined),
+      title: const Text('Playback notifications'),
+      subtitle: const Text(
+        'Off — Android 13+ needs this for the lock-screen player.',
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () async {
+        // Capture before the await: the row can unmount mid-dialog (S20).
+        final messenger = ScaffoldMessenger.of(context);
+        final channel = ref.read(systemChannelProvider);
+        final ok = await channel.requestNotifications();
+        ref.invalidate(notificationsGrantedProvider);
+        if (ok || !context.mounted) return;
+        messenger.showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: const Text(
+              'Android blocked the prompt. Enable notifications in system '
+              'settings.',
+            ),
+            action: SnackBarAction(
+              label: 'Open',
+              onPressed: channel.openNotificationSettings,
+            ),
+          ),
+        );
+      },
     );
   }
 }

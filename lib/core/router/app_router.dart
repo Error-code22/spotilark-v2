@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/library/presentation/group_tracks_screen.dart';
 import '../../features/library/presentation/main_screen.dart';
 import '../../features/library/presentation/playlist_detail_screen.dart';
+import '../../features/search/presentation/search_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/video/presentation/video_player_screen.dart';
 
@@ -80,6 +81,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ),
           ),
         ],
+      ),
+      // M8f — local search over the loaded library (Lark's head magnifier).
+      GoRoute(
+        path: '/search',
+        name: 'search',
+        builder: (_, _) => const SearchScreen(),
       ),
       GoRoute(
         path: '/settings',

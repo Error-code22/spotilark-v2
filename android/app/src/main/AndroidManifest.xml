@@ -9,14 +9,8 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
-    <!-- Video tab: read video files -->
+    <!-- ── Video tab: read video files ──────────────────────────────────── -->
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
-
-    <!-- ── Online lyrics fetch (M8d) ──────────────────────────────────────
-         Debug/profile builds inherit INTERNET from their own manifests; a
-         RELEASE build only gets what is declared HERE. Without this the fetch
-         chain fails silently in the APK while working in `flutter run`. -->
-    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- ── Background playback (PLAN.md §6b risk #1: Android kills background audio)
          audio_service runs a foreground mediaPlayback service. -->
@@ -27,10 +21,16 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Android 13+: without this the media notification disappears -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- M8f — "Prevent music stop": allows the battery-optimization exemption
+         dialog (PLAN.md §4 risk 1); Doze otherwise kills background audio. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Resume playback after reboot / headset button -->
     <uses-permission android:name="android.permission.MEDIA_CONTENT_CONTROL" />
 
-    <!-- ── Network (only for optional AI lyrics / future v2 cloud) -->
+    <!-- ── Network (M8d lyrics fetch; future v2 cloud) ────────────────────
+         Debug/profile builds inherit INTERNET from their own manifests; a
+         RELEASE build only gets what is declared HERE. Without it the lyrics
+         chain fails silently in the APK while working in `flutter run`. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 

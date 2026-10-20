@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/audio/audio_handler.dart';
-import '../../../../core/db/app_database.dart';
-import '../../../../core/db/database_provider.dart';
+import '../../../core/audio/audio_handler.dart';
+import '../../../core/db/app_database.dart';
+import '../../../core/db/database_provider.dart';
+import '../../../core/platform/system_providers.dart';
 
 /// The single [PlaybackHandler] instance. Overridden in `main()` with the
 /// real one after `AudioService.init`.
@@ -61,15 +64,16 @@ enum PlayMode { shuffle, all, single }
 /// Icon per Lark: `ic_shuffer` / `ic_loop` / `ic_loop_single`.
 extension PlayModeIcon on PlayMode {
   String get label => switch (this) {
-        PlayMode.shuffle => 'Shuffle',
-        PlayMode.all => 'Repeat all',
-        PlayMode.single => 'Repeat one',
-      };
+    PlayMode.shuffle => 'Shuffle',
+    PlayMode.all => 'Repeat all',
+    PlayMode.single => 'Repeat one',
+  };
 }
 
 /// Holds the current [PlayMode] and applies it to the engine on cycle.
-final playModeProvider =
-    NotifierProvider<PlayModeController, PlayMode>(PlayModeController.new);
+final playModeProvider = NotifierProvider<PlayModeController, PlayMode>(
+  PlayModeController.new,
+);
 
 class PlayModeController extends Notifier<PlayMode> {
   @override
@@ -103,12 +107,16 @@ class PlayModeController extends Notifier<PlayMode> {
     // Lark maps: shuffle → shuffled all-repeat; all → plain repeat-all;
     // single → repeat the current track only. (audio_service's session API
     // takes modes, not bools — BaseAudioHandler.setShuffleMode.)
-    handler.setShuffleMode(mode == PlayMode.shuffle
-        ? AudioServiceShuffleMode.all
-        : AudioServiceShuffleMode.none);
-    handler.setRepeatMode(mode == PlayMode.single
-        ? AudioServiceRepeatMode.one
-        : AudioServiceRepeatMode.all);
+    handler.setShuffleMode(
+      mode == PlayMode.shuffle
+          ? AudioServiceShuffleMode.all
+          : AudioServiceShuffleMode.none,
+    );
+    handler.setRepeatMode(
+      mode == PlayMode.single
+          ? AudioServiceRepeatMode.one
+          : AudioServiceRepeatMode.all,
+    );
   }
 }
 
@@ -118,19 +126,28 @@ class PlayModeController extends Notifier<PlayMode> {
 /// [shuffle] engages just_audio's shuffle BEFORE the sources load, so the
 /// initial index already sits in shuffled order (M4 detail screens' shuffle
 /// action).
-Future<void> playTracks(WidgetRef ref, List<Track> tracks,
-    {int startIndex = 0, bool shuffle = false}) async {
+Future<void> playTracks(
+  WidgetRef ref,
+  List<Track> tracks, {
+  int startIndex = 0,
+  bool shuffle = false,
+}) async {
   if (tracks.isEmpty) return;
 
   final handler = ref.read(audioHandlerProvider);
-  await handler.setShuffleMode(shuffle
-      ? AudioServiceShuffleMode.all
-      : AudioServiceShuffleMode.none);
+  await handler.setShuffleMode(
+    shuffle ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none,
+  );
 
   final db = ref.read(databaseProvider);
   final items = tracks.map((t) => _toMediaItem(t, db)).toList();
 
   await handler.setQueueAndPlay(items, startIndex: startIndex);
+
+  // M8f — Android 13+: ask for POST_NOTIFICATIONS on the first play of an
+  // install (audio_service never asks; a denied permission means no media
+  // notification). Fire-and-forget: audio must not wait on a system dialog.
+  unawaited(ref.read(notificationPromptProvider).maybeRequest());
 }
 
 /// Builds a [MediaItem] from a track row.
@@ -157,8 +174,9 @@ MediaItem _toMediaItem(Track track, AppDatabase _) {
 /// initState and restores false in dispose; the shell early-returns
 /// [SizedBox.shrink] while set. Any future fullscreen route (M8+) does the
 /// same.
-final shellHiddenProvider =
-    NotifierProvider<ShellHiddenController, bool>(ShellHiddenController.new);
+final shellHiddenProvider = NotifierProvider<ShellHiddenController, bool>(
+  ShellHiddenController.new,
+);
 
 class ShellHiddenController extends Notifier<bool> {
   @override
