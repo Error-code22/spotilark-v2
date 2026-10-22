@@ -1775,3 +1775,9 @@ Theme, lyrics, 2K/4K video and the launcher-icon cache.
 Branding changes remain local/unpushed. Signed release still blocked on
 `android/key.properties`.
 
+**Repo.** `master` now tracks the private GitHub repo
+`Error-code22/spotilark-v2`. The raw logo files moved from the untracked
+`Spotilark-V2-Logoz/` folder to `design/logo-sources/`, with a README naming
+`final-logo-1.png` as the shipped master. The repo stays private until v1 ships
+and the third-party name/logo question is settled.
+
