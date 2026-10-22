@@ -25,13 +25,24 @@ class AboutScreen extends ConsumerWidget {
         children: [
           Center(
             child: Container(
-              width: 96,
-              height: 96,
+              width: 112,
+              height: 112,
               decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(28),
+                borderRadius: BorderRadius.circular(30),
+                border: Border.all(color: accent.withValues(alpha: 0.25)),
               ),
-              child: Icon(Icons.graphic_eq, size: 48, color: accent),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(29),
+                child: Image.asset(
+                  'assets/images/cover_placeholder.png',
+                  width: 112,
+                  height: 112,
+                  fit: BoxFit.cover,
+                  cacheWidth: 336,
+                  filterQuality: FilterQuality.high,
+                  semanticLabel: 'Spotilark logo',
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 20),
@@ -76,6 +87,66 @@ class AboutScreen extends ConsumerWidget {
             value: info?.packageName ?? '—',
           ),
           const Divider(height: 32),
+          Text(
+            'The mark',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'One continuous stroke carries the whole idea: press play, feel '
+            'the pulse, and let the wave become the S in Spotilark. The line '
+            'never lifts between local files and the cloud, and its colours '
+            'remember the players that inspired it.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: weak,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 10),
+          _MarkPoint(
+            leading: Icon(Icons.play_arrow_rounded, size: 21, color: accent),
+            title: 'The play triangle',
+            text: 'The centre of the app: one tap and the library starts.',
+          ),
+          _MarkPoint(
+            leading: Icon(Icons.graphic_eq, size: 21, color: accent),
+            title: 'The pulse',
+            text:
+                'A soundwave for rhythm, energy and the audio thread running '
+                'through everything.',
+          ),
+          _MarkPoint(
+            leading: Text(
+              'S',
+              style: TextStyle(
+                color: accent,
+                fontWeight: FontWeight.w800,
+                fontSize: 17,
+                height: 1.1,
+              ),
+            ),
+            title: 'The S',
+            text:
+                'The wave folds into an S, turning sound into the Spotilark '
+                'name.',
+          ),
+          _MarkPoint(
+            leading: Icon(Icons.all_inclusive, size: 21, color: accent),
+            title: 'The continuous line',
+            text:
+                'One unbroken line: offline files and online listening are '
+                'the same library.',
+          ),
+          _MarkPoint(
+            leading: Icon(Icons.palette_outlined, size: 21, color: accent),
+            title: 'Blue and green',
+            text:
+                'Blue for Lark Player’s offline roots, green for Spotify’s '
+                'library DNA.',
+          ),
+          const Divider(height: 32),
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: Icon(Icons.description_outlined, color: accent),
@@ -88,6 +159,58 @@ class AboutScreen extends ConsumerWidget {
               context: context,
               applicationName: 'Spotilark',
               applicationVersion: info?.versionLabel ?? '',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One line in the "The mark" story: a small glyph plus a short explanation.
+class _MarkPoint extends StatelessWidget {
+  const _MarkPoint({
+    required this.leading,
+    required this.title,
+    required this.text,
+  });
+
+  final Widget leading;
+  final String title;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 24,
+            child: Align(alignment: Alignment.topCenter, child: leading),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  text,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    height: 1.4,
+                  ),
+                ),
+              ],
             ),
           ),
         ],

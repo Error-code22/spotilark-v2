@@ -1,7 +1,8 @@
 # M9 — release build (signing, arm64, checklist)
 
-_Status: the Gradle/signing configuration and the arm64 ABI filter are in the
-repo (Session 24). The **release build itself is run by the user** — this
+_Status: M0–M8 are code-complete; M9 is the only milestone left. The
+Gradle/signing configuration and the arm64 ABI filter are in the repo
+(Session 24); the release keystore and the device pass are the user's. This
 machine does not run Gradle while the phone build is the source of truth._
 
 ## 1. One-time signing setup
@@ -61,25 +62,49 @@ from that APK to a keystore-signed one requires an uninstall first — different
 signatures cannot update each other. The same applies to any previous
 debug-signed install.
 
+**Icon/asset trap:** launcher icons and bundled images are APK resources, not
+Dart code. Hot reload/hot restart cannot change them; reinstall after a build.
+If Android keeps showing the old icon, uninstall/reinstall or restart the
+launcher. The v1 icon is the neon mark on black, not the old white-card tile.
+
 ## 4. v1 verification pass (device)
 
-Everything from M6-M8 is still pending your device check. On the release build
-verify, in order:
+M0–M8 are code-complete; this device pass is the last M-series gate. Verify on
+the signed release build, in this order:
 
-1. Library scan + audio playback + notification/lock-screen controls
-   (`POST_NOTIFICATIONS` prompt appears on the first play on Android 13+).
-2. EQ (wired headset), presets, enable/disable.
-3. Lyrics: synced LRC, tap-to-seek, online fetch (needs INTERNET — present in
-   the release manifest since M8d) and the Settings toggle.
-4. Video: landscape, lock, speed, **rotate**, **aspect sheet**, **double-tap
-   seek ±10 s with the arc ripple**, completion auto-advance.
-5. Search (head magnifier), multi-select (Songs), playlists, hidden-songs
-   restore.
-6. Settings → Playback: "Prevent music stop" opens the exemption dialog and the
-   row flips to Allowed; "Playback notifications" reflects the real permission.
-7. Migrations: an install that had a v4/v5 database must open at v6 with the
-   library and settings intact (hot restart is enough for a schema bump, but
-   the M8f Kotlin channel needs this full rebuild anyway).
+1. **Install + migration.** Open an install that already has a v4–v8 database:
+   it must migrate to v9 with library, playlists, likes, recents, lyrics,
+   settings and (from v9) resume checkpoints intact. Then confirm a fresh
+   install scans correctly.
+2. **Library + first tap.** Scan a real MediaStore library; play from Songs,
+   Albums, Artists, Folders. Check notification/lock-screen controls, queue
+   order and first-tap latency after a cold start. The queue fix removed the
+   O(library) metadata serialization; report if a large library is still slow.
+3. **Long-form resume.** Play a 10+ minute narration/podcast partway, switch
+   tracks and return; force-stop the app after backgrounding and confirm the
+   last checkpoint; finish it and confirm it leaves Continue listening. Short
+   songs and videos must not appear there.
+4. **Video.** Portrait-first open, Rotate to landscape, lock, speed, aspect
+   sheet, double-tap seek ±10 s with the arc ripple, completion auto-advance.
+   Open Videos → folder button, then a folder card: the folder grid is the
+   player queue, and video plays increment "Most played". Test a 2K/4K file and
+   note dropped frames/heat/device model.
+5. **Lyrics.** Synced LRC overlay, tap-to-seek, session offset, inline editor
+   and save; optional online fetch (INTERNET is in the release manifest) and
+   the Settings toggle. Sidecar `.lrc` files still win when present.
+6. **EQ + background survival.** Wired headset, presets, enable/disable;
+   "Prevent music stop" opens the exemption dialog and the row flips to
+   Allowed; "Playback notifications" reflects the real permission.
+7. **Library tools.** Search (title/artist/album/folder, multi-token AND),
+   multi-select Like, playlists (reorder, covers, rename/delete, save queue),
+   hidden/removed restore, backup export/import round-trip, ringtone, tag edits
+   and rescan survival.
+8. **Settings + polish.** Theme page (mode/accent/font/cover shape/wallpaper),
+   scan filters, onboarding once-only, About identity + licenses, the new
+   "The mark" section, and the Share/Copy diagnostics actions.
+9. **Branding.** Launcher icon is the neon mark on black at all densities; the
+   no-cover placeholder and About logo match. If the old icon persists, the
+   launcher cache is the cause, not the APK.
 
 ## 5. Secrets
 
@@ -95,5 +120,5 @@ verify, in order:
 
 ```powershell
 flutter analyze
-flutter test          # 145/145 at M9
+flutter test --concurrency=1   # 188/188, schema v9, resume included
 ```

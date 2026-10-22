@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Matches the light Spotilark icon tile; also the adaptive-icon backdrop. -->
-    <color name="ic_launcher_background">#F1F1F1</color>
+    <!-- The neon mark sits on black; this is also the adaptive-icon backdrop. -->
+    <color name="ic_launcher_background">#000000</color>
 </resources>

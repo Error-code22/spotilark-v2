@@ -34,6 +34,8 @@ void main() {
     expect(find.text('1.0.0'), findsOneWidget);
     expect(find.text('1'), findsOneWidget);
     expect(find.text('com.spotilark.app'), findsOneWidget);
+
+    await _scrollToLicenses(tester);
     expect(find.text('Open-source licenses'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -43,7 +45,20 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Version —'), findsOneWidget);
+
+    await _scrollToLicenses(tester);
     expect(find.text('Open-source licenses'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+}
+
+/// The About page now tells the logo story, so the licenses row sits below the
+/// first viewport. Scroll it into the built range before asserting.
+Future<void> _scrollToLicenses(WidgetTester tester) async {
+  await tester.scrollUntilVisible(
+    find.text('Open-source licenses'),
+    300,
+    scrollable: find.byType(Scrollable),
+  );
+  await tester.pumpAndSettle();
 }

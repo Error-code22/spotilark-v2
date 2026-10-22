@@ -1754,3 +1754,24 @@ to check the last flush; confirm finished items leave Continue listening;
 confirm the v8→v9 migration on the installed database. Signed release remains
 blocked on `android/key.properties`.
 
+## 2026-10-23 — Session 35: neon logo approved + M9 close-out audit
+
+**Branding.** Applied `final-logo-1.png` (PNG, not the JPG) across the adaptive
+launcher foreground, all legacy mipmaps, the no-cover placeholder and the About
+page. The adaptive background is `#000000`; the old white-card icon is gone.
+About opens with the real mark and a paraphrased "The mark" section covering
+the play triangle, pulse, S, continuous line and the blue/green origins. The
+user approved the logo.
+
+**M-series status.** M0–M8 are code-complete; **M9 is the only milestone left**.
+M9's config (release-signing block, arm64 `abiFilters`, release doc) is already
+in the repo. What remains is not coding: create the release keystore /
+`android/key.properties`, run the signed `flutter build apk --release`, and do
+the physical-device pass. Updated `docs/M9-release.md` with the current v9
+checklist — migration, first-tap latency, long-form resume, video folders,
+Theme, lyrics, 2K/4K video and the launcher-icon cache.
+
+**Checks.** `flutter analyze` clean; `flutter test --concurrency=1` 188/188.
+Branding changes remain local/unpushed. Signed release still blocked on
+`android/key.properties`.
+
