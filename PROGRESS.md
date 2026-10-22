@@ -1671,3 +1671,39 @@ shrinks the preview mini player, Dark/Sky apply, and the choice persists.
 **Still pending.** Rebuild/reinstall before testing. The device pass must
 confirm first-tap latency on the real library and the new Theme page at phone
 widths/font scales. Signed release remains blocked on `android/key.properties`.
+
+## 2026-10-22 — Session 33: Video folders + honest video sort
+
+**Videos tab header.** The grid now sits under Lark's "N videos" row with the
+round folder button on the right. That button opens `/video-folders`; the old
+grid/card code moved to `widgets/video_grid.dart` so the tab and the folder
+detail render the same density-aware cards.
+
+**Video folders screen.** `/video-folders` mirrors Lark's `VideoFolderActivity`
+from the supplied screenshots: storage section headers ("Internal storage",
+with a derived SD-card label when DATA lives on a second volume), full-width
+folder cards with the folder glyph, name, count, chevron and the two newest
+video thumbnails. Its app-bar sort sheet is Lark's "Folders sort" — Newest,
+Most played, A to Z, Most count — persisted separately as
+`settings.sort.videoFolders` (the Videos grid sort is untouched). Tapping a
+card opens `/video-folder`; that grid becomes the player's queue, so prev/next
+walks the folder rather than the whole tab.
+
+**Play counting.** Opening a video now calls `recordPlay` through the
+`VideoArgs.onStarted` hook supplied by the grid. Without this, "Most played"
+on both the Videos tab and Video folders could only compare zeros. The music
+Recents list and Listening stats already filter `is_video = 1`, so video plays
+cannot leak into them.
+
+**Coverage.** Added `watchVideoFolders` / `watchVideoFolderTracks` (correlated
+subqueries instead of window functions for older Android SQLite), DB tests for
+grouping, sample ordering, all four sort keys and filters, a widget test for
+sections/cards/sort/detail navigation, persistence and no-DB degradation
+coverage for the new sort key, and a player test for the onStarted hook.
+
+**Checks.** `flutter analyze` clean; `flutter test --concurrency=1` 179/179.
+
+**Still pending.** Device pass must confirm the folder button and screen on a
+real MediaStore library (folder grouping, thumbnails, sort persistence, video
+play counts). Signed release remains blocked on `android/key.properties`.
+

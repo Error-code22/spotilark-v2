@@ -7,6 +7,7 @@ import '../../features/library/presentation/main_screen.dart';
 import '../../features/library/presentation/media_info_screen.dart';
 import '../../features/library/presentation/playlist_detail_screen.dart';
 import '../../features/library/presentation/smart_tracks_screen.dart';
+import '../../features/library/presentation/video_folders_screen.dart';
 import '../../features/search/presentation/search_screen.dart';
 import '../../features/settings/presentation/about_screen.dart';
 import '../../features/settings/presentation/hidden_files_screen.dart';
@@ -43,6 +44,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (_, state) => VideoPlayerScreen(
           args: state.extra as VideoArgs? ?? VideoArgs.empty,
         ),
+      ),
+      // Lark's separate "Video folders" activity, reached from the round
+      // folder button above the Videos grid. The detail route keeps the
+      // clicked folder as the player's queue.
+      GoRoute(
+        path: '/video-folders',
+        name: 'video-folders',
+        builder: (_, _) => const VideoFoldersScreen(),
+      ),
+      GoRoute(
+        path: '/video-folder',
+        name: 'video-folder',
+        builder: (_, state) =>
+            VideoFolderScreen(path: state.extra as String? ?? ''),
       ),
       GoRoute(
         path: '/artist',

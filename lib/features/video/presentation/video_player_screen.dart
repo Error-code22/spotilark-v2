@@ -29,7 +29,11 @@ import 'widgets/video_more_sheet.dart';
 /// Navigation arguments for the /video route: the Videos tab hands over its
 /// full sorted list + index so prev/next walks the tab's own order.
 class VideoArgs {
-  const VideoArgs({required this.videos, required this.initialIndex});
+  const VideoArgs({
+    required this.videos,
+    required this.initialIndex,
+    this.onStarted,
+  });
 
   /// Defensive default for hand-typed deep links (M8 will give /video an
   /// id-based form) — the screen renders its error state instead of
@@ -38,6 +42,11 @@ class VideoArgs {
 
   final List<Track> videos;
   final int initialIndex;
+
+  /// Fired once whenever a video is opened (first one or a prev/next move).
+  /// The library grid supplies this to count plays without the player
+  /// importing the database layer; deep links simply pass null.
+  final void Function(int videoId)? onStarted;
 }
 
 class VideoPlayerScreen extends ConsumerStatefulWidget {
@@ -195,13 +204,18 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
-  Future<void> _openCurrent() async {
+  Future<void> _openCurrent({bool countPlay = true}) async {
     setState(() {
       _error = null;
       _ready = false;
       _position = Duration.zero;
       _duration = Duration.zero;
     });
+    // Videos now count toward "Most played" too (the Video folders sheet and
+    // the media-info sheet both read playCount). Recents/stats filter videos
+    // out, so this cannot pollute the music smart lists. Retry after an open
+    // failure must not count as a second play.
+    if (countPlay) widget.args.onStarted?.call(_current.id);
     await _engine.open(_pathFor(_current));
   }
 
@@ -460,7 +474,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           if (_error != null)
             _ErrorOverlay(
               message: _error!,
-              onRetry: widget.args.videos.isEmpty ? null : _openCurrent,
+              onRetry: widget.args.videos.isEmpty
+                  ? null
+                  : () => _openCurrent(countPlay: false),
             ),
           AnimatedOpacity(
             opacity: _controlsVisible && _error == null ? 1 : 0,

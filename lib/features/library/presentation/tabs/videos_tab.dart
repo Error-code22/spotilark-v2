@@ -2,18 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/db/app_database.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/utils/format.dart';
-import '../../../video/presentation/video_player_screen.dart';
 import '../../data/library_providers.dart';
-import '../widgets/album_art.dart';
 import '../widgets/library_states.dart';
+import '../widgets/video_grid.dart';
 
 /// Video tab (Lark's `SearchBarVideoGridFragment`) — a card grid of every
 /// video on the device. Android 13+ gates video behind its own permission,
 /// so the tab carries Lark's `NoStoragePermissionView` equivalent and a
-/// grant button. Tapping a card opens the M7 video player (media_kit).
+/// grant button. The header's folder button opens Lark's "Video folders"
+/// screen; tapping a card opens the M7 video player (media_kit).
 class VideosTab extends ConsumerWidget {
   const VideosTab({super.key});
 
@@ -54,7 +52,6 @@ class _VideoGrid extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final videos = ref.watch(videosProvider);
-    final density = ref.watch(densityProvider);
 
     return videos.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -63,8 +60,7 @@ class _VideoGrid extends ConsumerWidget {
         title: 'Video list error',
         message: '$e',
         buttonLabel: 'Try again',
-        onPressed: () =>
-            ref.read(libraryControllerProvider.notifier).rescan(),
+        onPressed: () => ref.read(libraryControllerProvider.notifier).rescan(),
       ),
       data: (list) {
         if (list.isEmpty) {
@@ -78,128 +74,51 @@ class _VideoGrid extends ConsumerWidget {
           );
         }
 
-        final columns = density.videoColumns;
-
-        return RefreshIndicator(
-          onRefresh: () async =>
-              ref.read(libraryControllerProvider.notifier).rescan(),
-          child: GridView.builder(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.all(columns == 1 ? 12 : 8).copyWith(
-              bottom: MediaQuery.paddingOf(context).bottom + 16,
+        return Column(
+          children: [
+            _VideoHead(count: list.length),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: () async =>
+                    ref.read(libraryControllerProvider.notifier).rescan(),
+                child: VideoGrid(videos: list, topPadding: 4),
+              ),
             ),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              // Big = one wide row (16:9), grid cards keep the same ratio.
-              childAspectRatio: columns == 1 ? 2.4 : 0.85,
-              crossAxisSpacing: 8,
-              mainAxisSpacing: 8,
-            ),
-            itemCount: list.length,
-            itemBuilder: (context, index) {
-              final video = list[index];
-              return _VideoCard(
-                video: video,
-                wide: columns == 1,
-                // The whole sorted list: prev/next in the player walks the
-                // tab's own order (Lark's video queue = the grid).
-                videos: list,
-                index: index,
-              );
-            },
-          ),
+          ],
         );
       },
     );
   }
 }
 
-class _VideoCard extends ConsumerWidget {
-  const _VideoCard({
-    required this.video,
-    required this.wide,
-    required this.videos,
-    required this.index,
-  });
+/// "61 videos" + the round folder button (Lark's Video folders entry point).
+class _VideoHead extends StatelessWidget {
+  const _VideoHead({required this.count});
 
-  final Track video;
-  final bool wide;
-  final List<Track> videos;
-  final int index;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final weak = Theme.of(context).extension<SpotilarkPalette>()?.contentWeak;
-    final thumb = VideoThumb(videoId: video.id, height: wide ? 140 : 110);
-
-    final card = Card(
-      clipBehavior: Clip.antiAlias,
-      margin: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (wide)
-            Expanded(
-              child: Row(
-                children: [
-                  SizedBox(width: 220, child: thumb),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: _VideoMeta(video: video, weak: weak),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else ...[
-            thumb,
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: _VideoMeta(video: video, weak: weak),
-            ),
-          ],
-        ],
-      ),
-    );
-
-    return GestureDetector(
-      onTap: () => context.pushNamed(
-        'video',
-        extra: VideoArgs(videos: videos, initialIndex: index),
-      ),
-      child: card,
-    );
-  }
-}
-
-class _VideoMeta extends StatelessWidget {
-  const _VideoMeta({required this.video, required this.weak});
-
-  final Track video;
-  final Color? weak;
+  final int count;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          video.title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodyMedium,
-        ),
-        const SizedBox(height: 2),
-        Text(
-          formatDurationMs(video.durationMs),
-          style: Theme.of(context)
-              .textTheme
-              .bodySmall
-              ?.copyWith(color: weak),
-        ),
-      ],
+    final weak = Theme.of(context).extension<SpotilarkPalette>()?.contentWeak;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 10, 2),
+      child: Row(
+        children: [
+          Text(
+            '$count ${count == 1 ? 'video' : 'videos'}',
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(color: weak),
+          ),
+          const Spacer(),
+          IconButton.filledTonal(
+            tooltip: 'Video folders',
+            icon: const Icon(Icons.folder_outlined),
+            onPressed: () => context.push('/video-folders'),
+          ),
+        ],
+      ),
     );
   }
 }

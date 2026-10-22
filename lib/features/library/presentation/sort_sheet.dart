@@ -116,6 +116,55 @@ void showSortSheet(BuildContext context, LibraryTab tab) {
   );
 }
 
+/// Video folders' own sort sheet (Lark's "Folders sort") — four options, no
+/// view-style/cover-shape section. Kept separate from [showSortSheet] because
+/// it writes [videoFolderSortProvider], not the tab sort map.
+void showVideoFolderSortSheet(BuildContext context) {
+  showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (_) => Consumer(
+      builder: (context, ref, _) {
+        final current = ref.watch(videoFolderSortProvider);
+        final accent = Theme.of(context).extension<SpotilarkPalette>()?.accent;
+
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                child: Text(
+                  'Folders sort',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              for (final option in videoFolderSortOptions)
+                ListTile(
+                  dense: true,
+                  title: Text(
+                    option.label,
+                    style: option == current
+                        ? TextStyle(color: accent, fontWeight: FontWeight.w600)
+                        : null,
+                  ),
+                  trailing: option == current
+                      ? Icon(Icons.swap_vert, color: accent)
+                      : null,
+                  onTap: () {
+                    ref.read(videoFolderSortProvider.notifier).set(option);
+                    Navigator.of(context).pop();
+                  },
+                ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
 /// Per-tab applicability, exactly Lark's sheet (§3.7). "Manual arrange" is
 /// playlists-only and out of scope; "Most played" needs the play counter,
 /// which M4 adds.

@@ -58,6 +58,26 @@ void main() {
     expect(b.read(tabSortProvider)[LibraryTab.music], LibrarySort.aToZ);
   });
 
+  test(
+    'video folders sort persists independently of the Video tab sort',
+    () async {
+      final a = container();
+      a.read(videoFolderSortProvider.notifier).set(LibrarySort.mostCount);
+      await pumpEventQueue();
+      expect(
+        await AppSettingsStore(db).get('settings.sort.videoFolders'),
+        'mostCount',
+      );
+
+      final b = container();
+      expect(b.read(videoFolderSortProvider), LibrarySort.newest);
+      await pumpEventQueue();
+      expect(b.read(videoFolderSortProvider), LibrarySort.mostCount);
+      // The Video tab's own sort is untouched.
+      expect(b.read(tabSortProvider)[LibraryTab.video], LibrarySort.newest);
+    },
+  );
+
   test('row density persists across containers', () async {
     final a = container();
     a.read(densityProvider.notifier).set(ListDensity.big);
@@ -139,6 +159,7 @@ void main() {
     addTearDown(bare.dispose);
 
     expect(bare.read(tabSortProvider)[LibraryTab.music], LibrarySort.aToZ);
+    expect(bare.read(videoFolderSortProvider), LibrarySort.newest);
     expect(bare.read(densityProvider), ListDensity.medium);
     expect(bare.read(coverShapeProvider), CoverShape.circle);
     expect(bare.read(themeModeProvider), ThemeMode.system);
@@ -151,6 +172,7 @@ void main() {
     bare
         .read(tabSortProvider.notifier)
         .set(LibraryTab.music, LibrarySort.newest);
+    bare.read(videoFolderSortProvider.notifier).set(LibrarySort.aToZ);
     bare.read(densityProvider.notifier).set(ListDensity.small);
     bare.read(coverShapeProvider.notifier).set(CoverShape.squircle);
     bare.read(themeModeProvider.notifier).set(ThemeMode.light);
@@ -159,6 +181,7 @@ void main() {
     bare.read(lyricsOnlineProvider.notifier).set(false);
 
     expect(bare.read(tabSortProvider)[LibraryTab.music], LibrarySort.newest);
+    expect(bare.read(videoFolderSortProvider), LibrarySort.aToZ);
     expect(bare.read(densityProvider), ListDensity.small);
     expect(bare.read(coverShapeProvider), CoverShape.squircle);
     expect(bare.read(themeModeProvider), ThemeMode.light);

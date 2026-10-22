@@ -171,6 +171,7 @@ Future<ProviderContainer> _pumpScreen(
   required FakeAudioHandler handler,
   List<Track>? videos,
   int initialIndex = 0,
+  void Function(int videoId)? onStarted,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -187,6 +188,7 @@ Future<ProviderContainer> _pumpScreen(
           args: VideoArgs(
             videos: videos ?? _videos,
             initialIndex: initialIndex,
+            onStarted: onStarted,
           ),
         ),
       ),
@@ -319,7 +321,14 @@ void main() {
     (tester) async {
       final engine = FakeVideoEngine();
       final handler = FakeAudioHandler();
-      await _pumpScreen(tester, engine: engine, handler: handler);
+      final started = <int>[];
+      await _pumpScreen(
+        tester,
+        engine: engine,
+        handler: handler,
+        onStarted: started.add,
+      );
+      expect(started, [1]);
 
       await tester.tap(find.byKey(const ValueKey('video-next')));
       await tester.pump();
@@ -349,6 +358,10 @@ void main() {
             .onPressed,
         isNull,
       );
+
+      // Every opened video is reported once — the grid uses this hook to
+      // increment playCount for "Most played".
+      expect(started, [1, 2, 1, 2, 3]);
     },
   );
 
@@ -357,7 +370,13 @@ void main() {
   ) async {
     final engine = FakeVideoEngine();
     final handler = FakeAudioHandler();
-    await _pumpScreen(tester, engine: engine, handler: handler);
+    final started = <int>[];
+    await _pumpScreen(
+      tester,
+      engine: engine,
+      handler: handler,
+      onStarted: started.add,
+    );
 
     // Nothing decoded yet (no duration) — a libmpv error is fatal.
     engine.fail('Failed to open: invalid container');
@@ -371,6 +390,7 @@ void main() {
       '/storage/emulated/0/DCIM/a.mp4',
       '/storage/emulated/0/DCIM/a.mp4',
     ]);
+    expect(started, [1], reason: 'retry must not count a second play');
 
     // Late warnings after playback started are NOT fatal (Lark shows its
     // error overlay only for open failures).

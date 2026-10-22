@@ -71,38 +71,45 @@ Future<void> _seed(AppDatabase db) async {
   // Soft-deleted: filtered everywhere. Inserted OUTSIDE applyScan because the
   // scan's "reappeared rows" pass un-deletes everything in its own keep-set —
   // a deleted row can only exist between scans.
-  await db.into(db.tracks).insert(TracksCompanion.insert(
-        id: const Value(6),
-        title: 'Gone',
-        artist: const Value('Nobody'),
-        isDeleted: const Value(true),
-        folderPath: const Value('/music/gone'),
-      ));
+  await db
+      .into(db.tracks)
+      .insert(
+        TracksCompanion.insert(
+          id: const Value(6),
+          title: 'Gone',
+          artist: const Value('Nobody'),
+          isDeleted: const Value(true),
+          folderPath: const Value('/music/gone'),
+        ),
+      );
 }
 
 void main() {
-  test('watchArtists groups, counts and excludes video/hidden/deleted', () async {
-    final db = _seededDb();
-    await _seed(db);
+  test(
+    'watchArtists groups, counts and excludes video/hidden/deleted',
+    () async {
+      final db = _seededDb();
+      await _seed(db);
 
-    final artists = await db.watchArtists(sort: LibrarySort.aToZ).first;
-    expect(artists, hasLength(2));
+      final artists = await db.watchArtists(sort: LibrarySort.aToZ).first;
+      expect(artists, hasLength(2));
 
-    final abba = artists.first;
-    expect(abba.artist, 'ABBA');
-    expect(abba.count, 1);
-    expect(abba.albumId, 22);
-    expect(abba.totalMs, 300000);
-    expect(abba.newestSec, 300);
+      final abba = artists.first;
+      expect(abba.artist, 'ABBA');
+      expect(abba.count, 1);
+      expect(abba.albumId, 22);
+      expect(abba.totalMs, 300000);
+      expect(abba.newestSec, 300);
 
-    final queen = artists.last;
-    expect(queen.artist, 'Queen');
-    expect(queen.count, 2);
-    expect(queen.albumId, 11);
-    expect(queen.totalMs, 300000);
+      final queen = artists.last;
+      expect(queen.artist, 'Queen');
+      expect(queen.count, 2);
+      expect(queen.albumId, 11);
+      expect(queen.totalMs, 300000);
 
-    await db.close();
-  });
+      await db.close();
+    },
+  );
 
   test('watchArtists mostCount puts the bigger artist first', () async {
     final db = _seededDb();
@@ -139,21 +146,23 @@ void main() {
     await db.close();
   });
 
-  test('watchFolders groups by path, audio only; FolderGroup.name is the basename',
-      () async {
-    final db = _seededDb();
-    await _seed(db);
+  test(
+    'watchFolders groups by path, audio only; FolderGroup.name is the basename',
+    () async {
+      final db = _seededDb();
+      await _seed(db);
 
-    final folders = await db.watchFolders(sort: LibrarySort.mostCount).first;
-    // /music/queen (2), /music/abba (1) — /videos, /music/ghost, /music/gone
-    // must not appear.
-    expect(folders, hasLength(2));
-    expect(folders.first.path, '/music/queen');
-    expect(folders.first.name, 'queen');
-    expect(folders.first.count, 2);
+      final folders = await db.watchFolders(sort: LibrarySort.mostCount).first;
+      // /music/queen (2), /music/abba (1) — /videos, /music/ghost, /music/gone
+      // must not appear.
+      expect(folders, hasLength(2));
+      expect(folders.first.path, '/music/queen');
+      expect(folders.first.name, 'queen');
+      expect(folders.first.count, 2);
 
-    await db.close();
-  });
+      await db.close();
+    },
+  );
 
   test('watchVideos returns only visible video rows', () async {
     final db = _seededDb();
@@ -167,12 +176,104 @@ void main() {
     await db.close();
   });
 
+  test(
+    'watchVideoFolders groups videos and samples the newest two per folder',
+    () async {
+      final db = _seededDb();
+      const dcim = '/storage/emulated/0/DCIM';
+      const movies = '/storage/emulated/0/Movies';
+
+      Future<void> video(
+        int id,
+        String title,
+        String folder,
+        int date,
+        int duration, {
+        int plays = 0,
+        bool hidden = false,
+      }) {
+        return db
+            .into(db.tracks)
+            .insert(
+              TracksCompanion.insert(
+                id: Value(id),
+                title: title,
+                isVideo: const Value(true),
+                folderPath: Value(folder),
+                dateAddedSec: Value(date),
+                durationMs: Value(duration),
+                playCount: Value(plays),
+                isHidden: Value(hidden),
+              ),
+            );
+      }
+
+      await video(10, 'Camera old', dcim, 100, 10000);
+      await video(11, 'Camera newest', dcim, 300, 30000);
+      await video(12, 'Camera middle', dcim, 200, 20000);
+      await video(13, 'Movie', movies, 400, 50000, plays: 5);
+      await video(14, 'Hidden clip', dcim, 500, 90000, hidden: true);
+      // Audio must never appear in the video folder list.
+      await db
+          .into(db.tracks)
+          .insert(
+            TracksCompanion.insert(
+              id: const Value(15),
+              title: 'Song',
+              folderPath: const Value(dcim),
+            ),
+          );
+
+      final folders = await db.watchVideoFolders(sort: LibrarySort.aToZ).first;
+      expect(folders.map((f) => f.name), ['DCIM', 'Movies']);
+
+      final camera = folders.first;
+      expect(camera.count, 3);
+      expect(camera.newestSec, 300);
+      expect(camera.totalMs, 60000);
+      expect(camera.plays, 0);
+      expect(camera.sampleVideoIds, [11, 12]); // newest, then second newest
+
+      final movie = folders.last;
+      expect(movie.count, 1);
+      expect(movie.sampleVideoIds, [13]);
+      expect(movie.plays, 5);
+
+      expect(
+        (await db.watchVideoFolders(sort: LibrarySort.newest).first).first.name,
+        'Movies',
+      );
+      expect(
+        (await db.watchVideoFolders(sort: LibrarySort.mostCount).first)
+            .first
+            .name,
+        'DCIM',
+      );
+      expect(
+        (await db.watchVideoFolders(sort: LibrarySort.mostPlayed).first)
+            .first
+            .name,
+        'Movies',
+      );
+
+      final inFolder = await db.watchVideoFolderTracks(dcim).first;
+      expect(inFolder.map((t) => t.title), [
+        'Camera newest',
+        'Camera middle',
+        'Camera old',
+      ]);
+
+      await db.close();
+    },
+  );
+
   test('watchSortedTracks longestDuration orders desc, audio only', () async {
     final db = _seededDb();
     await _seed(db);
 
-    final tracks =
-        await db.watchSortedTracks(LibrarySort.longestDuration).first;
+    final tracks = await db
+        .watchSortedTracks(LibrarySort.longestDuration)
+        .first;
     expect(tracks.map((t) => t.title), ['C Song', 'B Song', 'A Song']);
 
     await db.close();
@@ -188,24 +289,31 @@ void main() {
     await db.close();
   });
 
-  test('watchGroupTracks serves artist / album / folder detail queries',
-      () async {
-    final db = _seededDb();
-    await _seed(db);
+  test(
+    'watchGroupTracks serves artist / album / folder detail queries',
+    () async {
+      final db = _seededDb();
+      await _seed(db);
 
-    final byArtist = await db.watchGroupTracks(const ArtistTracks('Queen')).first;
-    expect(byArtist, hasLength(2));
+      final byArtist = await db
+          .watchGroupTracks(const ArtistTracks('Queen'))
+          .first;
+      expect(byArtist, hasLength(2));
 
-    // Album detail is track-number ordered.
-    final byAlbum = await db.watchGroupTracks(const AlbumTracks('Jazz')).first;
-    expect(byAlbum.map((t) => t.title), ['A Song', 'B Song']);
+      // Album detail is track-number ordered.
+      final byAlbum = await db
+          .watchGroupTracks(const AlbumTracks('Jazz'))
+          .first;
+      expect(byAlbum.map((t) => t.title), ['A Song', 'B Song']);
 
-    final byFolder =
-        await db.watchGroupTracks(const FolderTracks('/music/abba')).first;
-    expect(byFolder.single.title, 'C Song');
+      final byFolder = await db
+          .watchGroupTracks(const FolderTracks('/music/abba'))
+          .first;
+      expect(byFolder.single.title, 'C Song');
 
-    await db.close();
-  });
+      await db.close();
+    },
+  );
 
   test('recordPlay increments playCount (Most played sort key)', () async {
     final db = _seededDb();

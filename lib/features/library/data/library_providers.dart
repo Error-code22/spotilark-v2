@@ -265,6 +265,67 @@ final videosProvider = StreamProvider<List<Track>>((ref) {
       .watchVideos(sort: sort ?? LibrarySort.newest);
 });
 
+/// The four choices Lark's "Folders sort" sheet offers on the Video folders
+/// screen (`tabs_settings_behaviour` §3.7's video-folder variant). Deliberately
+/// not the same key as the Videos grid: the two lists sort independently.
+const videoFolderSortOptions = [
+  LibrarySort.newest,
+  LibrarySort.mostPlayed,
+  LibrarySort.aToZ,
+  LibrarySort.mostCount,
+];
+
+/// Video folders sort (separate from the Video tab's own sort). Persisted as
+/// `settings.sort.videoFolders`.
+final videoFolderSortProvider =
+    NotifierProvider<VideoFolderSortController, LibrarySort>(
+      VideoFolderSortController.new,
+    );
+
+class VideoFolderSortController extends Notifier<LibrarySort> {
+  static const _key = 'settings.sort.videoFolders';
+
+  @override
+  LibrarySort build() {
+    _restore();
+    return LibrarySort.newest;
+  }
+
+  Future<void> _restore() async {
+    try {
+      final name = await AppSettingsStore(ref.read(databaseProvider)).get(_key);
+      final sort = LibrarySort.values.asNameMap()[name];
+      if (sort != null && videoFolderSortOptions.contains(sort)) state = sort;
+    } catch (_) {
+      // Default stands.
+    }
+  }
+
+  void set(LibrarySort sort) {
+    if (!videoFolderSortOptions.contains(sort)) return;
+    state = sort;
+    try {
+      AppSettingsStore(
+        ref.read(databaseProvider),
+      ).set(_key, sort.name).catchError((_) {});
+    } catch (_) {
+      // In-memory choice still applies for this session.
+    }
+  }
+}
+
+/// Video folders list (Lark's "Video folders" screen).
+final videoFoldersProvider = StreamProvider<List<VideoFolderGroup>>((ref) {
+  final sort = ref.watch(videoFolderSortProvider);
+  return ref.watch(libraryRepositoryProvider).watchVideoFolders(sort: sort);
+});
+
+/// Live videos inside one folder. autoDispose — only the open detail matters.
+final videoFolderTracksProvider = StreamProvider.autoDispose
+    .family<List<Track>, String>((ref, path) {
+      return ref.watch(libraryRepositoryProvider).watchVideoFolderTracks(path);
+    });
+
 final artistsProvider = StreamProvider<List<ArtistGroup>>((ref) {
   final sort = ref.watch(tabSortProvider.select((s) => s[LibraryTab.artists]));
   return ref

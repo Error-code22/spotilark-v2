@@ -107,6 +107,13 @@ class LibraryRepository {
   Stream<List<FolderGroup>> watchFolders({required LibrarySort sort}) =>
       _db.watchFolders(sort: sort);
 
+  Stream<List<VideoFolderGroup>> watchVideoFolders({
+    required LibrarySort sort,
+  }) => _db.watchVideoFolders(sort: sort);
+
+  Stream<List<Track>> watchVideoFolderTracks(String path) =>
+      _db.watchVideoFolderTracks(path);
+
   Stream<List<Track>> watchGroupTracks(GroupQuery query) =>
       _db.watchGroupTracks(query);
 

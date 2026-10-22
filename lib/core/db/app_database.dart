@@ -409,6 +409,39 @@ class AppDatabase extends _$AppDatabase {
     ).watch().map((rows) => rows.map(_readFolderGroup).toList());
   }
 
+  /// Video folders (Lark's "Video folders" screen) — the same grouping as
+  /// [watchFolders] but over videos only. Each group also carries up to two
+  /// sample video ids so the folder card can show its preview strip without a
+  /// second query per row.
+  ///
+  /// Correlated subqueries instead of window functions: Android's bundled
+  /// SQLite predates `ROW_NUMBER()` on older API levels this app supports.
+  Stream<List<VideoFolderGroup>> watchVideoFolders({
+    required LibrarySort sort,
+  }) {
+    const videoWhere =
+        'is_deleted = 0 AND (is_hidden = 0 OR is_hidden_suppressed = 1) '
+        'AND is_user_hidden = 0 AND is_video = 1 AND folder_path != \'\'';
+    const sampleWhere =
+        's.folder_path = tracks.folder_path AND s.is_video = 1 '
+        'AND s.is_deleted = 0 '
+        'AND (s.is_hidden = 0 OR s.is_hidden_suppressed = 1) '
+        'AND s.is_user_hidden = 0';
+
+    return customSelect(
+      'SELECT folder_path AS name, COUNT(*) AS cnt, '
+      'MAX(date_added_sec) AS newest, SUM(duration_ms) AS total_ms, '
+      'SUM(play_count) AS plays, '
+      '(SELECT s.id FROM tracks AS s WHERE $sampleWhere '
+      'ORDER BY s.date_added_sec DESC, s.id DESC LIMIT 1) AS sample1, '
+      '(SELECT s.id FROM tracks AS s WHERE $sampleWhere '
+      'ORDER BY s.date_added_sec DESC, s.id DESC LIMIT 1 OFFSET 1) AS sample2 '
+      'FROM tracks WHERE $videoWhere GROUP BY folder_path '
+      'ORDER BY ${_groupOrder(sort)}',
+      readsFrom: {tracks},
+    ).watch().map((rows) => rows.map(_readVideoFolderGroup).toList());
+  }
+
   static ArtistGroup _readArtistGroup(QueryRow row) => ArtistGroup(
     artist: row.read<String>('name'),
     count: row.read<int>('cnt'),
@@ -436,6 +469,40 @@ class AppDatabase extends _$AppDatabase {
     albumId: row.readNullable<int>('album_id'),
     sampleTitle: row.read<String>('sample_title'),
   );
+
+  static VideoFolderGroup _readVideoFolderGroup(QueryRow row) {
+    final samples = [
+      row.readNullable<int>('sample1'),
+      row.readNullable<int>('sample2'),
+    ].whereType<int>().toList(growable: false);
+    return VideoFolderGroup(
+      path: row.read<String>('name'),
+      count: row.read<int>('cnt'),
+      newestSec: row.read<int>('newest'),
+      totalMs: row.read<int>('total_ms'),
+      plays: row.read<int>('plays'),
+      sampleVideoIds: samples,
+    );
+  }
+
+  /// Live videos inside one folder (the Video folders detail screen).
+  Stream<List<Track>> watchVideoFolderTracks(String path) {
+    final query = select(tracks)
+      ..where(
+        (t) =>
+            t.folderPath.equals(path) &
+            t.isVideo.equals(true) &
+            t.isDeleted.equals(false) &
+            (t.isHidden.equals(false) | t.isHiddenSuppressed.equals(true)) &
+            t.isUserHidden.equals(false),
+      )
+      ..orderBy([
+        (t) =>
+            OrderingTerm(expression: t.dateAddedSec, mode: OrderingMode.desc),
+        (t) => OrderingTerm(expression: t.title.collate(Collate.noCase)),
+      ]);
+    return query.watch();
+  }
 
   /// Live tracks inside one group (detail screens), audio only.
   Stream<List<Track>> watchGroupTracks(GroupQuery query) {
@@ -927,6 +994,33 @@ class FolderGroup {
   final String sampleTitle;
 
   /// "/storage/emulated/0/Music/Album" → "Album" (Lark shows the folder name).
+  String get name {
+    final i = path.lastIndexOf('/');
+    return i >= 0 && i < path.length - 1 ? path.substring(i + 1) : path;
+  }
+}
+
+/// One card on Lark's "Video folders" screen.
+class VideoFolderGroup {
+  const VideoFolderGroup({
+    required this.path,
+    required this.count,
+    required this.newestSec,
+    required this.totalMs,
+    required this.plays,
+    required this.sampleVideoIds,
+  });
+
+  final String path;
+  final int count;
+  final int newestSec;
+  final int totalMs;
+  final int plays;
+
+  /// Up to two video ids, newest first — the preview strip on the card.
+  final List<int> sampleVideoIds;
+
+  /// "/storage/emulated/0/DCIM/Camera" → "Camera".
   String get name {
     final i = path.lastIndexOf('/');
     return i >= 0 && i < path.length - 1 ? path.substring(i + 1) : path;
