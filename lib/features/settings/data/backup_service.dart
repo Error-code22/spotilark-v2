@@ -14,6 +14,7 @@ import '../../../core/db/app_database.dart';
 ///  - playlists with their member order,
 ///  - favorites / recents / hidden / listening counters,
 ///  - app-managed lyrics from the local `lyrics` table,
+///  - long-form resume checkpoints (Continue listening),
 ///  - every app setting except the active sleep timer and the one-time
 ///    notification prompt marker.
 ///
@@ -38,6 +39,7 @@ class BackupService {
             .get();
     final settingRows = await _db.select(_db.appSettings).get();
     final lyricRows = await _db.select(_db.trackLyrics).get();
+    final resumeRows = await _db.select(_db.resumePositions).get();
 
     final members = <int, List<int>>{};
     for (final row in memberRows) {
@@ -65,6 +67,14 @@ class BackupService {
             'content': lyric.content,
             'source': lyric.source,
             'updatedAtMs': lyric.updatedAtMs,
+          },
+      ],
+      'resumePositions': [
+        for (final resume in resumeRows)
+          {
+            'trackId': resume.trackId,
+            'positionMs': resume.positionMs,
+            'updatedAtMs': resume.updatedAtMs,
           },
       ],
       'settings': {for (final row in settingRows) row.key: row.value},
@@ -97,6 +107,10 @@ class BackupService {
     final tracks = _listOfMaps(root['tracks'], 'tracks');
     final playlists = _listOfMaps(root['playlists'], 'playlists');
     final lyrics = _listOfMaps(root['lyrics'], 'lyrics');
+    final resumePositions = _listOfMaps(
+      root['resumePositions'],
+      'resumePositions',
+    );
     final settings = root['settings'] is Map
         ? Map<String, Object?>.fromEntries(
             (root['settings'] as Map).entries.map(
@@ -184,6 +198,26 @@ class BackupService {
                 trackId: Value(trackId),
                 content: content,
                 source: Value(_string(row['source']) ?? 'restore'),
+                updatedAtMs: Value(_int(row['updatedAtMs']) ?? 0),
+              ),
+            );
+      }
+
+      for (final row in resumePositions) {
+        final trackId = _int(row['trackId']);
+        final positionMs = _int(row['positionMs']);
+        if (trackId == null ||
+            positionMs == null ||
+            positionMs <= 0 ||
+            !restoreIds.contains(trackId)) {
+          continue;
+        }
+        await _db
+            .into(_db.resumePositions)
+            .insertOnConflictUpdate(
+              ResumePositionsCompanion.insert(
+                trackId: Value(trackId),
+                positionMs: positionMs,
                 updatedAtMs: Value(_int(row['updatedAtMs']) ?? 0),
               ),
             );

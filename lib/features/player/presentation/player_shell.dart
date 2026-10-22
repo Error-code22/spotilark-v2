@@ -137,6 +137,22 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     super.dispose();
   }
 
+  /// Park the long-form resume checkpoint when Android backgrounds the app.
+  /// Playback keeps running, so the next periodic checkpoint is only ~10s
+  /// away; this just makes a swipe-away lossless. The fake handlers used by
+  /// widget tests route the unknown member through noSuchMethod.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      try {
+        ref.read(audioHandlerProvider).flushResume();
+      } catch (_) {
+        // Pre-init / test harness — nothing to flush.
+      }
+    }
+  }
+
   /// System back — Lark's `onBackPressed` chain: close the topmost page
   /// (lyrics → equalizer → queue), then collapse to the minibar; returning
   /// false hands the press onward (route pop under the player, or app exit

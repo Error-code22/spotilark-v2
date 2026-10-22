@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
+import '../audio/resume_policy.dart';
 import 'library_sort.dart';
 
 part 'app_database.g.dart';
@@ -168,8 +169,34 @@ class TrackLyrics extends Table {
   Set<Column> get primaryKey => {trackId};
 }
 
+/// Per-track resume point for long-form audio (schema v9). Kept in its own
+/// table so the 10-second playback checkpoint never invalidates the `tracks`
+/// queries that every library tab watches. A row disappears with its track
+/// (FK cascade); a soft-deleted/scanner-hidden track simply drops out of the
+/// Continue listening query until it is restored.
+class ResumePositions extends Table {
+  IntColumn get trackId => integer().customConstraint(
+    'NOT NULL REFERENCES tracks(id) ON DELETE CASCADE',
+  )();
+
+  IntColumn get positionMs => integer()();
+
+  /// Epoch ms of the last checkpoint — Continue listening's "newest" order.
+  IntColumn get updatedAtMs => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {trackId};
+}
+
 @DriftDatabase(
-  tables: [Tracks, AppSettings, Playlists, PlaylistTracks, TrackLyrics],
+  tables: [
+    Tracks,
+    AppSettings,
+    Playlists,
+    PlaylistTracks,
+    TrackLyrics,
+    ResumePositions,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_open());
@@ -183,9 +210,10 @@ class AppDatabase extends _$AppDatabase {
   /// the scanner's isHidden so rescans can't un-delete anything);
   /// v7 closes the offline-v1 feature gaps: favorites, recents, listening
   /// time, per-file hidden override and playlist covers. v8 moves app-managed
-  /// lyrics out of app-data files into the local `lyrics` table.
+  /// lyrics out of app-data files into the local `lyrics` table. v9 adds
+  /// long-form resume checkpoints for narrations and podcasts.
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -230,11 +258,16 @@ class AppDatabase extends _$AppDatabase {
           // lyrics resolver, so an upgrade never needs path_provider here.
           await m.createTable(trackLyrics);
         }
+        if (from < 9) {
+          // Additive. Existing users simply have no Continue listening rows
+          // until they next play a long narration or podcast.
+          await m.createTable(resumePositions);
+        }
       }
     },
-    // The lyrics table references tracks. Drift opens SQLite with foreign
+    // Both track-owned tables reference tracks. Drift opens SQLite with foreign
     // keys off by default, so enable them per connection; this makes track
-    // deletion clean up its lyrics row instead of leaving an orphan.
+    // deletion clean up lyrics/resume rows instead of leaving orphans.
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
     },
@@ -560,6 +593,111 @@ class AppDatabase extends _$AppDatabase {
       updates: {tracks},
       updateKind: UpdateKind.update,
     );
+  }
+
+  // ── v9: long-form resume / Continue listening ───────────────────────────
+
+  /// Saved resume point for [trackId], or null when the track is short-form,
+  /// has no checkpoint, or is close enough to the end to count as finished.
+  Future<Duration?> readResumePosition(int trackId) async {
+    final track = await (select(
+      tracks,
+    )..where((t) => t.id.equals(trackId))).getSingleOrNull();
+    if (track == null || track.isVideo) return null;
+    final duration = Duration(milliseconds: track.durationMs);
+    if (!ResumePolicy.isLongForm(duration)) return null;
+
+    final saved = await (select(
+      resumePositions,
+    )..where((r) => r.trackId.equals(trackId))).getSingleOrNull();
+    if (saved == null) return null;
+
+    final position = Duration(milliseconds: saved.positionMs);
+    return ResumePolicy.canResume(position: position, duration: duration)
+        ? position
+        : null;
+  }
+
+  /// Persists a checkpoint for a long-form audio track. A checkpoint that is
+  /// too early, too near the end, or on a short/video row clears any previous
+  /// row instead — so "finished" and "start over" both stop appearing in
+  /// Continue listening.
+  Future<void> saveResumePosition(int trackId, int positionMs) async {
+    final track = await (select(
+      tracks,
+    )..where((t) => t.id.equals(trackId))).getSingleOrNull();
+    if (track == null || track.isVideo) return;
+
+    final duration = Duration(milliseconds: track.durationMs);
+    final keep = ResumePolicy.positionToSave(
+      position: Duration(milliseconds: positionMs),
+      duration: duration,
+    );
+    if (keep == null) {
+      await clearResumePosition(trackId);
+      return;
+    }
+
+    await into(resumePositions).insertOnConflictUpdate(
+      ResumePositionsCompanion.insert(
+        trackId: Value(trackId),
+        positionMs: keep.inMilliseconds,
+        updatedAtMs: Value(DateTime.now().millisecondsSinceEpoch),
+      ),
+    );
+  }
+
+  Future<void> clearResumePosition(int trackId) {
+    return (delete(
+      resumePositions,
+    )..where((r) => r.trackId.equals(trackId))).go();
+  }
+
+  /// Long-form tracks with a real mid-track checkpoint, newest checkpoint
+  /// first. Videos, short tracks, hidden/removed rows and nearly-finished
+  /// items are excluded in SQL (or in the final guard) so the UI stays honest.
+  Stream<List<ContinueListeningEntry>> watchContinueListening() {
+    final query =
+        select(tracks).join([
+            innerJoin(
+              resumePositions,
+              resumePositions.trackId.equalsExp(tracks.id),
+            ),
+          ])
+          ..where(
+            tracks.isDeleted.equals(false) &
+                tracks.isVideo.equals(false) &
+                tracks.isUserHidden.equals(false) &
+                (tracks.isHidden.equals(false) |
+                    tracks.isHiddenSuppressed.equals(true)) &
+                tracks.durationMs.isBiggerOrEqualValue(
+                  ResumePolicy.minTrackDuration.inMilliseconds,
+                ) &
+                resumePositions.positionMs.isBiggerOrEqualValue(
+                  ResumePolicy.minSavedPosition.inMilliseconds,
+                ),
+          )
+          ..orderBy([
+            OrderingTerm.desc(resumePositions.updatedAtMs),
+            OrderingTerm.asc(tracks.id),
+          ]);
+
+    return query.watch().map((rows) {
+      final entries = <ContinueListeningEntry>[];
+      for (final row in rows) {
+        final track = row.readTable(tracks);
+        final positionMs = row.readTable(resumePositions).positionMs;
+        final position = Duration(milliseconds: positionMs);
+        final duration = Duration(milliseconds: track.durationMs);
+        if (!ResumePolicy.canResume(position: position, duration: duration)) {
+          continue;
+        }
+        entries.add(
+          ContinueListeningEntry(track: track, positionMs: positionMs),
+        );
+      }
+      return entries;
+    });
   }
 
   // ── v7: favorites, recents, hidden files, stats ─────────────────────────
@@ -1081,4 +1219,14 @@ class ListeningStats {
   final int totalPlays;
   final int listenedMs;
   final int libraryMs;
+}
+
+/// One row of the Continue listening smart list: the track plus its saved
+/// checkpoint. Kept together so the UI can draw a progress bar without a
+/// second per-row query.
+class ContinueListeningEntry {
+  const ContinueListeningEntry({required this.track, required this.positionMs});
+
+  final Track track;
+  final int positionMs;
 }

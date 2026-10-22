@@ -154,6 +154,19 @@ class LibraryRepository {
   Stream<List<Track>> watchRecentlyPlayed({int limit = 100}) =>
       _db.watchRecentlyPlayed(limit: limit);
 
+  /// Long-form resume smart list (narrations + podcasts with a checkpoint).
+  Stream<List<ContinueListeningEntry>> watchContinueListening() =>
+      _db.watchContinueListening();
+
+  Future<Duration?> readResumePosition(int trackId) =>
+      _db.readResumePosition(trackId);
+
+  Future<void> saveResumePosition(int trackId, int positionMs) =>
+      _db.saveResumePosition(trackId, positionMs);
+
+  Future<void> clearResumePosition(int trackId) =>
+      _db.clearResumePosition(trackId);
+
   Future<void> setTrackFavorite(int id, {required bool favorite}) =>
       _db.setTrackFavorite(id, favorite: favorite);
 

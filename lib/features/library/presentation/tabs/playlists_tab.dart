@@ -28,6 +28,7 @@ class PlaylistsTab extends ConsumerWidget {
         final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
         final likedCount = ref.watch(favoriteTracksProvider).value?.length ?? 0;
         final recentCount = ref.watch(recentTracksProvider).value?.length ?? 0;
+        final continueCount = ref.watch(continueListeningCountProvider);
 
         return ListView(
           padding: EdgeInsets.only(
@@ -35,6 +36,15 @@ class PlaylistsTab extends ConsumerWidget {
             bottom: MediaQuery.paddingOf(context).bottom + 16,
           ),
           children: [
+            if (continueCount > 0)
+              _SmartRow(
+                icon: Icons.play_circle_outline,
+                title: 'Continue listening',
+                count: continueCount,
+                noun: 'item',
+                accent: accent,
+                onTap: () => context.pushNamed('continue'),
+              ),
             _SmartRow(
               icon: Icons.favorite,
               title: 'Liked songs',
@@ -159,6 +169,7 @@ class _SmartRow extends StatelessWidget {
     required this.count,
     required this.accent,
     required this.onTap,
+    this.noun = 'song',
   });
 
   final IconData icon;
@@ -166,6 +177,7 @@ class _SmartRow extends StatelessWidget {
   final int count;
   final Color accent;
   final VoidCallback onTap;
+  final String noun;
 
   @override
   Widget build(BuildContext context) {
@@ -182,7 +194,7 @@ class _SmartRow extends StatelessWidget {
       ),
       title: Text(title),
       subtitle: Text(
-        '$count ${count == 1 ? 'song' : 'songs'}',
+        '$count ${count == 1 ? noun : '${noun}s'}',
         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
           color: Theme.of(context).extension<SpotilarkPalette>()?.contentWeak,
         ),

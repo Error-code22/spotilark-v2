@@ -1707,3 +1707,50 @@ coverage for the new sort key, and a player test for the onStarted hook.
 real MediaStore library (folder grouping, thumbnails, sort persistence, video
 play counts). Signed release remains blocked on `android/key.properties`.
 
+## 2026-10-22 — Session 34: long-form resume + Continue listening
+
+**The niche.** Switching away from a two-hour narration or a podcast used to
+lose the listener's place. Schema v9 adds one checkpoint per long-form audio
+track. "Long-form" is deliberately scoped to audio over ten minutes, so
+ordinary songs still restart from the top. Checkpoints are meaningful only
+between 30 seconds in and 30 seconds before the end; boundary values clear the
+row instead of leaving a 99%-finished item behind.
+
+**Storage.** `ResumePositions` is a separate table (`track_id`, `position_ms`,
+`updated_at_ms`, FK cascade) rather than columns on `tracks`. The engine
+writes a checkpoint at most every ten seconds; if those writes touched
+`tracks`, every library tab's live query would rebuild on each tick. The
+Continue query joins the two tables so a row carries both its track and its
+saved position. Rescans preserve checkpoint rows; backups export/restore them
+with lyrics.
+
+**Playback.** `PlaybackHandler` now exposes `onResumePosition`, `onProgress`
+and `onCompleted`, wired in `main()` to drift. The first track's checkpoint is
+read in parallel with `setAudioSources` and seeked BEFORE `play()`, so a
+resumed narration never leaks its intro and the lookup does not add a serial
+step to first-tap latency. Auto-advance/skip lookups are guarded by a
+generation token, a pending-track flag and a current-index check, so a lookup
+that resolves after the listener has moved on cannot yank playback back. The
+pending flag also stops position-0 ticks from clearing the very row being
+restored. Pause, seek, stop, queue replacement and app background force a
+flush; completion clears the row.
+
+**UI.** The Playlists tab shows a "Continue listening" smart row only when at
+least one checkpoint exists. `/continue` lists each narration/podcast
+newest-first with a progress bar, remaining-time label and per-row menu
+("Start over", "Remove from Continue listening"). Tapping a row resumes that
+item and queues the rest; Play all does the same from the top.
+
+**Tests.** `flutter analyze` clean; `flutter test --concurrency=1` 188/188.
+Added `resume_playback_test` (policy boundaries, storage, video/short/hidden
+filters, ordering, clear, rescan survival), a v7→v9 migration assertion, a
+backup round-trip with a checkpoint, and `continue_listening_screen_test`
+(progress/remaining label plus empty state).
+
+**Still pending.** Rebuild/reinstall before testing. Device pass must verify
+a real Dark Somnium narration and podcast: play partway, switch to another
+track, return and confirm the seek; then background the app and force-stop it
+to check the last flush; confirm finished items leave Continue listening;
+confirm the v8→v9 migration on the installed database. Signed release remains
+blocked on `android/key.properties`.
+

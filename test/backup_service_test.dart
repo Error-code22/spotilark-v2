@@ -17,23 +17,33 @@ void main() {
   setUp(() => db = AppDatabase.forTesting(NativeDatabase.memory()));
   tearDown(() => db.close());
 
-  TracksCompanion track(int id, String title) => TracksCompanion.insert(
+  TracksCompanion track(
+    int id,
+    String title, {
+    Duration duration = const Duration(seconds: 30),
+  }) => TracksCompanion.insert(
     id: Value(id),
     title: title,
     artist: const Value('Artist'),
     album: const Value('Album'),
-    durationMs: const Value(30000),
+    durationMs: Value(duration.inMilliseconds),
     folderPath: const Value('/music'),
     fileName: Value('$title.mp3'),
   );
 
   test(
-    'round-trip restores tracks, playlists, favorites, lyrics and settings',
+    'round-trip restores tracks, playlists, favorites, lyrics, resume and settings',
     () async {
-      await db.applyScan([track(1, 'Alpha'), track(2, 'Bravo'), track(3, 'C')]);
+      await db.applyScan([
+        track(1, 'Alpha'),
+        track(2, 'Bravo'),
+        track(3, 'C'),
+        track(4, 'Long', duration: const Duration(minutes: 90)),
+      ]);
       await db.setTrackFavorite(1, favorite: true);
       await db.recordListened(1, 5500);
       await db.setTracksUserHidden([2], hidden: true);
+      await db.saveResumePosition(4, const Duration(hours: 1).inMilliseconds);
       await db
           .into(db.trackLyrics)
           .insert(
@@ -59,7 +69,7 @@ void main() {
       addTearDown(fresh.close);
       final summary = await BackupService(fresh).restoreJson(json);
 
-      expect(summary.tracks, 3);
+      expect(summary.tracks, 4);
       expect(summary.playlists, 1);
       expect(
         summary.settings,
@@ -91,6 +101,12 @@ void main() {
       )..where((l) => l.trackId.equals(1))).getSingle();
       expect(restoredLyric.content, '[00:01.00]backed-up line');
       expect(restoredLyric.source, 'user');
+
+      expect(
+        await fresh.readResumePosition(4),
+        const Duration(hours: 1),
+        reason: 'Continue listening checkpoints ride along with the backup',
+      );
 
       final settings = AppSettingsStore(fresh);
       expect(await settings.get('settings.theme.mode'), 'dark');

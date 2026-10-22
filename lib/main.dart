@@ -32,6 +32,9 @@ Future<void> main() async {
   final handler = await initAudioService(
     onTrackStarted: db.recordPlay,
     onListened: db.recordListened,
+    onResumePosition: db.readResumePosition,
+    onProgress: db.saveResumePosition,
+    onCompleted: db.clearResumePosition,
   );
 
   runApp(

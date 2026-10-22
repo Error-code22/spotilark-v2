@@ -32,6 +32,8 @@ class SongTile extends ConsumerWidget {
     this.trailing,
     this.isPlaying = false,
     this.playing = false,
+    this.progress,
+    this.progressLabel,
   });
 
   final String title;
@@ -54,6 +56,13 @@ class SongTile extends ConsumerWidget {
   /// wave; paused playback freezes the bars at their current heights.
   final bool playing;
 
+  /// 0..1 checkpoint marker for Continue listening. Null keeps the normal
+  /// two-line Lark row; non-null adds a slim progress bar under the artist.
+  final double? progress;
+
+  /// Short right-aligned caption next to [progress], e.g. "1 h 12 min left".
+  final String? progressLabel;
+
   factory SongTile.fromTrack(
     Track track, {
     Key? key,
@@ -63,6 +72,8 @@ class SongTile extends ConsumerWidget {
     bool playing = false,
     ListDensity density = ListDensity.medium,
     Widget? trailing,
+    double? progress,
+    String? progressLabel,
   }) {
     return SongTile(
       key: key,
@@ -76,6 +87,8 @@ class SongTile extends ConsumerWidget {
       isPlaying: isPlaying,
       playing: playing,
       trailing: trailing,
+      progress: progress,
+      progressLabel: progressLabel,
     );
   }
 
@@ -136,17 +149,58 @@ class SongTile extends ConsumerWidget {
           fontWeight: isPlaying ? FontWeight.w600 : null,
         ),
       ),
-      subtitle: artist.isEmpty
+      isThreeLine: progress != null,
+      subtitle: artist.isEmpty && progress == null
           ? null
-          : Text(
-              artist,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(
-                  context,
-                ).extension<SpotilarkPalette>()?.contentWeak,
-              ),
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (artist.isNotEmpty)
+                  Text(
+                    artist,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(
+                        context,
+                      ).extension<SpotilarkPalette>()?.contentWeak,
+                    ),
+                  ),
+                if (progress != null) ...[
+                  if (artist.isNotEmpty) const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(2),
+                          child: LinearProgressIndicator(
+                            value: progress!.clamp(0.0, 1.0),
+                            minHeight: 3,
+                            color: accent,
+                            backgroundColor: accent.withValues(alpha: 0.16),
+                          ),
+                        ),
+                      ),
+                      if (progressLabel != null &&
+                          progressLabel!.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          progressLabel!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: Theme.of(
+                                  context,
+                                ).extension<SpotilarkPalette>()?.contentWeak,
+                              ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ],
             ),
       trailing:
           trailing ??

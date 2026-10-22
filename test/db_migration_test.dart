@@ -5,10 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:spotilark/core/db/app_database.dart';
 
 void main() {
-  test('schema v7 upgrades in place and can store lyrics', () async {
+  test('schema v7 upgrades in place, adding lyrics and resume', () async {
     // Minimal v7-shaped database: the real app already has tracks; this test
     // only needs the foreign-key target plus the old user_version so drift
-    // runs the v8 additive migration.
+    // runs the additive v8 + v9 migrations.
     final executor = NativeDatabase.memory(
       setup: (raw) {
         raw.execute(
@@ -37,5 +37,15 @@ void main() {
       db.trackLyrics,
     )..where((l) => l.trackId.equals(1))).getSingle();
     expect(row.content, '[00:01.00]after upgrade');
+
+    // v9 creates the resume table additively. The full read/write behaviour is
+    // covered against a current schema in resume_playback_test.dart.
+    final resumeTable = await db
+        .customSelect(
+          "SELECT name FROM sqlite_master "
+          "WHERE type = 'table' AND name = 'resume_positions'",
+        )
+        .getSingleOrNull();
+    expect(resumeTable, isNotNull);
   });
 }

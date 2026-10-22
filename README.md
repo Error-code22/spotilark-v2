@@ -56,7 +56,8 @@ DB or network directly · accent colour is a runtime value, never a literal.
 ## Scope
 
 **v1 — offline core:** library scan · 6-tab library · playback + queue · minibar ⇄ full player ·
-playlists · synced lyrics · **wired EQ** · video · search · settings · sleep timer · multi-select
+playlists · synced lyrics · **wired EQ** · video · search · settings · sleep timer · multi-select ·
+long-form resume (narrations/podcasts)
 
 **v2 — connected:** cloud sync · auth · uploads · YouTube · Connect protocol · social
 **v3 — extras:** audio editor · iOS · Web · waveform scrubber · M3U export

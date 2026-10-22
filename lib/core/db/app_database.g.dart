@@ -2568,6 +2568,266 @@ class TrackLyricsCompanion extends UpdateCompanion<TrackLyric> {
   }
 }
 
+class $ResumePositionsTable extends ResumePositions
+    with TableInfo<$ResumePositionsTable, ResumePosition> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ResumePositionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _trackIdMeta = const VerificationMeta(
+    'trackId',
+  );
+  @override
+  late final GeneratedColumn<int> trackId = GeneratedColumn<int>(
+    'track_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL REFERENCES tracks(id) ON DELETE CASCADE',
+  );
+  static const VerificationMeta _positionMsMeta = const VerificationMeta(
+    'positionMs',
+  );
+  @override
+  late final GeneratedColumn<int> positionMs = GeneratedColumn<int>(
+    'position_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMsMeta = const VerificationMeta(
+    'updatedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAtMs = GeneratedColumn<int>(
+    'updated_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [trackId, positionMs, updatedAtMs];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'resume_positions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ResumePosition> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('track_id')) {
+      context.handle(
+        _trackIdMeta,
+        trackId.isAcceptableOrUnknown(data['track_id']!, _trackIdMeta),
+      );
+    }
+    if (data.containsKey('position_ms')) {
+      context.handle(
+        _positionMsMeta,
+        positionMs.isAcceptableOrUnknown(data['position_ms']!, _positionMsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_positionMsMeta);
+    }
+    if (data.containsKey('updated_at_ms')) {
+      context.handle(
+        _updatedAtMsMeta,
+        updatedAtMs.isAcceptableOrUnknown(
+          data['updated_at_ms']!,
+          _updatedAtMsMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {trackId};
+  @override
+  ResumePosition map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ResumePosition(
+      trackId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}track_id'],
+      )!,
+      positionMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}position_ms'],
+      )!,
+      updatedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $ResumePositionsTable createAlias(String alias) {
+    return $ResumePositionsTable(attachedDatabase, alias);
+  }
+}
+
+class ResumePosition extends DataClass implements Insertable<ResumePosition> {
+  final int trackId;
+  final int positionMs;
+
+  /// Epoch ms of the last checkpoint — Continue listening's "newest" order.
+  final int updatedAtMs;
+  const ResumePosition({
+    required this.trackId,
+    required this.positionMs,
+    required this.updatedAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['track_id'] = Variable<int>(trackId);
+    map['position_ms'] = Variable<int>(positionMs);
+    map['updated_at_ms'] = Variable<int>(updatedAtMs);
+    return map;
+  }
+
+  ResumePositionsCompanion toCompanion(bool nullToAbsent) {
+    return ResumePositionsCompanion(
+      trackId: Value(trackId),
+      positionMs: Value(positionMs),
+      updatedAtMs: Value(updatedAtMs),
+    );
+  }
+
+  factory ResumePosition.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ResumePosition(
+      trackId: serializer.fromJson<int>(json['trackId']),
+      positionMs: serializer.fromJson<int>(json['positionMs']),
+      updatedAtMs: serializer.fromJson<int>(json['updatedAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'trackId': serializer.toJson<int>(trackId),
+      'positionMs': serializer.toJson<int>(positionMs),
+      'updatedAtMs': serializer.toJson<int>(updatedAtMs),
+    };
+  }
+
+  ResumePosition copyWith({int? trackId, int? positionMs, int? updatedAtMs}) =>
+      ResumePosition(
+        trackId: trackId ?? this.trackId,
+        positionMs: positionMs ?? this.positionMs,
+        updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      );
+  ResumePosition copyWithCompanion(ResumePositionsCompanion data) {
+    return ResumePosition(
+      trackId: data.trackId.present ? data.trackId.value : this.trackId,
+      positionMs: data.positionMs.present
+          ? data.positionMs.value
+          : this.positionMs,
+      updatedAtMs: data.updatedAtMs.present
+          ? data.updatedAtMs.value
+          : this.updatedAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ResumePosition(')
+          ..write('trackId: $trackId, ')
+          ..write('positionMs: $positionMs, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(trackId, positionMs, updatedAtMs);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ResumePosition &&
+          other.trackId == this.trackId &&
+          other.positionMs == this.positionMs &&
+          other.updatedAtMs == this.updatedAtMs);
+}
+
+class ResumePositionsCompanion extends UpdateCompanion<ResumePosition> {
+  final Value<int> trackId;
+  final Value<int> positionMs;
+  final Value<int> updatedAtMs;
+  const ResumePositionsCompanion({
+    this.trackId = const Value.absent(),
+    this.positionMs = const Value.absent(),
+    this.updatedAtMs = const Value.absent(),
+  });
+  ResumePositionsCompanion.insert({
+    this.trackId = const Value.absent(),
+    required int positionMs,
+    this.updatedAtMs = const Value.absent(),
+  }) : positionMs = Value(positionMs);
+  static Insertable<ResumePosition> custom({
+    Expression<int>? trackId,
+    Expression<int>? positionMs,
+    Expression<int>? updatedAtMs,
+  }) {
+    return RawValuesInsertable({
+      if (trackId != null) 'track_id': trackId,
+      if (positionMs != null) 'position_ms': positionMs,
+      if (updatedAtMs != null) 'updated_at_ms': updatedAtMs,
+    });
+  }
+
+  ResumePositionsCompanion copyWith({
+    Value<int>? trackId,
+    Value<int>? positionMs,
+    Value<int>? updatedAtMs,
+  }) {
+    return ResumePositionsCompanion(
+      trackId: trackId ?? this.trackId,
+      positionMs: positionMs ?? this.positionMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (trackId.present) {
+      map['track_id'] = Variable<int>(trackId.value);
+    }
+    if (positionMs.present) {
+      map['position_ms'] = Variable<int>(positionMs.value);
+    }
+    if (updatedAtMs.present) {
+      map['updated_at_ms'] = Variable<int>(updatedAtMs.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ResumePositionsCompanion(')
+          ..write('trackId: $trackId, ')
+          ..write('positionMs: $positionMs, ')
+          ..write('updatedAtMs: $updatedAtMs')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2576,6 +2836,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $PlaylistsTable playlists = $PlaylistsTable(this);
   late final $PlaylistTracksTable playlistTracks = $PlaylistTracksTable(this);
   late final $TrackLyricsTable trackLyrics = $TrackLyricsTable(this);
+  late final $ResumePositionsTable resumePositions = $ResumePositionsTable(
+    this,
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2586,6 +2849,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     playlists,
     playlistTracks,
     trackLyrics,
+    resumePositions,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -2595,6 +2859,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('lyrics', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'tracks',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('resume_positions', kind: UpdateKind.delete)],
     ),
   ]);
 }
@@ -2677,6 +2948,26 @@ final class $$TracksTableReferences
     ).filter((f) => f.trackId.id.sqlEquals($_itemColumn<int>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_trackLyricsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$ResumePositionsTable, List<ResumePosition>>
+  _resumePositionsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.resumePositions,
+    aliasName: $_aliasNameGenerator(db.tracks.id, db.resumePositions.trackId),
+  );
+
+  $$ResumePositionsTableProcessedTableManager get resumePositionsRefs {
+    final manager = $$ResumePositionsTableTableManager(
+      $_db,
+      $_db.resumePositions,
+    ).filter((f) => f.trackId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _resumePositionsRefsTable($_db),
+    );
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -2843,6 +3134,31 @@ class $$TracksTableFilterComposer
           }) => $$TrackLyricsTableFilterComposer(
             $db: $db,
             $table: $db.trackLyrics,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> resumePositionsRefs(
+    Expression<bool> Function($$ResumePositionsTableFilterComposer f) f,
+  ) {
+    final $$ResumePositionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.resumePositions,
+      getReferencedColumn: (t) => t.trackId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ResumePositionsTableFilterComposer(
+            $db: $db,
+            $table: $db.resumePositions,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -3136,6 +3452,31 @@ class $$TracksTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> resumePositionsRefs<T extends Object>(
+    Expression<T> Function($$ResumePositionsTableAnnotationComposer a) f,
+  ) {
+    final $$ResumePositionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.resumePositions,
+      getReferencedColumn: (t) => t.trackId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ResumePositionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.resumePositions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$TracksTableTableManager
@@ -3151,7 +3492,10 @@ class $$TracksTableTableManager
           $$TracksTableUpdateCompanionBuilder,
           (Track, $$TracksTableReferences),
           Track,
-          PrefetchHooks Function({bool trackLyricsRefs})
+          PrefetchHooks Function({
+            bool trackLyricsRefs,
+            bool resumePositionsRefs,
+          })
         > {
   $$TracksTableTableManager(_$AppDatabase db, $TracksTable table)
     : super(
@@ -3286,31 +3630,63 @@ class $$TracksTableTableManager
                     (e.readTable(table), $$TracksTableReferences(db, table, e)),
               )
               .toList(),
-          prefetchHooksCallback: ({trackLyricsRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [if (trackLyricsRefs) db.trackLyrics],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (trackLyricsRefs)
-                    await $_getPrefetchedData<Track, $TracksTable, TrackLyric>(
-                      currentTable: table,
-                      referencedTable: $$TracksTableReferences
-                          ._trackLyricsRefsTable(db),
-                      managerFromTypedResult: (p0) => $$TracksTableReferences(
-                        db,
-                        table,
-                        p0,
-                      ).trackLyricsRefs,
-                      referencedItemsForCurrentItem: (item, referencedItems) =>
-                          referencedItems.where((e) => e.trackId == item.id),
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({trackLyricsRefs = false, resumePositionsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (trackLyricsRefs) db.trackLyrics,
+                    if (resumePositionsRefs) db.resumePositions,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (trackLyricsRefs)
+                        await $_getPrefetchedData<
+                          Track,
+                          $TracksTable,
+                          TrackLyric
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TracksTableReferences
+                              ._trackLyricsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TracksTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).trackLyricsRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.trackId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
+                      if (resumePositionsRefs)
+                        await $_getPrefetchedData<
+                          Track,
+                          $TracksTable,
+                          ResumePosition
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TracksTableReferences
+                              ._resumePositionsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TracksTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).resumePositionsRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.trackId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -3327,7 +3703,7 @@ typedef $$TracksTableProcessedTableManager =
       $$TracksTableUpdateCompanionBuilder,
       (Track, $$TracksTableReferences),
       Track,
-      PrefetchHooks Function({bool trackLyricsRefs})
+      PrefetchHooks Function({bool trackLyricsRefs, bool resumePositionsRefs})
     >;
 typedef $$AppSettingsTableCreateCompanionBuilder =
     AppSettingsCompanion Function({
@@ -4100,6 +4476,293 @@ typedef $$TrackLyricsTableProcessedTableManager =
       TrackLyric,
       PrefetchHooks Function({bool trackId})
     >;
+typedef $$ResumePositionsTableCreateCompanionBuilder =
+    ResumePositionsCompanion Function({
+      Value<int> trackId,
+      required int positionMs,
+      Value<int> updatedAtMs,
+    });
+typedef $$ResumePositionsTableUpdateCompanionBuilder =
+    ResumePositionsCompanion Function({
+      Value<int> trackId,
+      Value<int> positionMs,
+      Value<int> updatedAtMs,
+    });
+
+final class $$ResumePositionsTableReferences
+    extends
+        BaseReferences<_$AppDatabase, $ResumePositionsTable, ResumePosition> {
+  $$ResumePositionsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $TracksTable _trackIdTable(_$AppDatabase db) => db.tracks.createAlias(
+    $_aliasNameGenerator(db.resumePositions.trackId, db.tracks.id),
+  );
+
+  $$TracksTableProcessedTableManager get trackId {
+    final $_column = $_itemColumn<int>('track_id')!;
+
+    final manager = $$TracksTableTableManager(
+      $_db,
+      $_db.tracks,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_trackIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$ResumePositionsTableFilterComposer
+    extends Composer<_$AppDatabase, $ResumePositionsTable> {
+  $$ResumePositionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get positionMs => $composableBuilder(
+    column: $table.positionMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$TracksTableFilterComposer get trackId {
+    final $$TracksTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.trackId,
+      referencedTable: $db.tracks,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TracksTableFilterComposer(
+            $db: $db,
+            $table: $db.tracks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ResumePositionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ResumePositionsTable> {
+  $$ResumePositionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get positionMs => $composableBuilder(
+    column: $table.positionMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$TracksTableOrderingComposer get trackId {
+    final $$TracksTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.trackId,
+      referencedTable: $db.tracks,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TracksTableOrderingComposer(
+            $db: $db,
+            $table: $db.tracks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ResumePositionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ResumePositionsTable> {
+  $$ResumePositionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get positionMs => $composableBuilder(
+    column: $table.positionMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get updatedAtMs => $composableBuilder(
+    column: $table.updatedAtMs,
+    builder: (column) => column,
+  );
+
+  $$TracksTableAnnotationComposer get trackId {
+    final $$TracksTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.trackId,
+      referencedTable: $db.tracks,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TracksTableAnnotationComposer(
+            $db: $db,
+            $table: $db.tracks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ResumePositionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ResumePositionsTable,
+          ResumePosition,
+          $$ResumePositionsTableFilterComposer,
+          $$ResumePositionsTableOrderingComposer,
+          $$ResumePositionsTableAnnotationComposer,
+          $$ResumePositionsTableCreateCompanionBuilder,
+          $$ResumePositionsTableUpdateCompanionBuilder,
+          (ResumePosition, $$ResumePositionsTableReferences),
+          ResumePosition,
+          PrefetchHooks Function({bool trackId})
+        > {
+  $$ResumePositionsTableTableManager(
+    _$AppDatabase db,
+    $ResumePositionsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ResumePositionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ResumePositionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ResumePositionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> trackId = const Value.absent(),
+                Value<int> positionMs = const Value.absent(),
+                Value<int> updatedAtMs = const Value.absent(),
+              }) => ResumePositionsCompanion(
+                trackId: trackId,
+                positionMs: positionMs,
+                updatedAtMs: updatedAtMs,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> trackId = const Value.absent(),
+                required int positionMs,
+                Value<int> updatedAtMs = const Value.absent(),
+              }) => ResumePositionsCompanion.insert(
+                trackId: trackId,
+                positionMs: positionMs,
+                updatedAtMs: updatedAtMs,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$ResumePositionsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({trackId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (trackId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.trackId,
+                                referencedTable:
+                                    $$ResumePositionsTableReferences
+                                        ._trackIdTable(db),
+                                referencedColumn:
+                                    $$ResumePositionsTableReferences
+                                        ._trackIdTable(db)
+                                        .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$ResumePositionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ResumePositionsTable,
+      ResumePosition,
+      $$ResumePositionsTableFilterComposer,
+      $$ResumePositionsTableOrderingComposer,
+      $$ResumePositionsTableAnnotationComposer,
+      $$ResumePositionsTableCreateCompanionBuilder,
+      $$ResumePositionsTableUpdateCompanionBuilder,
+      (ResumePosition, $$ResumePositionsTableReferences),
+      ResumePosition,
+      PrefetchHooks Function({bool trackId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -4114,4 +4777,6 @@ class $AppDatabaseManager {
       $$PlaylistTracksTableTableManager(_db, _db.playlistTracks);
   $$TrackLyricsTableTableManager get trackLyrics =>
       $$TrackLyricsTableTableManager(_db, _db.trackLyrics);
+  $$ResumePositionsTableTableManager get resumePositions =>
+      $$ResumePositionsTableTableManager(_db, _db.resumePositions);
 }

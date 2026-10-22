@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
+
+import 'resume_policy.dart';
 
 /// The one audio engine for the whole app (PLAN.md §2.3).
 ///
@@ -11,7 +15,13 @@ import 'package:just_audio/just_audio.dart';
 /// Position is exposed through the [playbackState] stream (never a 4Hz
 /// notifyListeners), per PLAN.md §2.4.
 class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
-  PlaybackHandler({this._onTrackStarted, this._onListened}) {
+  PlaybackHandler({
+    this._onTrackStarted,
+    this._onListened,
+    this._onResumePosition,
+    this._onProgress,
+    this._onCompleted,
+  }) {
     _bindPlayerToSession();
   }
 
@@ -24,6 +34,19 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// Called with actual audible milliseconds (v7 Listening stats). Batched;
   /// never fires more than a few times per track.
   final void Function(int trackId, int deltaMs)? _onListened;
+
+  /// Reads a saved checkpoint for a long-form track. The handler never talks
+  /// to drift itself — `main()` supplies the database callback.
+  final Future<Duration?> Function(int trackId)? _onResumePosition;
+
+  /// Writes a checkpoint at most every 10 seconds of playback (plus pauses,
+  /// seeks and lifecycle flushes). Fire-and-forget: playback must not wait on
+  /// SQLite.
+  final void Function(int trackId, int positionMs)? _onProgress;
+
+  /// Clears the checkpoint when a track reaches its end, so a finished
+  /// narration does not sit at 99% in Continue listening.
+  final void Function(int trackId)? _onCompleted;
 
   /// Current Android audio session id — the attach point for the M6
   /// Equalizer/BassBoost/Virtualizer effects. null until ExoPlayer reports one.
@@ -61,10 +84,23 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }) async {
     if (items.isEmpty) return;
 
+    // A new queue replaces the current one: park the outgoing track's place
+    // before the index/source list changes.
+    _saveCurrentProgress(force: true);
     _flushListening();
     _listenIndex = null;
     _lastListenPosition = null;
     _lastCountedTrackId = null;
+    _resumeGeneration++;
+    _resumePendingTrackId = null;
+    _progressTrackId = null;
+    _lastProgressSaved = null;
+
+    final start = startIndex.clamp(0, items.length - 1);
+
+    // Let the checkpoint lookup overlap the engine load instead of adding a
+    // serial SQLite round-trip before the first note.
+    final resumeLookup = _readResumeFor(items[start]);
 
     // just_audio only needs the URI. The MediaItem is kept in the
     // audio_service queue below; attaching it as a source tag made just_audio
@@ -76,10 +112,7 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     // also covers the load gap below, where the old queue is still visible.
     _editingQueue = true;
     try {
-      await _player.setAudioSources(
-        sources,
-        initialIndex: startIndex.clamp(0, sources.length - 1),
-      );
+      await _player.setAudioSources(sources, initialIndex: start);
     } on PlayerException catch (e) {
       // A single unreadable file must not kill the whole session. The player
       // surfaces this via processingState; the UI can show a toast.
@@ -88,6 +121,24 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       print('[audio] source failed: ${e.code} ${e.message}');
       _editingQueue = false;
       return;
+    }
+
+    // Seek BEFORE play so a resumed narration never leaks its intro.
+    final resumed = await resumeLookup;
+    if (resumed != null && _player.currentIndex == start) {
+      final liveDuration = items[start].duration ?? _player.duration;
+      final allowed =
+          liveDuration == null ||
+          ResumePolicy.canResume(position: resumed, duration: liveDuration);
+      if (allowed) {
+        try {
+          await _player.seek(resumed);
+          _lastProgressSaved = resumed;
+          _progressTrackId = _trackIdOf(items[start]);
+        } catch (_) {
+          // A seek failure is not fatal — play from the beginning.
+        }
+      }
     }
 
     // Start the engine before publishing the full queue mirror. The session
@@ -146,6 +197,7 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Future<void> removeQueueItemAt(int index) async {
     final current = queue.value;
     if (index < 0 || index >= current.length) return;
+    _saveCurrentProgress(force: true);
     _flushListening();
     _listenIndex = null;
     _lastListenPosition = null;
@@ -184,6 +236,7 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     final target = newIndex;
     if (target < 0 || target >= current.length || target == oldIndex) return;
 
+    _saveCurrentProgress(force: true);
     _flushListening();
     _listenIndex = null;
     _lastListenPosition = null;
@@ -200,6 +253,7 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }
 
   Future<void> clearQueue() async {
+    _saveCurrentProgress(force: true);
     _flushListening();
     _editingQueue = true;
     try {
@@ -207,6 +261,8 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       await _player.clearAudioSources();
       queue.add(const []);
       _lastCountedTrackId = null;
+      _progressTrackId = null;
+      _lastProgressSaved = null;
     } finally {
       _finishQueueEdit();
     }
@@ -277,21 +333,213 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     if (id != null) _onListened?.call(id, pending);
   }
 
+  // ── Long-form resume (v9: narrations + podcasts) ─────────────────────────
+  //
+  // A checkpoint is written at most every 10 seconds of playback, plus on
+  // pause/seek/stop/queue replacement/app background. Restoring is done
+  // BEFORE play() for the first track, and immediately after an auto-advance
+  // for every subsequent long-form track.
+
+  /// Generation guard: an explicit seek or queue replacement invalidates an
+  /// in-flight database lookup so it cannot yank playback back afterwards.
+  int _resumeGeneration = 0;
+
+  /// Track id whose checkpoint lookup is in flight. Checkpoint writes are
+  /// suppressed meanwhile, otherwise a tick at position 0 could clear the very
+  /// row the lookup is about to restore.
+  int? _resumePendingTrackId;
+
+  int? _progressTrackId;
+  Duration? _lastProgressSaved;
+
+  static int? _trackIdOf(MediaItem item) {
+    final segments = Uri.tryParse(item.id)?.pathSegments;
+    if (segments == null || segments.isEmpty) return null;
+    return int.tryParse(segments.last);
+  }
+
+  MediaItem? _itemAt(int? index) {
+    if (index == null) return null;
+    final items = queue.value;
+    if (index < 0 || index >= items.length) return null;
+    return items[index];
+  }
+
+  int? _trackIdAt(int? index) {
+    final item = _itemAt(index);
+    return item == null ? null : _trackIdOf(item);
+  }
+
+  Future<Duration?> _readResumeFor(MediaItem item) async {
+    final callback = _onResumePosition;
+    if (callback == null) return null;
+    final duration = item.duration;
+    if (duration != null && !ResumePolicy.isLongForm(duration)) return null;
+    final id = _trackIdOf(item);
+    if (id == null) return null;
+    try {
+      return await callback(id);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _startResume(int? index, int generation) {
+    final callback = _onResumePosition;
+    if (callback == null) return;
+    final item = _itemAt(index);
+    if (item == null) return;
+    final duration = item.duration;
+    if (duration != null && !ResumePolicy.isLongForm(duration)) return;
+    final id = _trackIdOf(item);
+    if (id == null || index == null) return;
+
+    _resumePendingTrackId = id;
+    unawaited(_applyResume(callback, item, index, generation));
+  }
+
+  Future<void> _applyResume(
+    Future<Duration?> Function(int trackId) callback,
+    MediaItem item,
+    int index,
+    int generation,
+  ) async {
+    final id = _trackIdOf(item);
+    if (id == null) return;
+    try {
+      final saved = await callback(id);
+      if (saved == null) return;
+      if (generation != _resumeGeneration || _resumePendingTrackId != id) {
+        return;
+      }
+      if (_player.currentIndex != index) return;
+
+      final liveDuration = item.duration ?? _player.duration;
+      if (liveDuration != null &&
+          !ResumePolicy.canResume(position: saved, duration: liveDuration)) {
+        return;
+      }
+      await _player.seek(saved);
+      _lastProgressSaved = saved;
+      _progressTrackId = id;
+    } catch (_) {
+      // Resume is a convenience; playback keeps working without it.
+    } finally {
+      if (_resumePendingTrackId == id) _resumePendingTrackId = null;
+    }
+  }
+
+  /// Writes a checkpoint from the ongoing playback event stream.
+  void _trackResumeProgress(PlaybackEvent event) {
+    if (_editingQueue) return;
+    final index = event.currentIndex;
+    final id = _trackIdAt(index);
+    if (id == null) {
+      _progressTrackId = null;
+      _lastProgressSaved = null;
+      return;
+    }
+    if (_progressTrackId != id) {
+      _progressTrackId = id;
+      _lastProgressSaved = null;
+    }
+
+    if (event.processingState == ProcessingState.completed) {
+      // A completed event normally belongs to the track at the old index. Do
+      // not clear the NEXT track's checkpoint if the index has already moved
+      // on and the position is back at zero.
+      final completedDuration = _itemAt(index)?.duration ?? _player.duration;
+      final atEnd =
+          completedDuration == null ||
+          event.updatePosition >=
+              completedDuration - const Duration(seconds: 2);
+      if (atEnd) {
+        _lastProgressSaved = null;
+        _onCompleted?.call(id);
+      }
+      return;
+    }
+
+    if (_resumePendingTrackId == id) return;
+    final duration = _itemAt(index)?.duration ?? _player.duration;
+    if (!ResumePolicy.isLongForm(duration)) return;
+
+    final position = event.updatePosition;
+    if (!ResumePolicy.canResume(position: position, duration: duration!)) {
+      return;
+    }
+    final last = _lastProgressSaved;
+    if (last != null && (position - last).abs() < const Duration(seconds: 10)) {
+      return;
+    }
+    _lastProgressSaved = position;
+    _onProgress?.call(id, position.inMilliseconds);
+  }
+
+  /// Saves the current position. [force] bypasses the 10-second interval and
+  /// also lets the database clear a row that is now too early/near the end.
+  void _saveCurrentProgress({bool force = false}) {
+    if (_editingQueue) return;
+    final index = _player.currentIndex;
+    final id = _trackIdAt(index);
+    if (id == null || _resumePendingTrackId == id) return;
+    final duration = _itemAt(index)?.duration ?? _player.duration;
+    if (!ResumePolicy.isLongForm(duration)) return;
+
+    final position = _player.position;
+    if (!force) {
+      if (!ResumePolicy.canResume(position: position, duration: duration!)) {
+        return;
+      }
+      final last = _lastProgressSaved;
+      if (last != null &&
+          (position - last).abs() < const Duration(seconds: 10)) {
+        return;
+      }
+    }
+    _lastProgressSaved = position;
+    _onProgress?.call(id, position.inMilliseconds);
+  }
+
+  /// Persists an explicit seek target immediately (not the player's stale
+  /// position) and clears the row when the target is the beginning/end.
+  void _saveProgressAt(Duration position) {
+    if (_editingQueue) return;
+    final index = _player.currentIndex;
+    final id = _trackIdAt(index);
+    if (id == null) return;
+    final duration = _itemAt(index)?.duration ?? _player.duration;
+    if (!ResumePolicy.isLongForm(duration)) return;
+    _lastProgressSaved = position;
+    _onProgress?.call(id, position.inMilliseconds);
+  }
+
+  /// App-lifecycle flush (PlayerShell calls this when the app backgrounds).
+  /// The row only moves if the database considers the position valid.
+  void flushResume() => _saveCurrentProgress(force: true);
+
   // ── Player → session ─────────────────────────────────────────────────────
 
   void _bindPlayerToSession() {
     // Keep the notification's play/pause + position in sync with the player.
     _player.playbackEventStream.listen((event) {
       _trackListening(event);
+      _trackResumeProgress(event);
       _broadcastState(event);
     });
 
-    // When the current index moves, announce the new MediaItem. Queue edits
-    // announce the final state themselves once both lists agree.
-    _player.currentIndexStream.listen((index) {
-      if (_editingQueue) return;
-      _announceCurrentItem(index);
-    });
+    // When the current index moves, announce the new MediaItem and restore a
+    // long-form checkpoint. Queue edits announce the final state themselves
+    // once both lists agree and must NOT re-trigger a resume seek.
+    _player.currentIndexStream.listen(_handleIndexChange);
+  }
+
+  void _handleIndexChange(int? index) {
+    if (_editingQueue) return;
+    _resumeGeneration++;
+    _resumePendingTrackId = null;
+    _announceCurrentItem(index);
+    _startResume(index, _resumeGeneration);
   }
 
   void _announceCurrentItem(int? index) {
@@ -364,14 +612,19 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Future<void> pause() async {
     await _player.pause();
     _flushListening();
+    _saveCurrentProgress(force: true);
     _lastListenPosition = _player.position;
   }
 
   @override
   Future<void> seek(Duration position) async {
+    // An explicit seek wins over any checkpoint lookup still in flight.
+    _resumeGeneration++;
+    _resumePendingTrackId = null;
     _flushListening();
     _lastListenPosition = position;
     await _player.seek(position);
+    _saveProgressAt(position);
   }
 
   // ── Repeat / shuffle (M3 mode cycle: shuffle → all → single → shuffle) ──
@@ -413,7 +666,10 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> skipToNext() async {
+    _saveCurrentProgress(force: true);
     _flushListening();
+    _resumeGeneration++;
+    _resumePendingTrackId = null;
     _listenIndex = null;
     _lastListenPosition = null;
     await _player.seekToNext(); // no-op when !hasNext
@@ -421,7 +677,10 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> skipToPrevious() async {
+    _saveCurrentProgress(force: true);
     _flushListening();
+    _resumeGeneration++;
+    _resumePendingTrackId = null;
     _listenIndex = null;
     _lastListenPosition = null;
     await _player.seekToPrevious(); // when !hasPrevious
@@ -431,7 +690,10 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   @override
   Future<void> skipToQueueItem(int index) async {
     if (index < 0 || index >= queue.value.length) return;
+    _saveCurrentProgress(force: true);
     _flushListening();
+    _resumeGeneration++;
+    _resumePendingTrackId = null;
     _listenIndex = null;
     _lastListenPosition = null;
     await _player.seek(Duration.zero, index: index);
@@ -439,10 +701,15 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> stop() async {
+    _saveCurrentProgress(force: true);
     _flushListening();
     await _player.stop();
     _listenIndex = null;
     _lastListenPosition = null;
+    _resumeGeneration++;
+    _resumePendingTrackId = null;
+    _progressTrackId = null;
+    _lastProgressSaved = null;
     await super.stop();
   }
 
@@ -451,16 +718,24 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Future<void> disposePlayer() => _player.dispose();
 }
 
-/// Init point, called once from `main()` before `runApp`. [onTrackStarted]
-/// wires play counting into drift (M4) without the handler knowing about the
-/// database.
+/// Init point, called once from `main()` before `runApp`. The callbacks wire
+/// play counting, listening stats and long-form resume into drift without the
+/// handler knowing about the database.
 Future<PlaybackHandler> initAudioService({
   void Function(int trackId)? onTrackStarted,
   void Function(int trackId, int deltaMs)? onListened,
+  Future<Duration?> Function(int trackId)? onResumePosition,
+  void Function(int trackId, int positionMs)? onProgress,
+  void Function(int trackId)? onCompleted,
 }) {
   return AudioService.init(
-    builder: () =>
-        PlaybackHandler(onTrackStarted: onTrackStarted, onListened: onListened),
+    builder: () => PlaybackHandler(
+      onTrackStarted: onTrackStarted,
+      onListened: onListened,
+      onResumePosition: onResumePosition,
+      onProgress: onProgress,
+      onCompleted: onCompleted,
+    ),
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'com.spotilark.app.audio',
       androidNotificationChannelName: 'Music playback',

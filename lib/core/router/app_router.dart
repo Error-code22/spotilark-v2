@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/library/presentation/continue_listening_screen.dart';
 import '../../features/library/presentation/group_tracks_screen.dart';
 import '../../features/library/presentation/main_screen.dart';
 import '../../features/library/presentation/media_info_screen.dart';
@@ -117,6 +118,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: 'recent',
         builder: (_, _) =>
             const SmartTracksScreen(kind: SmartTrackList.recentlyPlayed),
+      ),
+      GoRoute(
+        path: '/continue',
+        name: 'continue',
+        builder: (_, _) => const ContinueListeningScreen(),
       ),
       GoRoute(
         path: '/media/:id',

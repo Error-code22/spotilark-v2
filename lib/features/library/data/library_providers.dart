@@ -479,6 +479,19 @@ final recentTracksProvider = StreamProvider<List<Track>>((ref) {
   return ref.watch(libraryRepositoryProvider).watchRecentlyPlayed();
 });
 
+/// Long-form narrations and podcasts with a saved checkpoint, newest first.
+final continueListeningProvider = StreamProvider<List<ContinueListeningEntry>>((
+  ref,
+) {
+  return ref.watch(libraryRepositoryProvider).watchContinueListening();
+});
+
+/// Count only — the Playlists tab shows the row conditionally without
+/// rebuilding when a full list arrives.
+final continueListeningCountProvider = Provider<int>((ref) {
+  return ref.watch(continueListeningProvider).value?.length ?? 0;
+});
+
 /// Scanner-hidden files, shown on their own screen.
 final hiddenTracksProvider = StreamProvider<List<Track>>((ref) {
   return ref.watch(libraryRepositoryProvider).watchHiddenTracks();
