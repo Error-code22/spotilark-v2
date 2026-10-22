@@ -1633,3 +1633,41 @@ v7→v8 migration test and a lyrics round-trip in `backup_service_test`.
 **Still pending.** Device pass must verify the real v7→v8 migration on the
 installed build, save/edit lyrics, restore a backup with lyrics, and the
 existing offline checklist. Signed release remains blocked on the keystore.
+
+## 2026-10-22 — Session 32: first-note latency fix + Lark-style Theme page
+
+**Playback latency.** The delay on the first tap was not just debug JIT. Every
+`setQueueAndPlay` attached the full `MediaItem` to each just_audio source as a
+`tag`, so a large library serialized thousands of metadata maps through the
+platform channel before `play()`. The full audio_service queue mirror was also
+published before the engine started. Both are now off the critical path:
+
+- just_audio sources carry only the content URI; `MediaItem` metadata stays in
+  the audio_service queue that the notification and queue panel already read.
+- `setQueueAndPlay` loads the engine and calls `play()` first, then publishes
+  the queue mirror and re-announces the current item.
+- `_editingQueue` guards `currentIndex` events during the load gap, so a stale
+  mirror cannot announce or count the wrong track.
+- `_sourceFor` (queue insert/edit) no longer carries a tag either.
+
+Release builds will still be faster than debug, but the app-side O(library)
+serialization is gone. If a large-library tap is still slow on device, the next
+suspect is ExoPlayer/MediaStore cold start, not queue construction.
+
+**Theme page.** Replaced the compact Theme bottom sheet with a full
+`/settings/theme` page, matching Lark's theme experience: Small/Medium/Big
+segmented control with live Songs and Artists phone previews, a preview mini
+player that scales with density, appearance mode, accent swatches, text size,
+and the player background picker. The preview reads the real density and
+cover-shape providers, so the mock rows are a live representation of the
+library. Cover shape remains in the library filter/sort sheet as decided; the
+theme page does not move it. Settings now shows mode, accent and density in the
+Theme row subtitle.
+
+**Checks.** `flutter analyze` clean; `flutter test --concurrency=1` 175/175.
+The settings widget test now uses a GoRouter and verifies that choosing Small
+shrinks the preview mini player, Dark/Sky apply, and the choice persists.
+
+**Still pending.** Rebuild/reinstall before testing. The device pass must
+confirm first-tap latency on the real library and the new Theme page at phone
+widths/font scales. Signed release remains blocked on `android/key.properties`.

@@ -13,6 +13,7 @@ import '../../features/settings/presentation/hidden_files_screen.dart';
 import '../../features/settings/presentation/listening_stats_screen.dart';
 import '../../features/settings/presentation/removed_songs_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
+import '../../features/settings/presentation/theme_screen.dart';
 import '../../features/video/presentation/video_player_screen.dart';
 
 import '../db/app_database.dart' show AlbumTracks, ArtistTracks, FolderTracks;
@@ -122,6 +123,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         routes: [
           // Session 26 — the About page (version/build/licenses) is a child
           // route so Back returns to Settings, matching every other sub-page.
+          GoRoute(
+            path: 'theme',
+            name: 'settings-theme',
+            builder: (_, _) => const ThemeScreen(),
+          ),
           GoRoute(
             path: 'about',
             name: 'settings-about',

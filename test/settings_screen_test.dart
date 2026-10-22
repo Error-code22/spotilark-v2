@@ -12,6 +12,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/app_settings_store.dart';
@@ -20,6 +21,7 @@ import 'package:spotilark/core/platform/system_channel.dart';
 import 'package:spotilark/core/platform/system_providers.dart';
 import 'package:spotilark/features/library/data/library_providers.dart';
 import 'package:spotilark/features/settings/presentation/settings_screen.dart';
+import 'package:spotilark/features/settings/presentation/theme_screen.dart';
 
 late AppDatabase db;
 
@@ -65,6 +67,20 @@ Future<void> pumpSettings(
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
+  final router = GoRouter(
+    initialLocation: '/settings',
+    routes: [
+      GoRoute(
+        path: '/settings',
+        builder: (_, _) => const SettingsScreen(),
+        routes: [
+          GoRoute(path: 'theme', builder: (_, _) => const ThemeScreen()),
+        ],
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -81,7 +97,7 @@ Future<void> pumpSettings(
         hiddenFileCountProvider.overrideWith((ref) => Stream.value(0)),
         systemChannelProvider.overrideWithValue(system ?? _FakeSystem()),
       ],
-      child: const MaterialApp(home: SettingsScreen()),
+      child: MaterialApp.router(routerConfig: router),
     ),
   );
   await tester.pumpAndSettle();
@@ -96,25 +112,40 @@ void main() {
   setUp(() => db = AppDatabase.forTesting(NativeDatabase.memory()));
   tearDown(() async => db.close());
 
-  testWidgets('theme sheet applies mode and accent to the row', (tester) async {
+  testWidgets('theme page previews density and applies mode and accent', (
+    tester,
+  ) async {
     await pumpSettings(tester);
-    expect(find.text('System · Lark Yellow'), findsOneWidget);
+    expect(
+      find.textContaining('System · Lark Yellow · Medium'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('Theme'));
     await tester.pumpAndSettle();
-    expect(find.text('Accent'), findsOneWidget);
+    expect(find.byType(ThemeScreen), findsOneWidget);
+    expect(find.text('View style'), findsOneWidget);
+
+    final medium = tester
+        .getSize(find.byKey(const ValueKey('theme-preview-mini-Songs')))
+        .height;
+    await tester.tap(find.text('Small'));
+    await tester.pumpAndSettle();
+    final small = tester
+        .getSize(find.byKey(const ValueKey('theme-preview-mini-Songs')))
+        .height;
+    expect(small, lessThan(medium));
 
     await tester.tap(find.text('Dark'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sky'));
     await tester.pumpAndSettle();
 
-    // Dismiss via the barrier.
-    await tester.tapAt(const Offset(4, 4));
+    await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(BottomSheet), findsNothing);
-    expect(find.text('Dark · Sky'), findsOneWidget);
+    expect(find.textContaining('Dark · Sky · Small'), findsOneWidget);
+    expect(await AppSettingsStore(db).get('settings.density'), 'small');
   });
 
   testWidgets('sleep timer dialog arms a preset and the row counts down', (

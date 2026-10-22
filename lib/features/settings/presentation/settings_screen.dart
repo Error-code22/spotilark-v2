@@ -33,6 +33,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget build(BuildContext context) {
     final mode = ref.watch(themeModeProvider);
     final accent = ref.watch(accentProvider);
+    final density = ref.watch(densityProvider);
     final timer = ref.watch(sleepTimerProvider);
     final removed = ref.watch(hiddenCountProvider).value ?? 0;
     final hiddenFiles = ref.watch(hiddenFileCountProvider).value ?? 0;
@@ -57,12 +58,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ListTile(
             leading: Icon(Icons.palette_outlined, color: accent.color),
             title: const Text('Theme'),
-            subtitle: Text('${_modeLabel(mode)} · ${accent.name}'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => showModalBottomSheet<void>(
-              context: context,
-              builder: (_) => const _ThemeSheet(),
+            subtitle: Text(
+              '${_modeLabel(mode)} · ${accent.name} · ${density.label}',
             ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/theme'),
           ),
           ListTile(
             leading: Icon(
@@ -369,154 +369,6 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-// ── Theme sheet (Lark §11.1 theme row → trimmed theme picker) ──────────────
-
-class _ThemeSheet extends ConsumerWidget {
-  const _ThemeSheet();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final mode = ref.watch(themeModeProvider);
-    final accent = ref.watch(accentProvider);
-    final fontScale = ref.watch(fontScaleProvider);
-    final wallpaper = ref.watch(playerWallpaperProvider);
-    final theme = Theme.of(context);
-
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Theme',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 12),
-            SegmentedButton<ThemeMode>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: ThemeMode.system,
-                  label: Text('System'),
-                  icon: Icon(Icons.brightness_auto),
-                ),
-                ButtonSegment(
-                  value: ThemeMode.light,
-                  label: Text('Light'),
-                  icon: Icon(Icons.light_mode),
-                ),
-                ButtonSegment(
-                  value: ThemeMode.dark,
-                  label: Text('Dark'),
-                  icon: Icon(Icons.dark_mode),
-                ),
-              ],
-              selected: {mode},
-              onSelectionChanged: (s) =>
-                  ref.read(themeModeProvider.notifier).set(s.first),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              'Accent',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: theme.hintColor,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 12,
-              runSpacing: 4,
-              children: [
-                for (final option in Accents.all)
-                  _AccentSwatch(
-                    option: option,
-                    selected: option.name == accent.name,
-                    onTap: () => ref.read(accentProvider.notifier).set(option),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            Text(
-              'Font size',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: theme.hintColor,
-              ),
-            ),
-            const SizedBox(height: 8),
-            SegmentedButton<double>(
-              showSelectedIcon: false,
-              segments: [
-                for (final value in FontScaleController.presets)
-                  ButtonSegment(
-                    value: value,
-                    label: Text('${(value * 100).round()}%'),
-                  ),
-              ],
-              selected: {fontScale},
-              onSelectionChanged: (s) =>
-                  ref.read(fontScaleProvider.notifier).set(s.first),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              'Player background',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: theme.hintColor,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                if (wallpaper != null) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.file(
-                      File(wallpaper),
-                      width: 48,
-                      height: 48,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Icon(
-                        Icons.broken_image_outlined,
-                        color: theme.hintColor,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                ],
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final path = await ref
-                        .read(fileChannelProvider)
-                        .pickImageCopy();
-                    if (path != null) {
-                      ref.read(playerWallpaperProvider.notifier).set(path);
-                    }
-                  },
-                  icon: const Icon(Icons.image_outlined),
-                  label: Text(wallpaper == null ? 'Choose photo' : 'Change'),
-                ),
-                if (wallpaper != null) ...[
-                  const SizedBox(width: 6),
-                  TextButton(
-                    onPressed: () =>
-                        ref.read(playerWallpaperProvider.notifier).set(null),
-                    child: const Text('Remove'),
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ── Scan filter sheet ─────────────────────────────────────────────────────
-
 class _ScanFilterSheet extends ConsumerWidget {
   const _ScanFilterSheet();
 
@@ -587,66 +439,6 @@ class _ScanFilterSheet extends ConsumerWidget {
     );
   }
 }
-
-class _AccentSwatch extends StatelessWidget {
-  const _AccentSwatch({
-    required this.option,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final AccentOption option;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final selectedBorder = Border.all(
-      color: selected
-          ? Theme.of(context).colorScheme.onSurface
-          : Colors.transparent,
-      width: 2,
-    );
-    return SizedBox(
-      width: 64,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Column(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: option.color,
-                  shape: BoxShape.circle,
-                  border: selectedBorder,
-                ),
-                child: selected
-                    ? Icon(
-                        Icons.check,
-                        color: Theme.of(context).colorScheme.surface,
-                      )
-                    : null,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                option.name,
-                style: Theme.of(context).textTheme.labelSmall,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Sleep timer dialog (Lark §10 fragment_sleep_timer as a dialog) ──────────
 
 enum _SleepChoice { off, c15, c30, c45, c60, c90, endOfTrack, custom }
 

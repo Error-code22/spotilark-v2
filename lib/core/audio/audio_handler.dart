@@ -66,13 +66,15 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _lastListenPosition = null;
     _lastCountedTrackId = null;
 
-    // Tell the OS what's coming (notification next/prev + queue UI).
-    queue.add(items);
+    // just_audio only needs the URI. The MediaItem is kept in the
+    // audio_service queue below; attaching it as a source tag made just_audio
+    // serialize every MediaItem (5k-track library = seconds in debug) before
+    // the first sample could start.
+    final sources = items.map((m) => AudioSource.uri(Uri.parse(m.id))).toList();
 
-    final sources = items
-        .map((m) => AudioSource.uri(Uri.parse(m.id), tag: m))
-        .toList();
-
+    // Ignore currentIndex events while the engine and mirror disagree. This
+    // also covers the load gap below, where the old queue is still visible.
+    _editingQueue = true;
     try {
       await _player.setAudioSources(
         sources,
@@ -84,10 +86,21 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       // (Kept simple in M2; richer per-file error UI lands in M3.)
       // ignore: avoid_print
       print('[audio] source failed: ${e.code} ${e.message}');
+      _editingQueue = false;
       return;
     }
 
-    play();
+    // Start the engine before publishing the full queue mirror. The session
+    // queue is a large platform-channel payload on a big library; sending it
+    // first used to hold the first note behind thousands of MediaItems.
+    try {
+      play();
+      queue.add(items);
+    } finally {
+      _editingQueue = false;
+    }
+    _broadcastState(_player.playbackEvent);
+    _announceCurrentItem(_player.currentIndex);
   }
 
   // ── Queue editing (v7: play next / add / reorder / remove / clear) ───────
@@ -96,8 +109,7 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   // the notification and QueuePanel read. Every mutation updates BOTH, in
   // the same order, so a stale queue can't desync `queueIndex`.
 
-  AudioSource _sourceFor(MediaItem item) =>
-      AudioSource.uri(Uri.parse(item.id), tag: item);
+  AudioSource _sourceFor(MediaItem item) => AudioSource.uri(Uri.parse(item.id));
 
   /// Set while the engine list and the audio_service mirror are being edited.
   /// currentIndex events can arrive between those two writes; announcing them
