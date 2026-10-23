@@ -1,8 +1,10 @@
 # Theme studio idea (M3 Expressive)
 
 _Status: idea only, not scheduled. Captured 2026-10-24 from Riff's onboarding
-step "Choose your look" (<https://github.com/rootscripts/riff>, MIT). This is a
-post-online/v2 design candidate, not part of M9 or the offline v1 ship._
+step "Choose your look" (<https://github.com/rootscripts/riff>, MIT, analyzed at
+commit `ff5e41a`). This is a post-online/v2 design candidate, not part of M9 or
+the offline v1 ship. The reference clone is kept outside the app repo; see
+`C:\src\references\README.md`._
 
 ## What the screen does
 

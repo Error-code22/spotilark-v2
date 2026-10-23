@@ -1795,5 +1795,7 @@ Captured the Riff "Choose your look" theme setup as
 supports the whole mechanic (`ColorScheme.fromSeed` with
 `DynamicSchemeVariant` + `contrastLevel`); the real gap is that
 `SpotilarkPalette` hardcodes background/surface tones instead of deriving them
-from the seed. No code changes; M9 remains the only milestone left.
+from the seed. No code changes; M9 remains the only milestone left. The Riff
+reference clone is pinned at `ff5e41a` and kept outside the app repo at
+`C:\src\references\riff` (MIT; see the sibling `README.md`).
 
