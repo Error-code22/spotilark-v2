@@ -1781,3 +1781,19 @@ Branding changes remain local/unpushed. Signed release still blocked on
 `final-logo-1.png` as the shipped master. The repo stays private until v1 ships
 and the third-party name/logo question is settled.
 
+## 2026-10-24 — Session 36: Riff reference + theme-studio idea
+
+Read `rootscripts/riff` (desktop Electron/yt-dlp player) to answer how it
+streams: a local Node server on `127.0.0.1:38472` resolves playback with
+`yt-dlp -g -f bestaudio/best` (plus `player_client=android`) and plays the
+direct URL through `<audio>`/Hls.js, caching `.opus` files with `yt-dlp -x`
+10 s after playback starts. No official APIs and no accounts; it is the classic
+yt-dlp wrapper pattern and not portable to Flutter/Android as-is.
+
+Captured the Riff "Choose your look" theme setup as
+`docs/references/theme-studio.md` — idea only, post-online/v2. Flutter already
+supports the whole mechanic (`ColorScheme.fromSeed` with
+`DynamicSchemeVariant` + `contrastLevel`); the real gap is that
+`SpotilarkPalette` hardcodes background/surface tones instead of deriving them
+from the seed. No code changes; M9 remains the only milestone left.
+
