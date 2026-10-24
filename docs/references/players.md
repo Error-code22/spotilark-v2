@@ -74,3 +74,18 @@ and the notice is preserved.
 - **Finamp** — Jellyfin/offline-online boundary; MPL-2.0.
 - **Gramophone / Auxio** — Media3, Room and service architecture; read-only.
 - **Namida / PixelPlayer / Looper** — product and UX ideas; study-only.
+  Namida (`namidaco/namida`, 8.4.0-beta) is **source-available under a custom
+  EULA, not open source**: personal use + contributing only; redistributing,
+  rebranding, reselling or reusing parts outside learning/contributing is
+  prohibited (written permission only), and the README states the repo is not
+  directly buildable because of private components (issue #37). No code reuse.
+  Architecture: Flutter 3.44 / Dart 3.12, Android + Windows + Linux;
+  `lib/{base,class,controller,core,ui,youtube,packages}` plus two large
+  top-level files (`main.dart` ~51 KB, `main_page_wrapper.dart` ~40 KB);
+  SQLite via sqlite3mc (`namico_db_wrapper`) with `nampack`; indexing with
+  `on_audio_query` + `flutter_taglib`; playback `just_audio` (forked `video`
+  branch) + `audio_service` on Android, `media_kit`/libmpv on desktop;
+  `ffmpeg-kit` + `namida_waveform` for waveform/conversion; `youtipie` +
+  InAppWebView for YouTube; servers via Subsonic/WebDAV/SMB. Nearly every
+  plugin is a git fork under `MSOB7YY/`/`namidaco/`, so a fork would also mean
+  maintaining ~30 forked packages.
