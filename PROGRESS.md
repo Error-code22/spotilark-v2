@@ -1799,3 +1799,10 @@ from the seed. No code changes; M9 remains the only milestone left. The Riff
 reference clone is pinned at `ff5e41a` and kept outside the app repo at
 `C:\src\references\riff` (MIT; see the sibling `README.md`).
 
+**Survey.** Searched the open-source Android/Flutter player space and captured a
+shortlist + license matrix in `docs/references/players.md`. Closest Flutter
+references: Namida, Harmonoid, Looper, Flick, Finamp, Linx. Important: most of
+the polished ones are GPL/AGPL or custom/proprietary (Namida EULA, PixelPlayer
+proprietary, Harmonoid PolyForm Strict, Looper no license); Flick is MIT and
+Finamp MPL-2.0. Study the patterns, don't copy files.
+
