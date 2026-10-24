@@ -1,7 +1,8 @@
 # Open-source player survey
 
 _Status: reference list, 2026-10-24. Not a dependency list and not a commitment
-to copy anything. Verify every license before reusing code._
+to copy anything. Verify every license before reusing code. The offline-
+hardening follow-up that uses these patterns is **M10** in `PLAN.md` §9._
 
 Spotilark currently has **no LICENSE file**, so the default is all rights
 reserved. Reusing GPL/AGPL code would force the distributed app to adopt that

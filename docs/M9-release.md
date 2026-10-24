@@ -1,9 +1,13 @@
 # M9 — release build (signing, arm64, checklist)
 
-_Status: M0–M8 are code-complete; M9 is the only milestone left. The
-Gradle/signing configuration and the arm64 ABI filter are in the repo
+_Status: M0–M8 are code-complete; M9 is the only **v1 shipping** milestone
+left. The Gradle/signing configuration and the arm64 ABI filter are in the repo
 (Session 24); the release keystore and the device pass are the user's. This
 machine does not run Gradle while the phone build is the source of truth._
+
+**M10 is post-v1.** The offline-hardening plan (`PLAN.md` §9: incremental scan,
+queue restore, artwork cache, playback edge cases) must not delay this build.
+Only pull an M10 item forward if this device pass reproduces a real defect.
 
 ## 1. One-time signing setup
 

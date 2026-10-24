@@ -325,6 +325,7 @@ Each milestone is **demoable on your phone**. Watch them land one by one.
 | **M7** | Video | Video playback, fullscreen, landscape |
 | **M8** | Settings + polish | Theme picker, sleep timer, multi-select, notification - **Superseded 2026-10-20 (scope audit): phased as M8a-M8f (`docs/M8-polish-design.md`); M8a-M8f shipped (M8 complete, Session 23). Search, the battery-optimization prompt and the runtime POST_NOTIFICATIONS request - all promised for M8 here - were in none of the planned phases and were carried by M8f** |
 | **M9** | v1 ship | Signed APK, tested, documented - **config shipped Session 24 (release signing + arm64 `abiFilters` + docs/M9-release.md); the user runs `flutter build apk --release` and the device verification pass. Session 26 adds post-v1 polish (animated playing wave, Circle/Squircle cover shape, rounded minibar, About page with real manifest version) - still Dart-only and included in the same build. Session 27 fixes the video route (the hidden PlayerShell unmounted the Navigator, dropping `/video`'s `extra` -> "No video selected") - Dart-only; rebuild before the device pass. Session 28 makes the video player open portrait first (Rotate chooses landscape, matching Lark's un-oriented activity) - Dart-only** |
+| **M10** | Offline hardening | Post-v1: incremental scanning, queue/session restore, artwork cache and playback edge cases. **Not a v1 gate** - see §9. Start only after the signed v1 device pass; pull an item into M9 only if the device pass reproduces a real defect |
 
 ---
 
@@ -430,3 +431,41 @@ library and About rows only — no inert "Language" entry.
 **Release gate:** the feature work above is Dart/Kotlin-only and covered by
 `flutter analyze` + the test suite; the user still owns the physical-device/UI
 pass and the signed `flutter build apk --release`.
+
+---
+
+## 9. M10 - offline hardening (post-v1, planned 2026-10-24)
+
+**Status:** planned. M10 is **not** a v1 gate and does not reopen the offline
+feature freeze. M9 is still the only v1 shipping milestone. UI-only fixes found
+during the M9 device pass belong to M9; they are not M10 scope.
+
+**Why this exists.** The offline feature set is complete. The remaining risk is
+scale and state: large MediaStore libraries, repeated rescans, cold starts,
+long sessions, artwork churn and queue restoration. The player survey in
+`docs/references/players.md` identified the patterns; M10 turns the useful ones
+into measurable work rather than adding new offline features.
+
+| # | Workstream | Change | Exit criteria |
+|---|---|---|---|
+| **M10a** | **Incremental scan** | Diff MediaStore rows against SQLite using `_ID` + `DATE_MODIFIED` + `SIZE`; upsert only new/changed files, soft-delete missing ones, scan in pages, and cancel cleanly. Measure query plans before adding indices; add only indices the real tab/sort queries use. Patterns from Auxio/Gramophone (read-only; GPL). | An unchanged 5k-track rescan does not rewrite every row; a cancelled scan leaves the DB consistent; favorites, playlists, lyrics and resume checkpoints survive; moved/deleted files behave correctly |
+| **M10b** | **Queue/session restore** | Persist the last queue (track IDs, order, current index, repeat/shuffle) and restore it on cold start when the files still exist. Long-form checkpoints remain authoritative for audio over 10 minutes; the queue snapshot covers ordinary tracks. Patterns from Namida/Auxio (study only). | Force-stop with a queue, reopen, and get the same queue and track; missing files are skipped without a crash; no conflict with `ResumePositions`; clear/empty queue stays empty |
+| **M10c** | **Artwork cache** | Add a disk-backed LRU keyed by `albumId` + modified time, decode at display size, and invalidate on tag edit/rescan. Keep the existing memory cap. Patterns from RetroMusic/Namida/Auxio (study only). | Cold-start library scroll does not re-query MediaStore for every cover; changed art appears after a rescan; cache size is bounded; corrupt art still falls back to the placeholder |
+| **M10d** | **Playback edge-case audit** | Test audio focus, headset unplug, route changes, service restart, queue edits during a resume lookup, and gapless boundaries. Fix only reproducible defects. Flick (MIT) is the legal code reference; Gramophone/Auxio are read-only references. | No stuck notification, no wrong-track resume, no double-advance after a queue edit, and headset/route events match Android expectations |
+
+**Out of scope for M10:** streaming, downloads, YouTube/InnerTube, cloud sync,
+word-level lyrics, a new EQ engine, USB-DAC/bit-perfect playback, and the
+Riff-style theme studio. Those stay in their later milestones. Finamp's
+offline/download state machine becomes relevant only when online downloads
+exist.
+
+**License guardrail:** Flick is MIT and may be adapted with its notice. Finamp is
+MPL-2.0 and only relevant later. GPL/AGPL code (Auxio, Gramophone, RetroMusic,
+OuterTune, ArchiveTune, Musify) and proprietary/no-license code (Namida,
+PixelPlayer, Looper, Harmonoid, echo) are **patterns/UX references only**. The
+repo currently has no LICENSE file, so decide the project license before any
+direct code reuse.
+
+**Order:** M10a -> M10b -> M10c -> M10d. Record a baseline on the real device
+first (library size, scan time, cold start, first tap, scroll jank, memory) so
+each item can be measured rather than felt.

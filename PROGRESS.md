@@ -1806,3 +1806,32 @@ the polished ones are GPL/AGPL or custom/proprietary (Namida EULA, PixelPlayer
 proprietary, Harmonoid PolyForm Strict, Looper no license); Flick is MIT and
 Finamp MPL-2.0. Study the patterns, don't copy files.
 
+## 2026-10-24 - Session 37: M10 offline hardening scheduled
+
+**Built:** Added **M10 - offline hardening** to `PLAN.md` (build-order row and
+§9), with four measurable workstreams: incremental MediaStore scanning, queue/
+session restore, disk-backed artwork cache, and a playback edge-case audit.
+Updated `docs/M9-release.md` to state that M10 is post-v1 and must not delay
+the signed build.
+
+**Decisions:** The offline feature set is closed; M10 is performance and
+robustness work on features v1 already ships, not a reopening of the freeze.
+M9 remains the only v1 shipping gate. UI-only fixes found during the device
+pass stay in M9. Only pull an M10 item forward if the signed device pass
+reproduces a real defect. M10 starts after v1 ships, in the order a -> b -> c
+-> d, with a real-device baseline first.
+
+**Learned:** Our scan currently rewrites the full companion list, our artwork
+cache is memory-only (300 entries), and queue state is not persisted across a
+cold start. Those are the concrete offline-scale gaps the reference players
+can inform. Direct code reuse is limited: Flick is MIT; Gramophone/Auxio/
+RetroMusic are GPL; Namida/PixelPlayer/Looper/Harmonoid/echo are study-only.
+The repo still has no LICENSE file, so the project license must be decided
+before any direct reuse.
+
+**Blocked on:** The M9 keystore, signed `flutter build apk --release`, and the
+physical-device pass. M10 intentionally waits for that baseline.
+
+**Next:** Ship v1, record the device baseline, then start M10a (incremental
+scan) only if the baseline shows a real large-library cost.
+
