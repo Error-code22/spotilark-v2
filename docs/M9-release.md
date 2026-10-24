@@ -84,6 +84,11 @@ the signed release build, in this order:
    Albums, Artists, Folders. Check notification/lock-screen controls, queue
    order and first-tap latency after a cold start. The queue fix removed the
    O(library) metadata serialization; report if a large library is still slow.
+   While playing, watch the full-player waveform and minibar line through play,
+   pause, seek, track change and rotation — the position must never snap back
+   to 0 mid-song. The minibar line hovers below the sheet's top edge and stops
+   short of the buttons; the expanded transport is [like] [−10 s] [prev] [play]
+   [next] [+10 s] and collapses on swipe-down / back only (no header chevron).
 3. **Long-form resume.** Play a 10+ minute narration/podcast partway, switch
    tracks and return; force-stop the app after backgrounding and confirm the
    last checkpoint; finish it and confirm it leaves Continue listening. Short
@@ -124,5 +129,5 @@ the signed release build, in this order:
 
 ```powershell
 flutter analyze
-flutter test --concurrency=1   # 188/188, schema v9, resume included
+flutter test --concurrency=1   # 193/193, schema v9, resume included
 ```

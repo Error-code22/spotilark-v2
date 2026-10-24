@@ -52,6 +52,15 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// Equalizer/BassBoost/Virtualizer effects. null until ExoPlayer reports one.
   int? get androidAudioSessionId => _player.androidAudioSessionId;
 
+  /// Live engine position.
+  ///
+  /// The progress UI ticker must read THIS, not `playbackState.value.position`:
+  /// the session mirror is assembled from `PlaybackEvent`s and can momentarily
+  /// lag behind the engine (a loading/idle event carries position zero), which
+  /// made the bar snap back to the start. `_player.position` is the same clock
+  /// the audio is actually running on.
+  Duration get position => _player.position;
+
   /// Narrow [Stream] seam over the session's `mediaItem` subject for
   /// subscribers that must NOT be pausable by Riverpod's element-pause
   /// semantics (M8a sleep timer — it survives even when no provider
@@ -63,6 +72,11 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// it with a BehaviorSubject, so a late listener still sees the live id).
   Stream<int?> get androidAudioSessionIdStream =>
       _player.androidAudioSessionIdStream;
+
+  /// Engine-reported duration. Preferred over the scanned `MediaItem.duration`
+  /// for the progress bar: MediaStore can report zero or a stale value for
+  /// VBR files, which pins the bar at zero even while audio advances.
+  Stream<Duration?> get durationStream => _player.durationStream;
 
   /// Track-id guard so the same emission can't double-count. This must be the
   /// id, not the queue index: reorder/insert/remove shift indices without

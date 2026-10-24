@@ -20,6 +20,7 @@ import 'package:spotilark/features/player/presentation/widgets/full_controls.dar
 import 'package:spotilark/features/player/presentation/widgets/lyrics_page.dart';
 import 'package:spotilark/features/player/presentation/widgets/mini_controls.dart';
 import 'package:spotilark/features/player/presentation/widgets/queue_panel.dart';
+import 'package:spotilark/features/player/presentation/widgets/waveform_seek_bar.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
 
 List<Override> _stubs({MediaItem? item}) => [
@@ -44,6 +45,9 @@ List<Override> _stubs({MediaItem? item}) => [
   positionTickerProvider.overrideWith(
     (ref) => Stream<Duration>.value(Duration.zero),
   ),
+  // The waveform prefers the engine's live duration. This harness has no real
+  // PlaybackHandler, so mirror the MediaItem's duration.
+  playbackDurationProvider.overrideWith((ref) => Stream<Duration?>.value(null)),
   // M5: no DB / path_provider in this harness — an empty document is
   // enough to exercise the page's shell wiring (open/close/back).
   lyricsForTrackProvider.overrideWith((ref, itemId) async => null),
@@ -177,9 +181,28 @@ void main() {
     // faded out.
     expect(find.byType(MiniControls), findsOneWidget);
     expect(find.text('Test Song'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mini-progress-line')), findsOneWidget);
+    expect(find.byType(WaveformSeekBar), findsOneWidget);
     expect(_fullControlsOpacity(tester), lessThan(0.1));
 
     final size = tester.getSize(find.byType(PlayerShell));
+
+    // The transport line floats inside the sheet, inset from its top edge, and
+    // is a rounded pill rather than a sliver pinned to the border.
+    final line = tester.widget<LinearProgressIndicator>(
+      find.byKey(const ValueKey('mini-progress-line')),
+    );
+    expect(line.borderRadius, isNot(BorderRadius.zero));
+    final barTop = size.height - PlayerShell.miniBarHeight;
+    // 1 dp of the measured offset is the sheet's top hairline border; the rest
+    // is the hover gap the line must keep so it never looks pinned to the edge.
+    expect(
+      tester
+          .getTopLeft(find.byKey(const ValueKey('mini-progress-line')))
+          .dy,
+      greaterThanOrEqualTo(barTop + 6),
+      reason: 'line hovers clear of the collapsed sheet top',
+    );
 
     // Tap the empty left area of the minibar → expand (top_click_mask).
     await tester.tapAt(Offset(20, size.height - 32));
@@ -217,8 +240,13 @@ void main() {
       reason: 'queue slid back below the screen',
     );
 
-    // Then the drag-down handle collapses back to the minibar.
-    await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+    // Then a swipe DOWN on the player face collapses back to the minibar —
+    // the drag surface is the only collapse affordance (no header chevron).
+    // The release must pass the midpoint (t < 0.5) to snap to the minibar.
+    await tester.dragFrom(
+      Offset(size.width / 2, size.height * 0.25),
+      const Offset(0, 500),
+    );
     await tester.pumpAndSettle();
     expect(_fullControlsOpacity(tester), lessThan(0.1));
 

@@ -52,20 +52,44 @@ final queueProvider = StreamProvider<List<MediaItem>>((ref) {
   return ref.watch(audioHandlerProvider).queue;
 });
 
-/// Position ticker for the progress UI (seek bar, minibar ring).
+/// Position ticker for the progress UI (seek bar, waveform, minibar line/ring).
 ///
 /// 250 ms period (4 Hz) — the ONE deliberate tick in the app, scoped by
 /// autoDispose so it exists only while a progress widget is on screen (PLAN.md
-/// §2.4: screens read streams; nothing observes this except the two widgets
-/// that draw pixels from it). Reads the handler's own BehaviorSubject directly
-/// (PlaybackState.position extrapolates from updateTime + speed), so no
-/// provider is touched per tick.
+/// §2.4: screens read streams; nothing observes this except the leaf widgets
+/// that draw pixels from it).
+///
+/// Two details are deliberate:
+///
+///  * The engine position is seeded synchronously. A bare `Stream.periodic`
+///    has no value for the first 250 ms after a listener attaches; because
+///    this provider is autoDispose, every remount (opening a panel, rotating,
+///    returning from a route) recreated it and the bar visibly jumped to 0
+///    before recovering. Seeding removes that reset.
+///  * It reads [PlaybackHandler.position] (the live player clock), not the
+///    audio_service mirror. The mirror is a snapshot built from playback
+///    events and can briefly carry a loading/idle event's zero position while
+///    audio is already running.
 final positionTickerProvider = StreamProvider.autoDispose<Duration>((ref) {
   final handler = ref.watch(audioHandlerProvider);
-  return Stream.periodic(
+  return _positionTicks(handler);
+});
+
+Stream<Duration> _positionTicks(PlaybackHandler handler) async* {
+  yield handler.position;
+  yield* Stream.periodic(
     const Duration(milliseconds: 250),
-    (_) => handler.playbackState.value.position,
+    (_) => handler.position,
   );
+}
+
+/// Engine-reported duration for the progress UI.
+///
+/// MediaStore durations are usually right, but a VBR rip can be scanned as
+/// zero (or a little short). The bar must follow the engine, not the stale
+/// row, otherwise it sits at zero while the song keeps playing.
+final playbackDurationProvider = StreamProvider.autoDispose<Duration?>((ref) {
+  return ref.watch(audioHandlerProvider).durationStream;
 });
 
 /// Lark's 3-state play mode cycle (`player_behaviour.md`, CONFIRMED):

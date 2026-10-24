@@ -15,6 +15,7 @@ import 'widgets/lyrics_page.dart';
 import 'widgets/mini_controls.dart';
 import 'widgets/player_seek_bar.dart';
 import 'widgets/queue_panel.dart';
+import 'widgets/waveform_seek_bar.dart';
 
 /// The player shell: minibar ⇄ full player as ONE widget tree driven by a
 /// single AnimationController (t: 0 = minibar, 1 = full player) — the Flutter
@@ -449,6 +450,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                         onVerticalDragEnd: _onDragEnd,
                         child: Container(
                           padding: EdgeInsets.only(bottom: bottomInset),
+                          clipBehavior: Clip.antiAlias,
                           decoration: BoxDecoration(
                             color: theme.colorScheme.surfaceContainer,
                             // Lark's collapsed bar is a rounded sheet flush
@@ -465,12 +467,31 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                               ),
                             ),
                           ),
-                          child: const Align(
-                            alignment: Alignment.centerRight,
-                            child: Padding(
-                              padding: EdgeInsets.only(right: 8),
-                              child: _MiniBarButtons(),
-                            ),
+                          child: Stack(
+                            children: [
+                              // A quiet transport line floating inside the
+                              // minibar, just like the reference player's
+                              // collapsed card. It hovers below the sheet's top
+                              // edge (never flush against the border), starts
+                              // after the cover so it never runs under the
+                              // artwork, and stops short of the button cluster
+                              // (mode 38 + gap 4 + prev 44 + play 52 + next 44 +
+                              // right padding 8 = 190) so it never runs under
+                              // them. Decorative input-wise.
+                              const Positioned(
+                                top: 6,
+                                left: 76,
+                                right: 190,
+                                child: _MiniBarProgressLine(),
+                              ),
+                              const Align(
+                                alignment: Alignment.centerRight,
+                                child: Padding(
+                                  padding: EdgeInsets.only(right: 8),
+                                  child: _MiniBarButtons(),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -756,40 +777,6 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                     ),
                   ),
                 ],
-
-                // ── drag-down handle (Lark `iv_back`, src = drag_down) ─────
-                // Fades out with the sub-page: while a page is open its own
-                // `iv_drag` row owns closing (the back key still collapses
-                // the player through didPopRoute).
-                if (!landscape)
-                  Positioned(
-                    top: mq.viewPadding.top,
-                    left: 0,
-                    right: 0,
-                    child: IgnorePointer(
-                      ignoring: t < 0.5 || pc > 0.5,
-                      child: Opacity(
-                        opacity: ((t - 0.5) / 0.3).clamp(0.0, 1.0) * (1 - pc),
-                        child: Center(
-                          child: GestureDetector(
-                            onTap: () => _setExpanded(false),
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Icon(
-                                // Placeholder glyph; Lark ships a literal
-                                // `drag_down` drawable (§4b: no literal assets).
-                                Icons.keyboard_arrow_down,
-                                size: 32,
-                                color: theme.colorScheme.onSurface.withValues(
-                                  alpha: 0.6,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
 
                 // ── queue panel (top-anchored sub-page) ─────────────────────
                 // Fills 84.4% of the view from 15.6%h down — dump
@@ -1169,11 +1156,48 @@ class _HeaderSeek extends ConsumerWidget {
 
     return PlayerSeekBar(
       position: position,
-      duration: item?.duration ?? Duration.zero,
+      duration: _effectiveDuration(ref, item),
       buffered: state?.bufferedPosition ?? Duration.zero,
       accent: theme.colorScheme.primary,
       showLabels: false,
       onSeek: (target) => ref.read(audioHandlerProvider).seek(target),
+    );
+  }
+}
+
+/// The minibar's thin transport line. It is intentionally a separate leaf from
+/// [_MiniBarButtons]: the 4 Hz tick repaints three logical pixels, not the whole
+/// control row. It is inset from the sheet's top edge so it reads as a floating
+/// pill rather than a compressed sliver pinned to the border.
+class _MiniBarProgressLine extends ConsumerWidget {
+  const _MiniBarProgressLine();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final item = ref.watch(mediaItemProvider).value;
+    final position = ref.watch(positionTickerProvider).value ?? Duration.zero;
+    final duration = _effectiveDuration(ref, item);
+
+    final raw = duration.inMicroseconds > 0
+        ? position.inMicroseconds / duration.inMicroseconds
+        : 0.0;
+    final progress = raw.isFinite ? raw.clamp(0.0, 1.0) : 0.0;
+
+    return IgnorePointer(
+      child: SizedBox(
+        height: 3,
+        child: LinearProgressIndicator(
+          key: const ValueKey('mini-progress-line'),
+          value: progress,
+          minHeight: 3,
+          color: theme.colorScheme.primary,
+          // A quiet track keeps the floating pill legible even at 0:00, so the
+          // line never looks clipped by the sheet's edge.
+          backgroundColor: theme.colorScheme.onSurface.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(1.5),
+        ),
+      ),
     );
   }
 }
@@ -1191,7 +1215,7 @@ class _MiniBarButtons extends ConsumerWidget {
     final mode = ref.watch(playModeProvider);
     final item = ref.watch(mediaItemProvider).value;
     final position = ref.watch(positionTickerProvider).value ?? Duration.zero;
-    final duration = item?.duration ?? Duration.zero;
+    final duration = _effectiveDuration(ref, item);
     final progress = duration > Duration.zero
         ? position.inMicroseconds / duration.inMicroseconds
         : 0.0;
@@ -1410,7 +1434,11 @@ class _MorphLayer extends ConsumerWidget {
   }
 }
 
-/// Seek-bar block fed by the position ticker — the other 4 Hz leaf.
+/// Full-player seek block fed by the position ticker — the other 4 Hz leaf.
+///
+/// Portrait and landscape both use the waveform; the compact sub-page header
+/// keeps the thin [PlayerSeekBar] because Lark's `progress_top` has no room for
+/// bars and no time labels.
 class _SeekBarBlock extends ConsumerWidget {
   const _SeekBarBlock();
 
@@ -1418,15 +1446,22 @@ class _SeekBarBlock extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final position = ref.watch(positionTickerProvider).value ?? Duration.zero;
-    final state = ref.watch(playbackStateProvider).value;
     final item = ref.watch(mediaItemProvider).value;
 
-    return PlayerSeekBar(
+    return WaveformSeekBar(
       position: position,
-      duration: item?.duration ?? Duration.zero,
-      buffered: state?.bufferedPosition ?? Duration.zero,
+      duration: _effectiveDuration(ref, item),
+      trackId: item?.id ?? '',
       accent: theme.colorScheme.primary,
       onSeek: (target) => ref.read(audioHandlerProvider).seek(target),
     );
   }
+}
+
+/// Prefer the engine's duration; fall back to the scanned MediaItem only while
+/// the player has not reported one yet.
+Duration _effectiveDuration(WidgetRef ref, MediaItem? item) {
+  final live = ref.watch(playbackDurationProvider).value;
+  if (live != null && live > Duration.zero) return live;
+  return item?.duration ?? Duration.zero;
 }

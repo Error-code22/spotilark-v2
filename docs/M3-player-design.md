@@ -39,6 +39,18 @@ extrapolate ~5% past full size — that *is* the bounce.
 top corners 16 dp — flush with the screen's bottom edge, matching Lark's collapsed bar.
 Only the top corners are visible; the expanded player surface is unchanged.
 
+**Minibar transport line (session 38):** the sheet carries a 3 dp accent line
+floating 6 dp below its top edge (never flush against the border), inset to start
+after the cover (76 dp) and to stop before the transport cluster (190 dp: mode 38
++ gap 4 + prev 44 + play 52 + next 44 + padding 8). It is decorative (the sheet
+itself owns the tap/drag) and rides the 4 Hz position ticker.
+
+**Full-player transport (session 38):** the row is the reference player's
+`[like] [−10 s] [previous] [play] [next] [+10 s]`, with the centre button at 68 dp
+and an accent glow; the ±10 s jumps clamp to the track from the live engine clock.
+The header's drag-down chevron is gone — the expanded player collapses on a
+swipe-down over the player face or the system back key only.
+
 ## Behaviour (from `player_behaviour.md`, CONFIRMED rows)
 
 - **Mode cycle**: `shuffle → repeat-all → repeat-single → shuffle` (mini button only). Full

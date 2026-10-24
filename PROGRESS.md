@@ -1835,3 +1835,55 @@ physical-device pass. M10 intentionally waits for that baseline.
 **Next:** Ship v1, record the device baseline, then start M10a (incremental
 scan) only if the baseline shows a real large-library cost.
 
+## 2026-10-24 - Session 38: Player progress + reference waveform
+
+**Built:** Replaced the full-player thin seek bar with a deterministic waveform
+seek bar (75 rounded bars, seeded from the MediaItem id, played portion in the
+accent colour, time labels) and added the reference player's thin transport
+line to the minibar. Both are still the only 4 Hz consumers alongside the mini
+ring. Drag now previews locally and commits one seek on release instead of
+seeking on every drag frame. Transport labels show `0:00` at the start.
+
+**Fixed (progress reset):** The old ticker emitted nothing for its first
+250 ms, while autoDispose recreated it on remounts; the UI painted `Duration.zero`
+in that gap and then jumped back to the live position. It also read
+`playbackState.value.position`, a mirror that can briefly hold a loading/idle
+event's zero. The ticker now seeds `PlaybackHandler.position` (the live player
+clock) synchronously and then polls it. The duration used by the bar prefers the
+engine's `durationStream`, falling back to the scanned MediaItem only until the
+engine reports one, so a VBR/zero MediaStore duration cannot pin the bar at 0.
+
+**Checks:** `flutter analyze` clean. `flutter test --concurrency=1` 193/193
+(188 previous + waveform/ticker tests). Device confirmation of the progress
+behaviour and the new layout is still required.
+
+**Blocked on:** The M9 keystore, signed `flutter build apk --release`, and the
+physical-device pass.
+
+**Next:** Run the signed build and watch the bar through play, pause, seek,
+track change and rotation; report any remaining reset or layout issue.
+
+## 2026-10-24 - Session 39: Minibar line hover + Spotilark transport
+
+**Built:** The minibar line now floats 6 dp below the sheet's top edge (rounded
+pill with a quiet track) instead of sitting flush on the border, and it stops
+before the transport cluster (right inset 190 dp) so it no longer runs under the
+buttons. The expanded player's transport row now follows the reference player:
+`[like] [-10 s] [previous] [play] [next] [+10 s]` — 68 dp centre button with an
+accent glow, ±10 s jumps clamped to the track from the live engine clock.
+`FullControls` became a `ConsumerWidget` so the jumps read the ticker/duration
+without rebuilding on the 4 Hz tick, and the row is wrapped in a scale-down
+`FittedBox` so six 4 Hz-free controls still fit a 320 dp phone.
+
+**Removed:** The expanded player's drag-down chevron (`drag_down` placeholder).
+Collapse is now swipe-down on the player face or the system back key only; the
+player-shell test collapses with a 500 px downward drag (release past the
+midpoint) instead of tapping the chevron.
+
+**Checks:** `flutter analyze` clean. `flutter test --concurrency=1` 193/193.
+
+**Blocked on:** The M9 keystore, signed `flutter build apk --release`, and the
+physical-device pass.
+
+**Next:** Device pass for the hover line, the new transport row and the collapse
+gestures; then the signed build.

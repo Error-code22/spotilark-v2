@@ -143,13 +143,13 @@ class _PlayerSeekBarState extends State<PlayerSeekBar> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                formatDuration(_shown),
+                formatClock(_shown),
                 style: theme.textTheme.labelSmall?.copyWith(
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
               Text(
-                formatDuration(widget.duration),
+                formatClock(widget.duration),
                 style: theme.textTheme.labelSmall?.copyWith(
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),

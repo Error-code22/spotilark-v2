@@ -16,6 +16,14 @@ String formatDuration(Duration duration) {
 /// Convenience overload for millisecond sources (drift's `durationMs`).
 String formatDurationMs(int millis) => formatDuration(Duration(milliseconds: millis));
 
+/// Transport-clock variant: `0:00` at the start.
+///
+/// Unlike [formatDuration] (which returns '' for unknown/zero row durations so
+/// library rows do not print a fake value), the player always owns a real
+/// clock and should show its zero state.
+String formatClock(Duration duration) =>
+    duration <= Duration.zero ? '0:00' : formatDuration(duration);
+
 /// Human total for group subtitles: "45 min" / "1 h 12 min" / "2 h".
 String formatTotalDurationMs(int millis) {
   final minutes = (millis / 60000).round();
