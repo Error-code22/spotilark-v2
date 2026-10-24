@@ -469,19 +469,17 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                           ),
                           child: Stack(
                             children: [
-                              // A quiet transport line floating inside the
-                              // minibar, just like the reference player's
-                              // collapsed card. It hovers below the sheet's top
-                              // edge (never flush against the border), starts
-                              // after the cover so it never runs under the
-                              // artwork, and stops short of the button cluster
-                              // (mode 38 + gap 4 + prev 44 + play 52 + next 44 +
-                              // right padding 8 = 190) so it never runs under
-                              // them. Decorative input-wise.
+                              // The reference player's mini line: it floats below
+                              // the sheet's top edge (never flush against the
+                              // border) and runs the full transport width, from
+                              // after the cover to the sheet's own right padding.
+                              // It passes above the button glyphs (their top
+                              // padding keeps them clear), so it never looks cut
+                              // short. Decorative input-wise.
                               const Positioned(
                                 top: 6,
-                                left: 76,
-                                right: 190,
+                                left: 64,
+                                right: 12,
                                 child: _MiniBarProgressLine(),
                               ),
                               const Align(
@@ -1202,29 +1200,20 @@ class _MiniBarProgressLine extends ConsumerWidget {
   }
 }
 
-/// Mini-bar button cluster: the second and last consumer of the position
-/// ticker (its progress ring). Kept a leaf so the 4 Hz tick never reaches
-/// the shell (PLAN §2.4).
+/// Mini-bar button cluster. It no longer consumes the position ticker (the
+/// progress ring is gone); the 4 Hz tick now only repaints the seek block, the
+/// compact-header seek and the sheet line, never the shell (PLAN §2.4).
 class _MiniBarButtons extends ConsumerWidget {
   const _MiniBarButtons();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final playing = ref.watch(isPlayingProvider);
     final mode = ref.watch(playModeProvider);
-    final item = ref.watch(mediaItemProvider).value;
-    final position = ref.watch(positionTickerProvider).value ?? Duration.zero;
-    final duration = _effectiveDuration(ref, item);
-    final progress = duration > Duration.zero
-        ? position.inMicroseconds / duration.inMicroseconds
-        : 0.0;
 
     return MiniControls(
       isPlaying: playing,
       playModeIcon: _modeIcon(mode),
-      progress: progress,
-      accent: theme.colorScheme.primary,
       onPlayPause: () {
         final handler = ref.read(audioHandlerProvider);
         if (playing) {

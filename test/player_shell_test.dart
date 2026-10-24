@@ -203,6 +203,13 @@ void main() {
       greaterThanOrEqualTo(barTop + 6),
       reason: 'line hovers clear of the collapsed sheet top',
     );
+    // The reference player's mini line runs the full transport width (left 64,
+    // right 12) — a short line was the session-39 regression.
+    expect(
+      tester.getSize(find.byKey(const ValueKey('mini-progress-line'))).width,
+      size.width - 76,
+      reason: 'line spans the sheet, not just the title block',
+    );
 
     // Tap the empty left area of the minibar → expand (top_click_mask).
     await tester.tapAt(Offset(20, size.height - 32));

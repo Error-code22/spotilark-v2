@@ -1887,3 +1887,22 @@ physical-device pass.
 
 **Next:** Device pass for the hover line, the new transport row and the collapse
 gestures; then the signed build.
+
+## 2026-10-24 - Session 40: Mini line spans the sheet; mini ring removed
+
+**Built:** The minibar line was too short after session 39 — it now copies the
+reference player's mini transport and runs the full sheet width (left 64 = the
+cover's right edge, right 12 = the sheet's own padding), passing above the button
+glyphs instead of stopping before the cluster. The progress ring around the mini
+play/pause button is gone; the button is the reference player's plain filled
+circle glyph (36 dp). `MiniControls` lost its `progress`/`accent` parameters and
+`_MiniBarButtons` no longer reads the position ticker, so the 4 Hz tick now only
+repaints the seek block, the compact-header seek and the sheet line.
+
+**Checks:** `flutter analyze` clean. `flutter test --concurrency=1` 193/193
+(player-shell test now also pins the line's width = screen - 76).
+
+**Blocked on:** The M9 keystore, signed `flutter build apk --release`, and the
+physical-device pass.
+
+**Next:** Device pass on the mini line width and the ring-free play button.

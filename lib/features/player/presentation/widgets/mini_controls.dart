@@ -1,21 +1,20 @@
 import 'package:flutter/material.dart';
 
 import 'press_scale.dart';
-import 'progress_ring.dart';
 
 /// The minibar's control cluster — Lark's `mini_button_background`
-/// (Screen-Spec §4): [mode] [previous] [play + progress ring] [next].
+/// (Screen-Spec §4): [mode] [previous] [play] [next].
 ///
-/// The like button (`action_like_mini`) is deliberately absent until the
-/// favorites schema lands (M8); the mode button cycles
-/// shuffle → all → single (see `PlayerShell`).
+/// The reference player's mini transport is just a filled circle play/pause
+/// glyph; the progress ring that used to wrap it is gone (the floating sheet
+/// line carries progress instead). The like button (`action_like_mini`) is
+/// deliberately absent until the favorites schema lands (M8); the mode button
+/// cycles shuffle → all → single (see `PlayerShell`).
 class MiniControls extends StatelessWidget {
   const MiniControls({
     super.key,
     required this.isPlaying,
     required this.playModeIcon,
-    required this.progress,
-    required this.accent,
     required this.onPlayPause,
     required this.onNext,
     required this.onPrevious,
@@ -26,8 +25,6 @@ class MiniControls extends StatelessWidget {
 
   /// Icon for the current cycle position (shuffle / repeat / repeat_one).
   final IconData playModeIcon;
-  final double progress;
-  final Color accent;
   final VoidCallback onPlayPause;
   final VoidCallback onNext;
   final VoidCallback onPrevious;
@@ -57,20 +54,16 @@ class MiniControls extends StatelessWidget {
             child: Icon(Icons.skip_previous, size: 28, color: scheme.onSurface),
           ),
         ),
-        // play_mini_progress_container → CircleRingProgress + action_play_mini
+        // action_play_mini — the reference player's filled circle glyph (the
+        // progress ring was visual noise; the sheet line owns progress now).
         PressScale(
           onTap: onPlayPause,
           child: Padding(
             padding: const EdgeInsets.all(6),
-            child: ProgressRing(
-              progress: progress,
-              color: accent,
-              size: 40,
-              child: Icon(
-                isPlaying ? Icons.pause : Icons.play_arrow,
-                size: 28,
-                color: scheme.onSurface,
-              ),
+            child: Icon(
+              isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill,
+              size: 36,
+              color: scheme.onSurface,
             ),
           ),
         ),

@@ -39,11 +39,13 @@ extrapolate ~5% past full size — that *is* the bounce.
 top corners 16 dp — flush with the screen's bottom edge, matching Lark's collapsed bar.
 Only the top corners are visible; the expanded player surface is unchanged.
 
-**Minibar transport line (session 38):** the sheet carries a 3 dp accent line
-floating 6 dp below its top edge (never flush against the border), inset to start
-after the cover (76 dp) and to stop before the transport cluster (190 dp: mode 38
-+ gap 4 + prev 44 + play 52 + next 44 + padding 8). It is decorative (the sheet
-itself owns the tap/drag) and rides the 4 Hz position ticker.
+**Minibar transport line (session 38–40):** the sheet carries a 3 dp accent line
+floating 6 dp below its top edge (never flush against the border) and running the
+full transport width — from the cover's right edge (64 dp) to the sheet's own
+right padding (12 dp) — so it passes above the button glyphs and never looks cut
+short. It is decorative (the sheet itself owns the tap/drag) and rides the 4 Hz
+position ticker. The play button's progress ring is gone: the mini transport is
+the reference player's plain filled circle play/pause glyph.
 
 **Full-player transport (session 38):** the row is the reference player's
 `[like] [−10 s] [previous] [play] [next] [+10 s]`, with the centre button at 68 dp
