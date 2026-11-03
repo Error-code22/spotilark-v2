@@ -1,15 +1,19 @@
 # Lark Player lyrics: reverse-engineering notes
 
-**Target:** `Lark Player v2026.10.5 (ViP).apk` (`com.dywx.larkplayer`), the
-reference APK in `C:\src\LarkPlayer-Rebuild`.
+**Targets:** `Lark Player v2026.10.5 (ViP).apk` (`com.dywx.larkplayer`), the
+reference APK in `C:\src\LarkPlayer-Rebuild`, plus a re-check of
+`Lark Player v2027.1.8` (versionCode `2027010809`, analysis root
+`C:\Users\Droner-Inventer\reverse\lark-player-2027.1.8`). The 2027.1.8
+structure is summarised in §2b.
 
-**Short answer:** this APK has **no automatic lyrics API** for arbitrary
-songs. It shows lyrics that are already local (embedded metadata, a matching
-`.lrc`, or a saved `lyrics_info` row), and it has a **manual** “Search lyrics”
-flow that opens Google in an in-app WebView, scrapes text out of the results
-page with a remote-config JavaScript snippet, and saves the selected text. The
-instant-before-playback effect comes from local resolution and a small in-memory
-cache, not from a hidden streaming/lyrics backend.
+**Short answer (re-checked on v2027.1.8):** the APK still has **no automatic
+lyrics API** for arbitrary songs. It shows lyrics that are already local
+(embedded metadata, a matching `.lrc`, or a saved `lyrics_info` row), and it
+has a **manual** “Search lyrics” flow that opens Google in an in-app WebView,
+scrapes text out of the results page with a remote-config JavaScript snippet,
+and saves the selected text. The instant-before-playback effect comes from
+local resolution and small memory/disk caches, not from a hidden
+streaming/lyrics backend.
 
 ## 1. The four lyric sources
 
@@ -56,6 +60,76 @@ frame of playback.
 `isEnableLyricsPreload()`, but the only use in the player is to choose which
 media the lyrics page should display (`LyricsFragment.o0()`/`x0()`). It is not a
 network prefetch and it does not fetch lyrics for songs without a local source.
+
+## 2b. What v2027.1.8 changed (and what did not)
+
+A second static pass (JADX 1.5.6, no runtime) found the lyrics subsystem
+reorganised but still without a catalogue lyrics provider. The equivalents are:
+
+| 2026.10.5 | 2027.1.8 |
+|---|---|
+| `feature.lyrics.logic.e` (file utils) | `o.n15` (`h`/`i`/`k`, same local order) |
+| `feature.lyrics.logic.g` (`MediaInfoProvider`) | `feature.lyrics.logic.b` singleton + `MediaInfoProvider$getLocalLyricsInfo$1` |
+| `v4.gui.viewmodels.m` (`PlayerMediaInfoViewModel`) | `v4.gui.viewmodels.f` (`LyricsViewModel`) |
+| `yp1` LRU | `o.gy6(10)` → `LruCache(10)` |
+| — | `o.gy6` disk cache: `cacheDir/lark_lyrics`, MD5 keys, 1 MB (`bi6(12, false)`) |
+
+Genuinely new in 2027.1.8:
+
+- **Disk cache.** `gy6.h` checks the 10-entry memory LRU, then the disk cache,
+  before parsing a `lyrics_info` URL; parsed results are written back to both.
+- **HTTP lyric URL fetch.** `o.m1` (the resolver's `Function1`) can download a
+  persisted `lyrics_info.lyricUrl` over `HttpURLConnection` when it is not in
+  the disk cache. This is the only HTTP lyric-content path in the APK. It is
+  fed by `mediaWrapper.D()` (the local `lyrics_info` JSON) in
+  `LyricsViewModel.s`; it does not search a catalogue. Where a remote URL would
+  originate (cloud-drive sidecar, imported row, old data) is not established
+  statically — it is not evidence of a lyrics API.
+- **Removed-lyrics set.** `o.j25` is a `HashSet` of media keys persisted under
+  prefs `key_remove_lyrics_medias`; `j25.b(media)` means *lyrics were removed*
+  (or suppressed) for that track. `PlayerFragment.i0` uses it as a fast path to
+  set `null` lyrics (`viewModel.t(media, null)`), and `n15.h` returns `null`
+  for those tracks. It is **not** a “known lyrics” cache.
+- **More remote-config keys.** `LyricsSearchConfig` now exposes
+  `switch_lyrics_rule`, `switch_intercept_lyrics_search`,
+  `lyrics_match_similar_status`, `disable_lyrics_rules`,
+  `lyrics_match_title_minimum_length`, `lyrics_match_time_out`,
+  `save_text_type`, `lyrics_preload_type`, `lyrics_preprocessing_type`,
+  `lyrics_one_to_one_max_count` and
+  `lyrics_intercept_lyrics_search_ignore_match_rule`. In this APK
+  `lyrics_preload_type` is read only by `LyricsFragment` (which media's lyrics
+  the page shows), so it is still not a network prefetch. The other keys have
+  no read site in the lyrics package; their runtime effect is unknown.
+- **UI internals.** `AbsLyricsView` / `LpLyricsPlayerView` / `LpLyricsDetailView`
+  own the line list, highlight and scroll; the selection animation is 520 ms.
+  `LyricsTextView` and the refresh interface keep the same role.
+
+What did **not** change:
+
+- `MediaInfo` still has no lyric text, lyric URL or lyric-table id;
+  `JsonApiService` still exposes `batch-info`, `batch-info-all`, `ops/dialog`
+  and `track-backgrounds`, none of which carries lyric content. The generic
+  `ApiService._url_place_holder` endpoint is not lyrics-specific.
+- The only online *discovery* flow is still the manual “Search lyrics” button:
+  `LyricsFragment` builds `https://www.google.com/search?q=...`, opens
+  `LyricsWebViewFragment`, and after page load evaluates the server-delivered
+  `google_lyrics_match` snippet (`o.u25`). The user must confirm/save.
+- `LyricsSearchConfig.lyrics_preload_type` is still not a prefetch; no code
+  fetches lyrics for a track until its lyrics page/player surface asks.
+- `OnlineSearchConfig` (`online_search_config`, `search_engine` google/youtube)
+  is used by the local search screen (`LocalSearchFragment`), not by the lyrics
+  page; lyrics search remains hard-coded to Google.
+
+**Correction to the 2027.1.8 companion report:** `LARK_PLAYER_LYRICS.md`
+describes `j25` as a “persisted/known-set fast path” for instant lyrics and
+concludes that “for catalog/online songs, the lyrics path goes through Lark's
+backend”. Neither is supported by the decompiled code: `j25` is the
+removed-lyrics set (fast path to *no* lyrics), and no `Lyrics` object is
+constructed from a server response; `Lyrics` is only built from local/temp/
+`meta_lyrics` URLs. The report itself marks the backend strategy as inferred,
+and its evidence (`_url_place_holder`, batch-info fields) does not show lyric
+content. Treat “catalog lyrics ride the backend” as unproven until a runtime
+capture shows a lyric request/response.
 
 ## 3. The only online path is manual Google search
 
