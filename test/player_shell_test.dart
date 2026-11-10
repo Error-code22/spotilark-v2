@@ -203,12 +203,32 @@ void main() {
       greaterThanOrEqualTo(barTop + 6),
       reason: 'line hovers clear of the collapsed sheet top',
     );
-    // The reference player's mini line runs the full transport width (left 64,
+    // The reference player's mini line runs the full transport width (left 72,
     // right 12) — a short line was the session-39 regression.
     expect(
       tester.getSize(find.byKey(const ValueKey('mini-progress-line'))).width,
-      size.width - 76,
+      size.width - 84,
       reason: 'line spans the sheet, not just the title block',
+    );
+
+    // The locked mini transport is just a large filled play plus a tonal next;
+    // repeat/mode and previous were deliberately removed from the bar.
+    expect(find.byKey(const ValueKey('mini-play')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mini-next')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(MiniControls),
+        matching: find.byIcon(Icons.skip_previous),
+      ),
+      findsNothing,
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('mini-play'))),
+      const Size(52, 52),
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('mini-next'))),
+      const Size(44, 44),
     );
 
     // Tap the empty left area of the minibar → expand (top_click_mask).

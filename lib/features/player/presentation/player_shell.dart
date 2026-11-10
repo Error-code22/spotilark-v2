@@ -283,12 +283,12 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
 
   Rect _coverRect(Size screen, double t, double p, double bottomInset) {
     const inset = 16.0;
-    // Mini: 48dp cover centred in the 64dp content row above the safe inset.
+    // Mini: 56dp cover centred in the 64dp content row above the safe inset.
     final mini = Rect.fromLTWH(
       inset,
-      screen.height - bottomInset - PlayerShell.miniBarHeight + 8,
-      48,
-      48,
+      screen.height - bottomInset - PlayerShell.miniBarHeight + 4,
+      56,
+      56,
     );
     // Full: big square, centred, upper third. Rect.lerp extrapolates for
     // t > 1 — that IS the overshoot bounce of the spring curve.
@@ -478,7 +478,8 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                               // short. Decorative input-wise.
                               const Positioned(
                                 top: 6,
-                                left: 64,
+                                // Starts at the 56 dp cover's right edge.
+                                left: 72,
                                 right: 12,
                                 child: _MiniBarProgressLine(),
                               ),
@@ -1209,11 +1210,9 @@ class _MiniBarButtons extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final playing = ref.watch(isPlayingProvider);
-    final mode = ref.watch(playModeProvider);
 
     return MiniControls(
       isPlaying: playing,
-      playModeIcon: _modeIcon(mode),
       onPlayPause: () {
         final handler = ref.read(audioHandlerProvider);
         if (playing) {
@@ -1223,8 +1222,6 @@ class _MiniBarButtons extends ConsumerWidget {
         }
       },
       onNext: () => ref.read(audioHandlerProvider).skipToNext(),
-      onPrevious: () => ref.read(audioHandlerProvider).skipToPrevious(),
-      onCycleMode: () => _cycleModeSnack(context, ref),
     );
   }
 }
@@ -1274,8 +1271,10 @@ class _MorphLayer extends ConsumerWidget {
     final pc = p.clamp(0.0, 1.0);
     final barTop = screen.height - bottomInset - PlayerShell.miniBarHeight;
 
-    final miniTextLeft = 76.0;
-    final miniTextWidth = (screen.width - miniTextLeft - 176).clamp(0.0, 999.0);
+    // Cover right edge (16 + 56) + 12 dp gap; 112 dp reserves the trailing
+    // [52 play] [8 gap] [44 next] cluster plus its 8 dp right padding.
+    final miniTextLeft = 84.0;
+    final miniTextWidth = (screen.width - miniTextLeft - 112).clamp(0.0, 999.0);
 
     // Detail byline (under the big cover) → compact header byline (right of
     // the thumb; dump tv_title x=96dp, left-aligned, 72dp reserved for the

@@ -2,33 +2,25 @@ import 'package:flutter/material.dart';
 
 import 'press_scale.dart';
 
-/// The minibar's control cluster — Lark's `mini_button_background`
-/// (Screen-Spec §4): [mode] [previous] [play] [next].
+/// The minibar's transport: [play/pause] [next].
 ///
-/// The reference player's mini transport is just a filled circle play/pause
-/// glyph; the progress ring that used to wrap it is gone (the floating sheet
-/// line carries progress instead). The like button (`action_like_mini`) is
-/// deliberately absent until the favorites schema lands (M8); the mode button
-/// cycles shuffle → all → single (see `PlayerShell`).
+/// The collapsed bar is deliberately quiet — the like button
+/// (`action_like_mini`) and the mode/previous buttons were dropped so the two
+/// controls that matter on a 64 dp sheet read at a glance: a filled accent
+/// play/pause circle lifted by a soft accent glow, with a tonal circular next
+/// beside it. The progress ring is gone; the floating sheet line carries
+/// progress instead (see `PlayerShell`).
 class MiniControls extends StatelessWidget {
   const MiniControls({
     super.key,
     required this.isPlaying,
-    required this.playModeIcon,
     required this.onPlayPause,
     required this.onNext,
-    required this.onPrevious,
-    required this.onCycleMode,
   });
 
   final bool isPlaying;
-
-  /// Icon for the current cycle position (shuffle / repeat / repeat_one).
-  final IconData playModeIcon;
   final VoidCallback onPlayPause;
   final VoidCallback onNext;
-  final VoidCallback onPrevious;
-  final VoidCallback onCycleMode;
 
   @override
   Widget build(BuildContext context) {
@@ -37,42 +29,50 @@ class MiniControls extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // action_mode_mini — cycles the play mode (pill snackbar feedback).
-        PressScale(
-          onTap: onCycleMode,
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Icon(playModeIcon, size: 22, color: scheme.onSurface),
-          ),
-        ),
-        const SizedBox(width: 4),
-        // action_pre_mini
-        PressScale(
-          onTap: onPrevious,
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Icon(Icons.skip_previous, size: 28, color: scheme.onSurface),
-          ),
-        ),
-        // action_play_mini — the reference player's filled circle glyph (the
-        // progress ring was visual noise; the sheet line owns progress now).
+        // action_play_mini — the bar's single focal control.
         PressScale(
           onTap: onPlayPause,
-          child: Padding(
-            padding: const EdgeInsets.all(6),
+          scaleDown: 0.92,
+          child: Container(
+            key: const ValueKey('mini-play'),
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: scheme.primary,
+              boxShadow: [
+                BoxShadow(
+                  color: scheme.primary.withValues(alpha: 0.32),
+                  blurRadius: 16,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
             child: Icon(
-              isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill,
-              size: 36,
-              color: scheme.onSurface,
+              isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              size: 32,
+              color: scheme.onPrimary,
             ),
           ),
         ),
-        // action_next_mini
+        const SizedBox(width: 8),
+        // action_next_mini — a tonal sibling, quieter than the accent play.
         PressScale(
           onTap: onNext,
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Icon(Icons.skip_next, size: 28, color: scheme.onSurface),
+          scaleDown: 0.88,
+          child: Container(
+            key: const ValueKey('mini-next'),
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: scheme.onSurface.withValues(alpha: 0.08),
+            ),
+            child: Icon(
+              Icons.skip_next_rounded,
+              size: 26,
+              color: scheme.onSurface,
+            ),
           ),
         ),
       ],

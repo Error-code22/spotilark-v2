@@ -1906,3 +1906,24 @@ repaints the seek block, the compact-header seek and the sheet line.
 physical-device pass.
 
 **Next:** Device pass on the mini line width and the ring-free play button.
+
+## 2026-11-10 - Session 41: Mini player locked (play/next only, larger cover)
+
+**Built:** The collapsed now-playing bar now carries just two controls: a 52 dp
+filled accent play/pause circle (soft accent glow, rounded glyphs, 32 dp icon)
+and a 44 dp tonal circular next. The mode/repeat button and previous were
+removed from `MiniControls`, so `_MiniBarButtons` no longer watches
+`playModeProvider` (the full player's mode-tab still cycles it). The mini cover
+grew 48 -> 56 dp, centred in the 64 dp row; the transport line now starts at the
+cover's right edge (left 72, width = screen - 84) and the title block starts at
+84 dp with 112 dp reserved for the new cluster. The mini player is locked as
+done by request.
+
+**Checks:** `flutter analyze` clean. `flutter test --concurrency=1` 193/193
+(player-shell test pins the new line width, both button keys/sizes, and the
+absence of previous).
+
+**Blocked on:** The M9 keystore, signed `flutter build apk --release`, and the
+physical-device pass.
+
+**Next:** Remaining v1 features, then the signed release.

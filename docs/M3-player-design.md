@@ -41,11 +41,16 @@ Only the top corners are visible; the expanded player surface is unchanged.
 
 **Minibar transport line (session 38–40):** the sheet carries a 3 dp accent line
 floating 6 dp below its top edge (never flush against the border) and running the
-full transport width — from the cover's right edge (64 dp) to the sheet's own
+full transport width — from the cover's right edge (72 dp) to the sheet's own
 right padding (12 dp) — so it passes above the button glyphs and never looks cut
 short. It is decorative (the sheet itself owns the tap/drag) and rides the 4 Hz
-position ticker. The play button's progress ring is gone: the mini transport is
-the reference player's plain filled circle play/pause glyph.
+position ticker.
+
+**Minibar transport (session 41, locked):** the collapsed bar keeps only the two
+controls that matter — a 52 dp filled accent play/pause circle with a soft accent
+glow and rounded glyphs, plus a 44 dp tonal circular next beside it. The mode
+button, previous button and progress ring were removed; the 56 dp cover tile sits
+centred in the 64 dp row above the safe inset, with the title starting at 84 dp.
 
 **Full-player transport (session 38):** the row is the reference player's
 `[like] [−10 s] [previous] [play] [next] [+10 s]`, with the centre button at 68 dp
@@ -55,9 +60,11 @@ swipe-down over the player face or the system back key only.
 
 ## Behaviour (from `player_behaviour.md`, CONFIRMED rows)
 
-- **Mode cycle**: `shuffle → repeat-all → repeat-single → shuffle` (mini button only). Full
-  player's mode icon is a **display-only badge overlapping the queue button** (`action_mode_small`
-  is `setClickable(false)` in the decompile) — tapping that area opens the queue.
+- **Mode cycle**: `shuffle → repeat-all → repeat-single → shuffle` — the minibar no longer
+  exposes it (session 41 removed the mini mode button); the cycle stays reachable from the
+  full player's mode controls. Full player's mode icon is a **display-only badge overlapping
+  the queue button** (`action_mode_small` is `setClickable(false)` in the decompile) —
+  tapping that area opens the queue.
 - Mode change feedback: **pill Snackbar** above the mini button (radius 1000) — mini surface;
   (plain toast on the old base player — not applicable here).
 - Transport buttons: prev / play-pause / next → handler methods from M2.
