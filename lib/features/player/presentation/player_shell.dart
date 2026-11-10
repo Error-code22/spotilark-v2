@@ -1272,10 +1272,10 @@ class _MorphLayer extends ConsumerWidget {
     final pc = p.clamp(0.0, 1.0);
     final barTop = screen.height - bottomInset - PlayerShell.miniBarHeight;
 
-    // Cover right edge (16 + 56) + 12 dp gap; 112 dp reserves the trailing
-    // [52 play] [8 gap] [44 next] cluster plus its 8 dp right padding.
+    // Cover right edge (16 + 56) + 12 dp gap; 96 dp reserves the trailing
+    // [44 play] [8 gap] [36 next] cluster plus its 8 dp right padding.
     final miniTextLeft = 84.0;
-    final miniTextWidth = (screen.width - miniTextLeft - 112).clamp(0.0, 999.0);
+    final miniTextWidth = (screen.width - miniTextLeft - 96).clamp(0.0, 999.0);
 
     // Detail byline (under the big cover) → compact header byline (right of
     // the thumb; dump tv_title x=96dp, left-aligned, 72dp reserved for the

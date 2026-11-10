@@ -224,11 +224,11 @@ void main() {
     );
     expect(
       tester.getSize(find.byKey(const ValueKey('mini-play'))),
-      const Size(52, 52),
+      const Size(44, 44),
     );
     expect(
       tester.getSize(find.byKey(const ValueKey('mini-next'))),
-      const Size(44, 44),
+      const Size(36, 36),
     );
 
     // Tap the empty left area of the minibar → expand (top_click_mask).

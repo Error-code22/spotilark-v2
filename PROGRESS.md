@@ -1945,3 +1945,15 @@ disposal with a pending hold timer).
 physical-device pass.
 
 **Next:** Remaining v1 features, then the signed release.
+
+## 2026-11-10 - Session 43: Mini transport shrunk
+
+**Built:** Per the device screenshot, the mini play/next were still too large.
+Play is now 44 dp (26 dp glyph, softer 12 dp glow) and next 36 dp (22 dp glyph);
+the title reserve drops 112 -> 96 dp so the extra space goes back to the title.
+Style (accent fill + tonal sibling) is unchanged.
+
+**Checks:** `flutter analyze` clean. `flutter test --concurrency=1` 195/195
+(player-shell test pins 44/36).
+
+**Next:** Awaiting the device look; then remaining v1 features and the signed release.

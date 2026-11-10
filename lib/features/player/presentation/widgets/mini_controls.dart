@@ -35,22 +35,22 @@ class MiniControls extends StatelessWidget {
           scaleDown: 0.92,
           child: Container(
             key: const ValueKey('mini-play'),
-            width: 52,
-            height: 52,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: scheme.primary,
               boxShadow: [
                 BoxShadow(
                   color: scheme.primary.withValues(alpha: 0.32),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
                 ),
               ],
             ),
             child: Icon(
               isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              size: 32,
+              size: 26,
               color: scheme.onPrimary,
             ),
           ),
@@ -62,15 +62,15 @@ class MiniControls extends StatelessWidget {
           scaleDown: 0.88,
           child: Container(
             key: const ValueKey('mini-next'),
-            width: 44,
-            height: 44,
+            width: 36,
+            height: 36,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: scheme.onSurface.withValues(alpha: 0.08),
             ),
             child: Icon(
               Icons.skip_next_rounded,
-              size: 26,
+              size: 22,
               color: scheme.onSurface,
             ),
           ),

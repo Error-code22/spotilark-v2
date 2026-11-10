@@ -47,8 +47,8 @@ short. It is decorative (the sheet itself owns the tap/drag) and rides the 4 Hz
 position ticker.
 
 **Minibar transport (session 41, locked):** the collapsed bar keeps only the two
-controls that matter — a 52 dp filled accent play/pause circle with a soft accent
-glow and rounded glyphs, plus a 44 dp tonal circular next beside it. The mode
+controls that matter - a 44 dp filled accent play/pause circle with a soft accent
+glow and rounded glyphs, plus a 36 dp tonal circular next beside it. The mode
 button, previous button and progress ring were removed; the 56 dp cover tile sits
 centred in the 64 dp row above the safe inset, with the title starting at 84 dp.
 
