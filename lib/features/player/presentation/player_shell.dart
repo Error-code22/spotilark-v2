@@ -12,6 +12,7 @@ import 'widgets/eq_panel.dart';
 import 'widgets/full_controls.dart';
 import 'widgets/inline_lyric.dart';
 import 'widgets/lyrics_page.dart';
+import 'widgets/marquee_text.dart';
 import 'widgets/mini_controls.dart';
 import 'widgets/player_seek_bar.dart';
 import 'widgets/queue_panel.dart';
@@ -1344,6 +1345,12 @@ class _MorphLayer extends ConsumerWidget {
     final artistFontBase = Tween<double>(begin: 12, end: 14).transform(tc);
     final artistFont = artistFontBase + (13.0 - artistFontBase) * pc;
 
+    final titleStyle =
+        (theme.textTheme.titleMedium ?? const TextStyle()).copyWith(
+      fontSize: titleFont,
+      fontWeight: FontWeight.w600,
+    );
+
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -1369,21 +1376,26 @@ class _MorphLayer extends ConsumerWidget {
         ),
 
         // Title: single morphing text — alignment lerps via Align so there
-        // is never an enum-index jump mid-flight.
+        // is never an enum-index jump mid-flight. At rest in the minibar the
+        // title is a self-scrolling marquee, like the reference mini bar; while
+        // the shell morphs it stays static so nothing fights the motion.
         Positioned.fromRect(
           rect: titleRect,
-          child: Align(
-            alignment: alignment,
-            child: Text(
-              item.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontSize: titleFont,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
+          child: tc < 0.01 && pc < 0.01
+              ? MarqueeText(
+                  key: const ValueKey('mini-title-marquee'),
+                  text: item.title,
+                  style: titleStyle,
+                )
+              : Align(
+                  alignment: alignment,
+                  child: Text(
+                    item.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: titleStyle,
+                  ),
+                ),
         ),
 
         // Artist.

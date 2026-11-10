@@ -1927,3 +1927,21 @@ absence of previous).
 physical-device pass.
 
 **Next:** Remaining v1 features, then the signed release.
+
+## 2026-11-10 - Session 42: Mini title marquee
+
+**Built:** Added `MarqueeText` and used it for the collapsed minibar title: a
+title that overflows holds, scrolls left at 26 dp/s until the tail is readable,
+holds at the end, then eases back over 420 ms and repeats. It renders a plain
+ellipsised `Text` while the shell morphs or when the title fits, and its
+timers/controller are cancelled on dispose. The artist line stays a static
+ellipsis.
+
+**Checks:** `flutter analyze` clean. `flutter test --concurrency=1` 195/195
+(new marquee tests cover scrolling, the no-op case for short titles, and
+disposal with a pending hold timer).
+
+**Blocked on:** The M9 keystore, signed `flutter build apk --release`, and the
+physical-device pass.
+
+**Next:** Remaining v1 features, then the signed release.

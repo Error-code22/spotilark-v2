@@ -52,6 +52,12 @@ glow and rounded glyphs, plus a 44 dp tonal circular next beside it. The mode
 button, previous button and progress ring were removed; the 56 dp cover tile sits
 centred in the 64 dp row above the safe inset, with the title starting at 84 dp.
 
+**Mini title ticker (session 42):** at rest in the minibar the song title is a
+self-scrolling `MarqueeText` — it holds, scrolls at 26 dp/s until the tail is
+readable, holds, then eases back. Longer titles no longer dead-end in an
+ellipsis. While the shell morphs (or for a title that fits) it is a static
+ellipsised `Text`, so nothing fights the motion.
+
 **Full-player transport (session 38):** the row is the reference player's
 `[like] [−10 s] [previous] [play] [next] [+10 s]`, with the centre button at 68 dp
 and an accent glow; the ±10 s jumps clamp to the track from the live engine clock.
