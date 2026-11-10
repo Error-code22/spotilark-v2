@@ -46,11 +46,13 @@ right padding (12 dp) — so it passes above the button glyphs and never looks c
 short. It is decorative (the sheet itself owns the tap/drag) and rides the 4 Hz
 position ticker.
 
-**Minibar transport (session 41, locked):** the collapsed bar keeps only the two
+**Minibar transport (sessions 41-44, LOCKED for v1):** the collapsed bar keeps only the two
 controls that matter - a 44 dp filled accent play/pause circle with a soft accent
 glow and rounded glyphs, plus a 36 dp tonal circular next beside it. The mode
 button, previous button and progress ring were removed; the 56 dp cover tile sits
 centred in the 64 dp row above the safe inset, with the title starting at 84 dp.
+The whole collapsed surface is frozen after the session-44 device pass: no
+further size, spacing or style edits without an explicit request.
 
 **Mini title ticker (session 42):** at rest in the minibar the song title is a
 self-scrolling `MarqueeText` — it holds, scrolls at 26 dp/s until the tail is

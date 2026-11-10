@@ -4,6 +4,11 @@ import 'press_scale.dart';
 
 /// The minibar's transport: [play/pause] [next].
 ///
+/// LOCKED (final for v1) — the collapsed bar is frozen as designed in sessions
+/// 41-44: a 44 dp filled accent play/pause circle with a soft accent glow, a
+/// 36 dp tonal next, 4 dp below the row centre, with the 56 dp cover. Do not
+/// resize, restyle or reorder these controls without an explicit request.
+///
 /// The collapsed bar is deliberately quiet — the like button
 /// (`action_like_mini`) and the mode/previous buttons were dropped so the two
 /// controls that matter on a 64 dp sheet read at a glance: a filled accent

@@ -1968,3 +1968,14 @@ drops away from the floating progress line.
 8/8.
 
 **Next:** Device look, then remaining v1 features and the signed release.
+
+## 2026-11-10 - Session 45: Mini player locked
+
+**Built:** Device pass accepted. The collapsed now-playing bar is frozen for v1 -
+44 dp accent play, 36 dp tonal next, 4 dp low, 56 dp cover, marquee title - and
+`MiniControls` / `docs/M3-player-design.md` now say so explicitly so later
+sessions do not casually restyle it.
+
+**Checks:** Comment/docs only, no code change.
+
+**Next:** Rework the expanded (full) now-playing surface - scoping with the user.
