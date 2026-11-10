@@ -1957,3 +1957,14 @@ Style (accent fill + tonal sibling) is unchanged.
 (player-shell test pins 44/36).
 
 **Next:** Awaiting the device look; then remaining v1 features and the signed release.
+
+## 2026-11-10 - Session 44: Mini transport nudged down
+
+**Built:** The mini play/next cluster now sits 4 dp below the row centre (extra
+top padding inside the centre-aligned cluster), so it lines up with the cover and
+drops away from the floating progress line.
+
+**Checks:** `flutter analyze` clean. `flutter test test\player_shell_test.dart`
+8/8.
+
+**Next:** Device look, then remaining v1 features and the signed release.

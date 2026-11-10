@@ -487,7 +487,10 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                               const Align(
                                 alignment: Alignment.centerRight,
                                 child: Padding(
-                                  padding: EdgeInsets.only(right: 8),
+                                  // Nudges the cluster 4 dp below the row's
+                                  // centre (top + bottom padding, centre-aligned)
+                                  // so it sits with the cover rather than the line.
+                                  padding: EdgeInsets.only(right: 8, top: 8),
                                   child: _MiniBarButtons(),
                                 ),
                               ),
