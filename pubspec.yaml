@@ -17,6 +17,9 @@ dependencies:
   # ── State management (PLAN.md §2.4): Riverpod, scoped rebuilds ──────────
   flutter_riverpod: ^3.0.0
 
+  # ── Environment variables ─────────────────────────────────────────────────
+  flutter_dotenv: ^5.1.0
+
   # ── Navigation (PLAN.md §2.5): go_router, deep-linkable ─────────────────
   go_router: ^16.0.0
   scrollable_positioned_list: ^0.3.8
@@ -60,6 +63,10 @@ dependencies:
   # widget holds a wakelock_plus ref while playing — no direct dep of ours).
   screen_brightness: ^2.1.11
 
+  # ── Online stream resolution (M1): NewPipe on Android ────────────────────
+  #    Desktop uses the system yt-dlp; mobile never runs a bundled yt-dlp.
+  yt_extractor: ^0.1.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -74,6 +81,9 @@ flutter:
 
   assets:
     - assets/images/
+    # Android's asset packager drops dotfiles like ".env", so the bundled
+    # copy uses a regular name. Root .env stays the source of truth.
+    - assets/env.txt
 
   # Fonts and the Lark-derived palette are added in later milestones.
   # See PLAN.md §4b: Lark's literal assets are placeholders-only, never shipped.

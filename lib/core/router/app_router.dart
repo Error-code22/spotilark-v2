@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -16,6 +17,7 @@ import '../../features/settings/presentation/listening_stats_screen.dart';
 import '../../features/settings/presentation/removed_songs_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/settings/presentation/theme_screen.dart';
+import '../../features/streaming/presentation/stream_test_screen.dart';
 import '../../features/video/presentation/video_player_screen.dart';
 
 import '../db/app_database.dart' show AlbumTracks, ArtistTracks, FolderTracks;
@@ -169,6 +171,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             name: 'settings-stats',
             builder: (_, _) => const ListeningStatsScreen(),
           ),
+          if (kDebugMode)
+            GoRoute(
+              path: 'stream-test',
+              name: 'settings-stream-test',
+              builder: (_, _) => const StreamTestScreen(),
+            ),
         ],
       ),
     ],

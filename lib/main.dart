@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'core/audio/audio_handler.dart';
@@ -14,8 +15,17 @@ import 'features/player/presentation/player_shell.dart';
 import 'features/playback/data/playback_providers.dart';
 import 'features/settings/data/settings_providers.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Load environment variables. The bundled copy is assets/env.txt because
+  // Android's asset packager silently drops dotfiles (".env") from the APK.
+  // Offline-first: missing config must never block app startup.
+  try {
+    await dotenv.load(fileName: 'assets/env.txt');
+  } catch (e) {
+    debugPrint('Env config not loaded: $e');
+  }
 
   // M7: libmpv loader for the video engine (music stays on just_audio —
   // PLAN §2.3 one engine per media kind).

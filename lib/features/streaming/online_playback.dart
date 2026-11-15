@@ -1,0 +1,89 @@
+/// Bridges an online search result into the existing audio session.
+///
+/// M2 deliberately plays ONE online track at a time. just_audio needs every
+/// playlist source up front, so a multi-result queue would force N extractions
+/// before the first note. Online queueing with lazy per-item resolution is a
+/// later milestone; search playback does not have to wait for it.
+library;
+
+import 'dart:async';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/platform/system_providers.dart';
+import '../playback/data/playback_providers.dart';
+import 'online_search.dart';
+import 'stream_models.dart';
+import 'stream_resolver.dart';
+import 'streaming_providers.dart';
+
+/// Resolves [videoId] and builds the [MediaItem] the session should show.
+///
+/// The signed URL lives in extras rather than [MediaItem.id]: the id stays a
+/// stable `youtube:<id>` so local-only features (track ids, lyrics, favorites,
+/// listening stats) correctly see "not a library track".
+Future<MediaItem> onlineMediaItemFor(
+  StreamResolver resolver,
+  String videoId, {
+  OnlineTrack? hint,
+  AudioQuality quality = AudioQuality.balanced128,
+}) async {
+  final normalized = normalizeVideoId(videoId);
+  final resolved = await resolver.resolveAudio(normalized, quality: quality);
+  final extraction = resolved.extraction;
+  final audio = resolved.audio;
+  if (audio == null) {
+    throw const StreamResolutionException('No playable audio stream.');
+  }
+
+  final hintTitle = hint?.title ?? '';
+  final title = extraction.title.isNotEmpty
+      ? extraction.title
+      : hintTitle.isNotEmpty
+      ? hintTitle
+      : normalized;
+  final uploader = extraction.uploader.isNotEmpty
+      ? extraction.uploader
+      : hint?.uploader ?? '';
+  final duration = extraction.duration > Duration.zero
+      ? extraction.duration
+      : hint?.duration ?? Duration.zero;
+  final artUrl = extraction.thumbnailUrl ?? hint?.thumbnailUrl;
+
+  return MediaItem(
+    id: 'youtube:$normalized',
+    title: title,
+    artist: uploader.isEmpty ? null : uploader,
+    duration: duration > Duration.zero ? duration : null,
+    artUri: artUrl == null ? null : Uri.tryParse(artUrl),
+    extras: <String, dynamic>{
+      'source': 'youtube',
+      'videoId': normalized,
+      'streamUrl': audio.url,
+      if (audio.headers.isNotEmpty) 'streamHeaders': audio.headers,
+      'artUrl': ?artUrl,
+      'audioBitrateKbps': audio.bitrateKbps,
+    },
+  );
+}
+
+/// Resolves and starts [videoId], replacing the current queue with this one
+/// track. Throws [StreamResolutionException] so the search UI can report it.
+Future<void> playOnlineVideo(
+  WidgetRef ref,
+  String videoId, {
+  OnlineTrack? hint,
+}) async {
+  final item = await onlineMediaItemFor(
+    ref.read(streamResolverProvider),
+    videoId,
+    hint: hint,
+  );
+
+  final handler = ref.read(audioHandlerProvider);
+  await handler.setShuffleMode(AudioServiceShuffleMode.none);
+  await handler.setQueueAndPlay([item]);
+
+  unawaited(ref.read(notificationPromptProvider).maybeRequest());
+}

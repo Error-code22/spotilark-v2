@@ -24,20 +24,58 @@ class VideosTab extends ConsumerWidget {
       error: (_, _) => const SizedBox.shrink(),
       data: (granted) {
         if (!granted) {
-          return LibraryMessage(
-            icon: Icons.videocam_off,
-            title: 'Access needed',
-            message:
-                'Videos are stored separately from music — allow video '
-                'access to see them here.',
-            buttonLabel: 'Grant access',
-            onPressed: () async {
-              final repo = ref.read(libraryRepositoryProvider);
-              await repo.requestVideoPermission();
-              ref.invalidate(videoPermissionProvider);
-              // Rescan so the newly-visible videos land in the DB.
-              ref.read(libraryControllerProvider.notifier).rescan();
-            },
+          final scanStatus = ref.watch(libraryControllerProvider);
+          final isScanning = scanStatus == LibraryStatus.scanning;
+
+          return Stack(
+            children: [
+              LibraryMessage(
+                icon: Icons.videocam_off,
+                title: 'Access needed',
+                message:
+                    'Videos are stored separately from music — allow video '
+                    'access to see them here.',
+                buttonLabel: 'Grant access',
+                onPressed: () async {
+                  final repo = ref.read(libraryRepositoryProvider);
+                  await repo.requestVideoPermission();
+                  ref.invalidate(videoPermissionProvider);
+                  // Rescan so the newly-visible videos land in the DB.
+                  ref.read(libraryControllerProvider.notifier).rescan();
+                },
+              ),
+              if (isScanning)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: ColoredBox(
+                      color: Colors.black.withValues(alpha: 0.08),
+                      child: Center(
+                        child: Card(
+                          margin: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                                ),
+                                const SizedBox(width: 16),
+                                Text(
+                                  'Scanning for videos…',
+                                  style: Theme.of(context).textTheme.bodyMedium,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           );
         }
         return const _VideoGrid();
@@ -52,41 +90,79 @@ class _VideoGrid extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final videos = ref.watch(videosProvider);
+    final scanStatus = ref.watch(libraryControllerProvider);
+    final isScanning = scanStatus == LibraryStatus.scanning;
 
-    return videos.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => LibraryMessage(
-        icon: Icons.error_outline,
-        title: 'Video list error',
-        message: '$e',
-        buttonLabel: 'Try again',
-        onPressed: () => ref.read(libraryControllerProvider.notifier).rescan(),
-      ),
-      data: (list) {
-        if (list.isEmpty) {
-          return LibraryMessage(
-            icon: Icons.videocam_off,
-            title: 'No videos found',
-            message: 'Video files on your device will show up here.',
-            buttonLabel: 'Rescan',
-            onPressed: () =>
-                ref.read(libraryControllerProvider.notifier).rescan(),
-          );
-        }
-
-        return Column(
-          children: [
-            _VideoHead(count: list.length),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: () async =>
+    return Stack(
+      children: [
+        videos.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => LibraryMessage(
+            icon: Icons.error_outline,
+            title: 'Video list error',
+            message: '$e',
+            buttonLabel: 'Try again',
+            onPressed: () => ref.read(libraryControllerProvider.notifier).rescan(),
+          ),
+          data: (list) {
+            if (list.isEmpty && !isScanning) {
+              return LibraryMessage(
+                icon: Icons.videocam_off,
+                title: 'No videos found',
+                message: 'Video files on your device will show up here.',
+                buttonLabel: 'Rescan',
+                onPressed: () =>
                     ref.read(libraryControllerProvider.notifier).rescan(),
-                child: VideoGrid(videos: list, topPadding: 4),
+              );
+            }
+
+            return Column(
+              children: [
+                _VideoHead(count: list.length),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: () async =>
+                        ref.read(libraryControllerProvider.notifier).rescan(),
+                    child: VideoGrid(videos: list, topPadding: 4),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+        // Scanning overlay — shows progress without hiding existing videos
+        if (isScanning)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ColoredBox(
+                color: Colors.black.withValues(alpha: 0.08),
+                child: Center(
+                  child: Card(
+                    margin: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(strokeWidth: 2.5),
+                          ),
+                          const SizedBox(width: 16),
+                          Text(
+                            'Scanning for videos…',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-          ],
-        );
-      },
+          ),
+      ],
     );
   }
 }

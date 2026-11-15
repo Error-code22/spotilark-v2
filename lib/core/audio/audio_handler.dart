@@ -120,7 +120,10 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     // audio_service queue below; attaching it as a source tag made just_audio
     // serialize every MediaItem (5k-track library = seconds in debug) before
     // the first sample could start.
-    final sources = items.map((m) => AudioSource.uri(Uri.parse(m.id))).toList();
+    //
+    // Remote (online) items carry their resolved URL in extras; local items
+    // keep using the MediaStore content URI as their id.
+    final sources = items.map(_sourceFor).toList();
 
     // Ignore currentIndex events while the engine and mirror disagree. This
     // also covers the load gap below, where the old queue is still visible.
@@ -174,7 +177,28 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   // the notification and QueuePanel read. Every mutation updates BOTH, in
   // the same order, so a stale queue can't desync `queueIndex`.
 
-  AudioSource _sourceFor(MediaItem item) => AudioSource.uri(Uri.parse(item.id));
+  AudioSource _sourceFor(MediaItem item) {
+    final extras = item.extras;
+    final streamUrl = extras?['streamUrl'];
+    if (streamUrl is String && streamUrl.isNotEmpty) {
+      return AudioSource.uri(
+        Uri.parse(streamUrl),
+        headers: _streamHeaders(extras?['streamHeaders']),
+      );
+    }
+    return AudioSource.uri(Uri.parse(item.id));
+  }
+
+  /// Optional signed-CDN request headers carried on online queue items.
+  Map<String, String>? _streamHeaders(Object? raw) {
+    if (raw is! Map) return null;
+    final headers = <String, String>{
+      for (final entry in raw.entries)
+        if (entry.key != null && entry.value != null)
+          entry.key.toString(): entry.value.toString(),
+    };
+    return headers.isEmpty ? null : headers;
+  }
 
   /// Set while the engine list and the audio_service mirror are being edited.
   /// currentIndex events can arrive between those two writes; announcing them

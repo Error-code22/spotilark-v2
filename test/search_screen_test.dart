@@ -19,9 +19,16 @@ import 'package:spotilark/core/platform/system_providers.dart';
 import 'package:spotilark/core/router/app_router.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
 import 'package:spotilark/features/search/presentation/search_screen.dart';
+import 'package:spotilark/features/streaming/media_extractor.dart';
+import 'package:spotilark/features/streaming/online_search.dart';
+import 'package:spotilark/features/streaming/stream_models.dart';
+import 'package:spotilark/features/streaming/stream_resolver.dart';
+import 'package:spotilark/features/streaming/streaming_providers.dart';
 
 late AppDatabase db;
 late _FakeHandler _handler;
+late _FakeOnlineSearch _onlineSearch;
+late _FakeExtractor _extractor;
 
 /// Records what the UI asked playback to do.
 class _FakeHandler implements PlaybackHandler {
@@ -53,6 +60,28 @@ class _GrantedSystem extends SystemChannel {
 
   @override
   Future<bool> isIgnoringBatteryOptimizations() async => true;
+}
+
+class _FakeOnlineSearch implements OnlineSearch {
+  _FakeOnlineSearch(this.results);
+
+  final List<OnlineTrack> results;
+  int calls = 0;
+
+  @override
+  Future<List<OnlineTrack>> search(String query) async {
+    calls++;
+    return results;
+  }
+}
+
+class _FakeExtractor implements MediaExtractor {
+  _FakeExtractor(this.result);
+
+  final MediaExtraction result;
+
+  @override
+  Future<MediaExtraction> extract(String videoId) async => result;
 }
 
 Map<String, Object?> _row(
@@ -143,6 +172,8 @@ Future<void> _pumpApp(WidgetTester tester, AppDatabase seeded) async {
           (ref) => Stream<PlaybackState>.value(PlaybackState()),
         ),
         systemChannelProvider.overrideWithValue(const _GrantedSystem()),
+        onlineSearchProvider.overrideWithValue(_onlineSearch),
+        streamResolverProvider.overrideWithValue(StreamResolver(_extractor)),
       ],
       child: Consumer(
         builder: (context, ref, _) =>
@@ -164,6 +195,34 @@ Future<void> _closeDb(WidgetTester tester) async {
 void main() {
   setUp(() {
     _handler = _FakeHandler();
+    _onlineSearch = _FakeOnlineSearch(const [
+      OnlineTrack(
+        videoId: 'dQw4w9WgXcQ',
+        title: 'Never Gonna Give You Up (Official Video)',
+        uploader: 'Rick Astley',
+        duration: Duration(seconds: 213),
+      ),
+    ]);
+    _extractor = _FakeExtractor(
+      MediaExtraction(
+        videoId: 'dQw4w9WgXcQ',
+        title: 'Never Gonna Give You Up',
+        uploader: 'Rick Astley',
+        duration: const Duration(seconds: 213),
+        thumbnailUrl: 'https://img.test/thumb.jpg',
+        fetchedAt: DateTime(2026, 1, 1),
+        audioStreams: const [
+          MediaStream(
+            url: 'https://cdn.test/audio.m4a',
+            hasAudio: true,
+            hasVideo: false,
+            mimeType: 'audio/mp4',
+            codec: 'mp4a.40.2',
+            bitrateKbps: 128,
+          ),
+        ],
+      ),
+    );
   });
 
   testWidgets(
@@ -228,6 +287,43 @@ void main() {
     await tester.tap(find.byTooltip('Clear'));
     await tester.pumpAndSettle();
     expect(find.text('Search your library'), findsOneWidget);
+
+    await _closeDb(tester);
+  });
+
+  testWidgets('YouTube source searches online and plays the tapped result', (
+    tester,
+  ) async {
+    db = await _seededDb();
+    _mockMediaStore(tester);
+    await _pumpApp(tester, db);
+
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('YouTube'));
+    await tester.pumpAndSettle();
+    expect(find.text('Search YouTube'), findsWidgets);
+
+    await tester.enterText(find.byType(TextField), 'rick');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+
+    expect(_onlineSearch.calls, 1);
+    expect(
+      find.text('Never Gonna Give You Up (Official Video)'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Rick Astley'), findsOneWidget);
+
+    await tester.tap(find.text('Never Gonna Give You Up (Official Video)'));
+    await tester.pumpAndSettle();
+
+    expect(_handler.queues, hasLength(1));
+    final item = _handler.queues.single.single;
+    expect(item.id, 'youtube:dQw4w9WgXcQ');
+    expect(item.title, 'Never Gonna Give You Up');
+    expect(item.extras?['streamUrl'], 'https://cdn.test/audio.m4a');
 
     await _closeDb(tester);
   });

@@ -26,6 +26,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // Required by yt_extractor's NewPipe Extractor dependency.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -79,4 +81,9 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // yt_extractor's NewPipe Extractor uses java.time / NIO APIs on API 24+.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }

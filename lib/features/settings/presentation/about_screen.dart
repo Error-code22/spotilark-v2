@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../data/settings_providers.dart';
@@ -147,6 +149,19 @@ class AboutScreen extends ConsumerWidget {
                 'library DNA.',
           ),
           const Divider(height: 32),
+          if (kDebugMode) ...[
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.wifi_tethering, color: accent),
+              title: const Text('Stream resolver test'),
+              subtitle: const Text(
+                'Debug only · NewPipe on Android, yt-dlp on desktop',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/settings/stream-test'),
+            ),
+            const Divider(height: 32),
+          ],
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: Icon(Icons.description_outlined, color: accent),

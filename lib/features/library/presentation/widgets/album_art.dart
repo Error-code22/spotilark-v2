@@ -24,6 +24,7 @@ class AlbumArt extends ConsumerWidget {
     this.icon = Icons.music_note,
     this.borderRadius,
     this.brandedPlaceholder = true,
+    this.imageUrl,
   });
 
   final int? albumId;
@@ -37,6 +38,10 @@ class AlbumArt extends ConsumerWidget {
   /// Use the Spotilark cover mark for songs without artwork. Group rows pass
   /// false so artist/folder icons keep their own identity.
   final bool brandedPlaceholder;
+
+  /// Remote artwork for online tracks (YouTube thumbnails). Local rows leave
+  /// this null and keep using [albumId].
+  final String? imageUrl;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -75,6 +80,21 @@ class AlbumArt extends ConsumerWidget {
             ),
           )
         : iconTile;
+
+    if (imageUrl != null && imageUrl!.isNotEmpty) {
+      return ClipRRect(
+        borderRadius: radius,
+        child: Image.network(
+          imageUrl!,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          loadingBuilder: (_, child, progress) =>
+              progress == null ? child : placeholder,
+          errorBuilder: (_, _, _) => placeholder,
+        ),
+      );
+    }
 
     if (albumId == null) return placeholder;
 

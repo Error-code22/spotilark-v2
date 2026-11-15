@@ -479,8 +479,9 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                               // short. Decorative input-wise.
                               const Positioned(
                                 top: 6,
-                                // Starts at the 56 dp cover's right edge.
-                                left: 72,
+                                // Starts a few dp clear of the 56 dp cover
+                                // (cover right edge is 16 + 56 = 72).
+                                left: 76,
                                 right: 12,
                                 child: _MiniBarProgressLine(),
                               ),
@@ -1003,6 +1004,10 @@ class _LandscapePlayer extends StatelessWidget {
     final theme = Theme.of(context);
     final rawAlbumId = item.extras?['albumId'];
     final albumId = rawAlbumId is int ? rawAlbumId : null;
+    final rawArtUrl = item.extras?['artUrl'];
+    final artUrl = rawArtUrl is String && rawArtUrl.isNotEmpty
+        ? rawArtUrl
+        : item.artUri?.toString();
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1027,6 +1032,7 @@ class _LandscapePlayer extends StatelessWidget {
                 ),
                 child: AlbumArt(
                   albumId: albumId,
+                  imageUrl: artUrl,
                   size: artSide,
                   borderRadius: BorderRadius.circular(20),
                 ),
@@ -1269,6 +1275,10 @@ class _MorphLayer extends ConsumerWidget {
     // carried on the queue item's extras by _toMediaItem.
     final rawAlbumId = item.extras?['albumId'];
     final albumId = rawAlbumId is int ? rawAlbumId : null;
+    final rawArtUrl = item.extras?['artUrl'];
+    final artUrl = rawArtUrl is String && rawArtUrl.isNotEmpty
+        ? rawArtUrl
+        : item.artUri?.toString();
 
     // Text follows the morph without extrapolating (only the cover bounces).
     final tc = t.clamp(0.0, 1.0);
@@ -1348,11 +1358,8 @@ class _MorphLayer extends ConsumerWidget {
     final artistFontBase = Tween<double>(begin: 12, end: 14).transform(tc);
     final artistFont = artistFontBase + (13.0 - artistFontBase) * pc;
 
-    final titleStyle =
-        (theme.textTheme.titleMedium ?? const TextStyle()).copyWith(
-      fontSize: titleFont,
-      fontWeight: FontWeight.w600,
-    );
+    final titleStyle = (theme.textTheme.titleMedium ?? const TextStyle())
+        .copyWith(fontSize: titleFont, fontWeight: FontWeight.w600);
 
     return Stack(
       clipBehavior: Clip.none,
@@ -1371,6 +1378,7 @@ class _MorphLayer extends ConsumerWidget {
               // header thumb; the morph supplies size and corner radius.
               child: AlbumArt(
                 albumId: albumId,
+                imageUrl: artUrl,
                 size: side,
                 borderRadius: radius,
               ),
