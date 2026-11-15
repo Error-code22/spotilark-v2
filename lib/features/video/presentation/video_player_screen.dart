@@ -208,19 +208,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     _enterVideoMode();
     // Restore persisted video quality before opening.
     _videoQuality = ref.read(videoQualityProvider);
-    if (widget.args.onlineVideoId != null) {
-      // Online YouTube video: resolve the stream URL, then open.
-      _onlineTrack = OnlineTrack(
-        videoId: widget.args.onlineVideoId!,
-        title: 'Video',
-        uploader: '',
-        duration: Duration.zero,
-        thumbnailUrl: null,
-      );
-      _openCurrent();
-      ref.read(audioHandlerProvider).pause();
-    } else if (widget.args.videos.isEmpty) {
-      _error = 'No video selected';
+    if (widget.args.videos.isEmpty) {
+      _error = widget.args.onlineVideoId != null
+          ? 'Online video playback coming soon.'
+          : 'No video selected';
     } else {
       _openCurrent();
       // Lark: opening the video player silences the music player first.
@@ -229,7 +220,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       ref.read(audioHandlerProvider).pause();
     }
     _restartHideTimer();
-    _sourceResolvedAt = DateTime.now();
   }
 
   @override
@@ -302,16 +292,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           thumbnailUrl: resolved.extraction.thumbnailUrl,
         );
         _sourceResolvedAt = DateTime.now();
-        // For DASH streams (video-only), libmpv needs both video + audio URLs.
-        // media_kit accepts comma-separated URIs. Prefer a muxed stream when
-        // available so only one URL is needed.
-        final audio = resolved.audio;
-        final urls = <String>[video.url];
-        if (audio != null && !video.isMuxed) {
-          urls.add(audio.url);
-        }
         _currentPath = video.url;
-        await _engine.open(urls.join(','));
+        await _engine.open(video.url);
         _startAutoPauseTimer();
       } on StreamResolutionException catch (e) {
         setState(() => _error = e.message);
@@ -337,18 +319,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     if (_isPlaying) {
       _engine.pause();
       _pausePosition = _engine.position;
-      _autoPauseTimer?.cancel();
     } else {
-      // Signed online URLs expire ~6 h. If resuming after a long pause,
-      // fetch a fresh URL, reopen the video, and seek back to where we were.
-      if (_sourceResolvedAt != null &&
-          DateTime.now().difference(_sourceResolvedAt!) >
-              const Duration(hours: 5, minutes: 45) &&
-          _currentPath.startsWith('http')) {
-        _refreshVideoSource();
-      } else {
-        _engine.play();
-      }
+      _engine.play();
     }
     _restartHideTimer();
   }
@@ -368,15 +340,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       final video = resolved.video;
       if (video == null) return;
 
-      // For DASH streams, pass both video + audio URLs to libmpv.
-      final audio = resolved.audio;
-      final urls = <String>[video.url];
-      if (audio != null && !video.isMuxed) {
-        urls.add(audio.url);
-      }
       _sourceResolvedAt = DateTime.now();
       _currentPath = video.url;
-      await _engine.open(urls.join(','));
+      await _engine.open(video.url);
 
       if (_pausePosition != null && _pausePosition! > Duration.zero) {
         await _engine.seek(_pausePosition!);
@@ -509,14 +475,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       if (video == null) return;
 
       _sourceResolvedAt = DateTime.now();
-      // For DASH streams, pass both video + audio URLs to libmpv.
-      final audio = resolved.audio;
-      final urls = <String>[video.url];
-      if (audio != null && !video.isMuxed) {
-        urls.add(audio.url);
-      }
       _currentPath = video.url;
-      await _engine.open(urls.join(','));
+      await _engine.open(video.url);
 
       if (_pausePosition != null && _pausePosition! > Duration.zero) {
         await _engine.seek(_pausePosition!);
