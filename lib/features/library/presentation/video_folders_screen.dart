@@ -138,6 +138,7 @@ class _VideoFolderCard extends ConsumerWidget {
         margin: EdgeInsets.zero,
         child: InkWell(
           onTap: () => context.push('/video-folder', extra: folder.path),
+          onLongPress: () => _hide(context, ref),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -171,6 +172,16 @@ class _VideoFolderCard extends ConsumerWidget {
                       style: Theme.of(
                         context,
                       ).textTheme.bodySmall?.copyWith(color: weak),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: 'Hide folder',
+                      icon: const Icon(
+                        Icons.more_vert,
+                        size: 18,
+                        color: Color(0xFF9AA0A6),
+                      ),
+                      onPressed: () => _hide(context, ref),
                     ),
                     const Icon(Icons.chevron_right, size: 18),
                   ],

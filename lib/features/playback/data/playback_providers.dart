@@ -312,12 +312,20 @@ MediaItem videoAsAudioMediaItem(Track track) {
 
 /// Replaces the queue with [track]'s audio track and starts playback.
 ///
+/// [from] is the position to resume at (e.g. where the video left off).
 /// Call this, then pop the video screen: the video engine is disposed on
 /// exit and audio_service keeps the audio in the background notification.
-Future<void> playVideoAsAudio(WidgetRef ref, Track track) async {
+Future<void> playVideoAsAudio(
+  WidgetRef ref,
+  Track track, {
+  Duration from = Duration.zero,
+}) async {
   ref.read(queueSessionProvider.notifier).cancel();
   final handler = ref.read(audioHandlerProvider);
   await handler.setQueueAndPlay([videoAsAudioMediaItem(track)]);
+  if (from > Duration.zero) {
+    await handler.seek(from);
+  }
 }
 
 /// Queues [track] immediately after the current item without interrupting

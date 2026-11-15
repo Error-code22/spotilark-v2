@@ -308,7 +308,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   /// keeps playing in the background (lock screen / notification) after the
   /// video screen is popped.
   Future<void> _playAsAudio() async {
-    await playVideoAsAudio(ref, _current);
+    await playVideoAsAudio(ref, _current, from: _position);
     if (mounted) Navigator.of(context).maybePop();
   }
 
