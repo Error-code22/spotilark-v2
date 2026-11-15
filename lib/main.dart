@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -14,6 +16,10 @@ import 'features/onboarding/data/onboarding_providers.dart';
 import 'features/player/presentation/player_shell.dart';
 import 'features/playback/data/playback_providers.dart';
 import 'features/settings/data/settings_providers.dart';
+import 'features/streaming/stream_models.dart';
+import 'features/streaming/stream_resolver.dart';
+import 'features/streaming/yt_dlp_media_extractor.dart';
+import 'features/streaming/yt_extractor_media_extractor.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -35,6 +41,13 @@ Future<void> main(List<String> args) async {
   // land in drift without the audio layer knowing about the database.
   final db = createDatabase();
 
+  // Stream resolver for refreshing expired signed URLs on resume. Android
+  // uses NewPipe through yt_extractor; desktop uses system yt-dlp.
+  final extractor = Platform.isAndroid
+      ? YtExtractorMediaExtractor()
+      : YtDlpMediaExtractor();
+  final resolver = StreamResolver(extractor);
+
   // Boot the media session before the first frame so the notification and
   // lock-screen controls are ready the moment the first song plays
   // (PLAN.md §2.3 — audio_service owns the session; just_audio_background
@@ -45,6 +58,27 @@ Future<void> main(List<String> args) async {
     onResumePosition: db.readResumePosition,
     onProgress: db.saveResumePosition,
     onCompleted: db.clearResumePosition,
+    // When a paused stream's URL expires (~6 h), fetch a fresh one and
+    // resume where we left off.
+    onRefreshSource: (item) async {
+      final id = item.id;
+      if (!id.startsWith('youtube:')) return item;
+      final videoId = id.substring('youtube:'.length);
+      final resolved = await resolver.resolveAudio(videoId);
+      final audio = resolved.audio;
+      if (audio == null) {
+        throw const StreamResolutionException('No playable audio stream.');
+      }
+      return item.copyWith(
+        extras: <String, dynamic>{
+          ...?item.extras,
+          'streamUrl': audio.url,
+          if (audio.headers.isNotEmpty) 'streamHeaders': audio.headers,
+        },
+      );
+    },
+    // Tell the UI when auto-pause fires so it can show a snackbar.
+    onAutoPaused: () {},
   );
 
   runApp(

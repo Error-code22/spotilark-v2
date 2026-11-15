@@ -21,6 +21,8 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     this._onResumePosition,
     this._onProgress,
     this._onCompleted,
+    this.onRefreshSource,
+    this.onAutoPaused,
   }) {
     _bindPlayerToSession();
   }
@@ -47,6 +49,13 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// Clears the checkpoint when a track reaches its end, so a finished
   /// narration does not sit at 99% in Continue listening.
   final void Function(int trackId)? _onCompleted;
+
+  /// Refreshes a media item's stream URL when it has expired (~6 h).
+  /// Supplied by the streaming layer so core/audio never imports features.
+  final Future<MediaItem> Function(MediaItem item)? onRefreshSource;
+
+  /// Fired when the auto-pause timer pauses playback before the URL expires.
+  final void Function()? onAutoPaused;
 
   /// Current Android audio session id — the attach point for the M6
   /// Equalizer/BassBoost/Virtualizer effects. null until ExoPlayer reports one.
@@ -91,6 +100,22 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// changing which song is playing.
   int? _lastCountedTrackId;
 
+  /// When the current queue's source URLs were last resolved. Signed YouTube
+  /// URLs expire ~6 h; this lets us know when a resume needs a fresh URL.
+  DateTime? _sourceResolvedAt;
+
+  /// Playback position when the user paused (or when auto-pause fired), so we
+  /// can seek back after re-resolving an expired URL.
+  Duration? _pausePosition;
+
+  /// Auto-pauses playback at ~5 h 30 m so the signed URL never expires mid-
+  /// stream. Cancelled on pause, seek, stop or queue replacement.
+  Timer? _autoPauseTimer;
+
+  /// How long before the 6 h URL expiry we auto-pause and force a refresh.
+  static const _autoPauseAt = Duration(hours: 5, minutes: 30);
+  static const _staleAfter = Duration(hours: 5, minutes: 45);
+
   /// MediaStore content URI built by the caller from a track id. This is what
   /// just_audio actually plays, and it doubles as the MediaItem.id.
   static Uri sourceForTrackId(int id) =>
@@ -117,6 +142,10 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _resumePendingTrackId = null;
     _progressTrackId = null;
     _lastProgressSaved = null;
+
+    // Remember when these URLs were resolved so we know when to refresh.
+    _sourceResolvedAt = DateTime.now();
+    _startAutoPauseTimer();
 
     final start = startIndex.clamp(0, items.length - 1);
 
@@ -652,11 +681,23 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   // ── Session → player ─────────────────────────────────────────────────────
 
   @override
-  Future<void> play() => _player.play();
+  Future<void> play() async {
+    // Signed YouTube URLs expire ~6 h. If the source is stale and the user
+    // resumes (pause → play, lock-screen play, notification play), fetch a
+    // fresh URL, re-open the source, and seek back to where we were.
+    if (onRefreshSource != null &&
+        _sourceResolvedAt != null &&
+        DateTime.now().difference(_sourceResolvedAt!) > _staleAfter) {
+      await _refreshCurrentSource();
+    }
+    return _player.play();
+  }
 
   @override
   Future<void> pause() async {
     await _player.pause();
+    _pausePosition = _player.position;
+    _autoPauseTimer?.cancel();
     _flushListening();
     _saveCurrentProgress(force: true);
     _lastListenPosition = _player.position;
@@ -669,6 +710,7 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _resumePendingTrackId = null;
     _flushListening();
     _lastListenPosition = position;
+    _pausePosition = position;
     // Long-form local sources (MP3/audiobooks via content://) re-buffer on
     // seek: pause lets ExoPlayer settle before repositioning, then resume
     // keeps playback alive. No pause/resume for online sources — they buffer
@@ -678,6 +720,55 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     await _player.seek(position);
     if (wasPlaying) await _player.play();
     _saveProgressAt(position);
+  }
+
+  /// Re-resolves the current item's stream URL, re-opens the source, and
+  /// seeks back to the paused position. Used when a signed URL has expired
+  /// after a long pause.
+  Future<void> _refreshCurrentSource() async {
+    final current = mediaItem.value;
+    if (current == null || onRefreshSource == null) return;
+
+    _pausePosition = _player.position;
+
+    try {
+      final fresh = await onRefreshSource!(current);
+      final items = List<MediaItem>.from(queue.value);
+      final currentIndex = _player.currentIndex ?? 0;
+      if (currentIndex < 0 || currentIndex >= items.length) return;
+
+      items[currentIndex] = fresh;
+      _sourceResolvedAt = DateTime.now();
+
+      await setQueueAndPlay(items, startIndex: currentIndex);
+
+      if (_pausePosition != null && _pausePosition! > Duration.zero) {
+        await _player.seek(_pausePosition!);
+      }
+
+      _startAutoPauseTimer();
+    } catch (e) {
+      // Refresh failed — fall back to playing with the existing (possibly
+      // expired) URL rather than leaving the user with no resume path.
+    }
+  }
+
+  /// Starts the auto-pause timer. Fires at ~5 h 30 m so the signed URL never
+  /// expires mid-stream; the user taps resume to re-resolve and continue.
+  void _startAutoPauseTimer() {
+    _autoPauseTimer?.cancel();
+    _autoPauseTimer = Timer(_autoPauseAt, () async {
+      await pause();
+      onAutoPaused?.call();
+    });
+  }
+
+  /// Cancels the auto-pause timer. Called on pause, stop, seek, or queue
+  /// replacement so the timer never fires when the user is actively in
+  /// control.
+  void _cancelAutoPauseTimer() {
+    _autoPauseTimer?.cancel();
+    _autoPauseTimer = null;
   }
 
   // ── Repeat / shuffle (M3 mode cycle: shuffle → all → single → shuffle) ──
@@ -721,22 +812,26 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   Future<void> skipToNext() async {
     _saveCurrentProgress(force: true);
     _flushListening();
+    _cancelAutoPauseTimer();
     _resumeGeneration++;
     _resumePendingTrackId = null;
     _listenIndex = null;
     _lastListenPosition = null;
     await _player.seekToNext(); // no-op when !hasNext
+    _startAutoPauseTimer();
   }
 
   @override
   Future<void> skipToPrevious() async {
     _saveCurrentProgress(force: true);
     _flushListening();
+    _cancelAutoPauseTimer();
     _resumeGeneration++;
     _resumePendingTrackId = null;
     _listenIndex = null;
     _lastListenPosition = null;
     await _player.seekToPrevious(); // when !hasPrevious
+    _startAutoPauseTimer();
   }
 
   /// Used by Android Auto / queue taps (and the queue screen).
@@ -745,17 +840,20 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     if (index < 0 || index >= queue.value.length) return;
     _saveCurrentProgress(force: true);
     _flushListening();
+    _cancelAutoPauseTimer();
     _resumeGeneration++;
     _resumePendingTrackId = null;
     _listenIndex = null;
     _lastListenPosition = null;
     await _player.seek(Duration.zero, index: index);
+    _startAutoPauseTimer();
   }
 
   @override
   Future<void> stop() async {
     _saveCurrentProgress(force: true);
     _flushListening();
+    _cancelAutoPauseTimer();
     await _player.stop();
     _listenIndex = null;
     _lastListenPosition = null;
@@ -768,18 +866,24 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   /// Releases the underlying player. Not an override — BaseAudioHandler has
   /// no dispose hook — call this from the app teardown if needed.
-  Future<void> disposePlayer() => _player.dispose();
+  Future<void> disposePlayer() {
+    _cancelAutoPauseTimer();
+    return _player.dispose();
+  }
 }
 
 /// Init point, called once from `main()` before `runApp`. The callbacks wire
 /// play counting, listening stats and long-form resume into drift without the
-/// handler knowing about the database.
+/// handler knowing about the database. `onRefreshSource` is supplied by the
+/// streaming layer so core/audio never imports features/streaming.
 Future<PlaybackHandler> initAudioService({
   void Function(int trackId)? onTrackStarted,
   void Function(int trackId, int deltaMs)? onListened,
   Future<Duration?> Function(int trackId)? onResumePosition,
   void Function(int trackId, int positionMs)? onProgress,
   void Function(int trackId)? onCompleted,
+  Future<MediaItem> Function(MediaItem)? onRefreshSource,
+  void Function()? onAutoPaused,
 }) {
   return AudioService.init(
     builder: () => PlaybackHandler(
@@ -788,6 +892,8 @@ Future<PlaybackHandler> initAudioService({
       onResumePosition: onResumePosition,
       onProgress: onProgress,
       onCompleted: onCompleted,
+      onRefreshSource: onRefreshSource,
+      onAutoPaused: onAutoPaused,
     ),
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'com.spotilark.app.audio',

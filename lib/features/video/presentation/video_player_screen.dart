@@ -12,6 +12,7 @@
 // floats over the video. initState hides it; dispose restores it.
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -22,6 +23,8 @@ import 'package:screen_brightness/screen_brightness.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/utils/format.dart';
 import '../../playback/data/playback_providers.dart';
+import '../../streaming/stream_models.dart';
+import '../../streaming/stream_resolver.dart';
 import '../data/video_engine.dart';
 import 'widgets/video_controls.dart';
 import 'widgets/video_more_sheet.dart';
@@ -68,6 +71,22 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   bool _isPlaying = false;
   double _rate = 1.0;
   String? _error;
+
+  /// When the current video source was resolved. Signed YouTube URLs expire
+  /// ~6 h; local file paths never expire.
+  DateTime? _sourceResolvedAt;
+
+  /// Playback position when the user paused, so we can seek back after
+  /// re-resolving an expired URL.
+  Duration? _pausePosition;
+
+  /// The current video path/URL being played. Local file paths never expire;
+  /// online URLs do.
+  String _currentPath = '';
+
+  /// Auto-pauses playback at ~5 h 30 m so the signed URL never expires mid-
+  /// stream. Only active for online video sources; local files never expire.
+  Timer? _autoPauseTimer;
 
   /// First real duration seen = surface ready (Lark's loading spinner
   /// equivalent; libmpv reports 0 until the demuxer knows the length).
@@ -169,6 +188,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       ref.read(audioHandlerProvider).pause();
     }
     _restartHideTimer();
+    _sourceResolvedAt = DateTime.now();
+    _startAutoPauseTimer();
   }
 
   @override
@@ -177,6 +198,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       s.cancel();
     }
     _hideTimer?.cancel();
+    _cancelAutoPauseTimer();
     _engine.dispose();
     _setShellHidden(false);
     // Back to the music app's world: portrait + Flutter's default manual
@@ -216,16 +238,56 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     // out, so this cannot pollute the music smart lists. Retry after an open
     // failure must not count as a second play.
     if (countPlay) widget.args.onStarted?.call(_current.id);
-    await _engine.open(_pathFor(_current));
+    _sourceResolvedAt = DateTime.now();
+    _currentPath = _pathFor(_current);
+    await _engine.open(_currentPath);
+    _startAutoPauseTimer();
   }
 
   void _togglePlayPause() {
     if (_isPlaying) {
       _engine.pause();
+      _pausePosition = _engine.position;
+      _autoPauseTimer?.cancel();
     } else {
-      _engine.play();
+      // Signed online URLs expire ~6 h. If resuming after a long pause,
+      // fetch a fresh URL, reopen the video, and seek back to where we were.
+      if (_sourceResolvedAt != null &&
+          DateTime.now().difference(_sourceResolvedAt!) >
+              const Duration(hours: 5, minutes: 45) &&
+          _currentPath.startsWith('http')) {
+        _refreshVideoSource();
+      } else {
+        _engine.play();
+      }
     }
     _restartHideTimer();
+  }
+
+  /// Re-resolves the current online video's stream URL, reopens the engine,
+  /// and seeks back to the paused position. Local files are never refreshed
+  /// (their paths never expire). Online video playback is not yet built, so
+  /// this is a no-op until a URL-based source is wired in.
+  Future<void> _refreshVideoSource() async {
+    // Online video is not yet built; local file paths never expire.
+    return;
+  }
+
+  /// Starts the auto-pause timer. Fires at ~5 h 30 m so the signed URL never
+  /// expires mid-stream. Only armed for online video sources.
+  void _startAutoPauseTimer() {
+    _autoPauseTimer?.cancel();
+    if (!_currentPath.startsWith('http')) return;
+    _autoPauseTimer = Timer(const Duration(hours: 5, minutes: 30), () async {
+      await _engine.pause();
+      _pausePosition = _engine.position;
+    });
+  }
+
+  /// Cancels the auto-pause timer.
+  void _cancelAutoPauseTimer() {
+    _autoPauseTimer?.cancel();
+    _autoPauseTimer = null;
   }
 
   /// prev/next within the tab's list; auto-advance stops at the last item
@@ -235,6 +297,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     final next = (_index + delta).clamp(0, widget.args.videos.length - 1);
     if (next == _index) return;
     setState(() => _index = next);
+    _cancelAutoPauseTimer();
     _openCurrent();
   }
 
