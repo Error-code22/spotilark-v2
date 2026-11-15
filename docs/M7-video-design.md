@@ -57,7 +57,23 @@ media_kit's). Tests inject a fake through `videoEngineFactoryProvider`
 | `ll_switch_orientation` ("Rotate") | **shipped M8e** — portrait ↔ landscape toggle; the player opens portrait (letterboxed) and Rotate is the explicit landscape choice. Percentage gesture zones keep working in both. |
 | `ll_play_as_audio` ("Listen") | **deferred** (needs media-session handoff between engines) |
 | `ll_playlist` ("Queue") | the queue IS the Videos tab's sorted order; sheet **deferred → M8** |
+| Online YouTube video (MP4) | **shipped** — `VideoArgs.onlineVideoId` navigates to `/video`; `video_player_screen` resolves the stream URL via `StreamResolver.resolveVideo` (NewPipe Android / yt-dlp desktop) before opening media_kit; signed URLs expire ~6 h so resume-after-pause re-resolves and seeks back; auto-pause at ~5h30m prevents mid-stream expiry |
 | gesture overlay (edge swipes, double-tap, drag) | see §4 |
+
+## Online video playback (§7.1 extension)
+
+Online YouTube videos share the same `VideoPlayerScreen` / `media_kit` engine as local videos:
+
+| Step | What happens |
+|---|---|
+| Tap "Play video (MP4)" | Search screen or track action sheet pushes `/video` with `VideoArgs(videos: [], onlineVideoId: videoId)` |
+| `initState` | Detects `onlineVideoId != null`, skips local path resolution |
+| `_openCurrent` | Calls `StreamResolver.resolveVideo(videoId, quality: p720)` — resolves signed video URL via NewPipe / yt-dlp |
+| `engine.open(url)` | media_kit/libmpv opens the HTTP stream URL directly |
+| Resume after long pause | If `sourceResolvedAt` > ~5h45m old, re-resolves URL, re-opens engine, seeks back to `_pausePosition` |
+| Auto-pause | Timer at ~5h30m pauses before the URL expires mid-stream |
+
+Signed URLs are **not cached** for online video — each open re-resolves fresh. This avoids mid-stream expiry on long videos.
 | `player_error_overlay` | error screen: "Can't play this video" + message + Try again |
 | double-tap preview bubble / arc Lottie ripples | **shipped M8e** — edge double-tap seeks ±10 s with an animated arc ripple + label; the gesture pills still carry brightness/volume/scrub |
 
