@@ -130,20 +130,45 @@ class Playlists extends Table {
   /// Absolute path to a user-chosen cover copied into app-private storage
   /// (schema v7). Null keeps Lark's first-member artwork / placeholder.
   TextColumn get coverPath => text().nullable()();
+
+  /// The YouTube playlist this playlist was imported from (schema v10), kept
+  /// so a future "Refresh from YouTube" can re-fetch it. Null for playlists
+  /// built by hand.
+  TextColumn get sourceUrl => text().nullable()();
 }
 
-/// Join table (M8b): which tracks are in which playlist, in which order —
-/// Lark's `playlist_media_table`. The composite PK keeps membership unique
-/// without a separate row id (v1: a track can appear once per playlist;
-/// duplicates are a documented deferral). `position` is append-only and
-/// carries add order (manual arrange = later milestone).
-class PlaylistTracks extends Table {
+/// Unified playlist membership (schema v10). One row is either a local library
+/// track ([trackId], joined on read for fresh metadata) or an online YouTube
+/// video ([videoId] plus the cached metadata shown while offline). The signed
+/// stream URL is deliberately NOT stored here — playback always goes through
+/// `StreamResolver`, whose 6-hour cache supplies a fresh URL.
+///
+/// A per-row id (instead of a composite primary key) lets the UI reorder a
+/// mixed local/online list and remove exactly the row the user tapped.
+@DataClassName('PlaylistEntryRow')
+class PlaylistEntries extends Table {
+  IntColumn get id => integer().autoIncrement()();
   IntColumn get playlistId => integer()();
-  IntColumn get trackId => integer()();
   IntColumn get position => integer().withDefault(const Constant(0))();
 
+  /// Stable identity inside the playlist: `local:<trackId>` or
+  /// `youtube:<videoId>`. Adding the same source twice is a no-op.
+  TextColumn get sourceKey => text()();
+
+  IntColumn get trackId => integer().nullable()();
+  TextColumn get videoId => text().nullable()();
+
+  /// Cached online metadata. Local rows leave these at their defaults and the
+  /// reader takes title/artist/duration from the joined `tracks` row instead.
+  TextColumn get title => text().withDefault(const Constant(''))();
+  TextColumn get uploader => text().withDefault(const Constant(''))();
+  IntColumn get durationMs => integer().withDefault(const Constant(0))();
+  TextColumn get thumbnailUrl => text().nullable()();
+
   @override
-  Set<Column> get primaryKey => {playlistId, trackId};
+  List<Set<Column>> get uniqueKeys => [
+    {playlistId, sourceKey},
+  ];
 }
 
 /// App-managed lyrics (schema v8). One row per track; the raw LRC/plain text is
@@ -193,7 +218,7 @@ class ResumePositions extends Table {
     Tracks,
     AppSettings,
     Playlists,
-    PlaylistTracks,
+    PlaylistEntries,
     TrackLyrics,
     ResumePositions,
   ],
@@ -211,9 +236,11 @@ class AppDatabase extends _$AppDatabase {
   /// v7 closes the offline-v1 feature gaps: favorites, recents, listening
   /// time, per-file hidden override and playlist covers. v8 moves app-managed
   /// lyrics out of app-data files into the local `lyrics` table. v9 adds
-  /// long-form resume checkpoints for narrations and podcasts.
+  /// long-form resume checkpoints for narrations and podcasts. v10 unifies
+  /// playlist membership into `playlist_entries` (local + YouTube rows) and
+  /// records an imported playlist's source URL.
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -235,8 +262,21 @@ class AppDatabase extends _$AppDatabase {
         }
         if (from < 5) {
           // M8b — playlists are purely additive; existing rows untouched.
-          await m.createTable(playlists);
-          await m.createTable(playlistTracks);
+          // Created in their v5 shape (raw SQL) because the v10 migration
+          // below moves `playlist_tracks` rows into `playlist_entries`.
+          await customStatement(
+            'CREATE TABLE playlists ('
+            'id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, '
+            'name TEXT NOT NULL, '
+            'created_at_ms INTEGER NOT NULL DEFAULT 0)',
+          );
+          await customStatement(
+            'CREATE TABLE playlist_tracks ('
+            'playlist_id INTEGER NOT NULL, '
+            'track_id INTEGER NOT NULL, '
+            'position INTEGER NOT NULL DEFAULT 0, '
+            'PRIMARY KEY (playlist_id, track_id))',
+          );
         }
         if (from < 6) {
           // M8c — user-hidden flag. Defaults false, so nothing disappears on
@@ -262,6 +302,21 @@ class AppDatabase extends _$AppDatabase {
           // Additive. Existing users simply have no Continue listening rows
           // until they next play a long narration or podcast.
           await m.createTable(resumePositions);
+        }
+        if (from < 10) {
+          // M10 playlist core. Existing local memberships become
+          // `local:<trackId>` entries, preserving their order. The old join
+          // table is dropped once copied.
+          await m.addColumn(playlists, playlists.sourceUrl);
+          await m.createTable(playlistEntries);
+          await customStatement(
+            'INSERT INTO playlist_entries '
+            '(playlist_id, position, source_key, track_id) '
+            "SELECT playlist_id, position, 'local:' || track_id, track_id "
+            'FROM playlist_tracks '
+            'ORDER BY playlist_id, position, track_id',
+          );
+          await customStatement('DROP TABLE playlist_tracks');
         }
       }
     },
@@ -860,23 +915,43 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  /// Persists a manual playlist arrange. Only rows that are still members are
-  /// touched; unknown ids are ignored.
+  /// Persists a manual playlist arrange by entry id. Only rows that are still
+  /// members are touched; unknown ids are ignored.
+  Future<void> reorderPlaylistEntries(
+    int playlistId,
+    List<int> orderedEntryIds,
+  ) async {
+    if (orderedEntryIds.isEmpty) return;
+    await transaction(() async {
+      for (var i = 0; i < orderedEntryIds.length; i++) {
+        await (update(playlistEntries)..where(
+              (pe) =>
+                  pe.playlistId.equals(playlistId) &
+                  pe.id.equals(orderedEntryIds[i]),
+            ))
+            .write(PlaylistEntriesCompanion(position: Value(i)));
+      }
+    });
+  }
+
+  /// Local-track compatibility wrapper used by older call sites/tests.
   Future<void> reorderPlaylistTracks(
     int playlistId,
     List<int> orderedTrackIds,
   ) async {
     if (orderedTrackIds.isEmpty) return;
-    await transaction(() async {
-      for (var i = 0; i < orderedTrackIds.length; i++) {
-        await (update(playlistTracks)..where(
-              (pt) =>
-                  pt.playlistId.equals(playlistId) &
-                  pt.trackId.equals(orderedTrackIds[i]),
-            ))
-            .write(PlaylistTracksCompanion(position: Value(i)));
-      }
-    });
+    final rows = await (select(
+      playlistEntries,
+    )..where((pe) => pe.playlistId.equals(playlistId))).get();
+    final byTrack = <int, int>{
+      for (final row in rows)
+        if (row.trackId != null) row.trackId!: row.id,
+    };
+    final orderedIds = orderedTrackIds
+        .map((id) => byTrack[id])
+        .whereType<int>()
+        .toList(growable: false);
+    await reorderPlaylistEntries(playlistId, orderedIds);
   }
 
   Future<void> setPlaylistCover(int id, String? path) {
@@ -887,8 +962,8 @@ class AppDatabase extends _$AppDatabase {
 
   // ── M8b: playlists ──────────────────────────────────────────────────────
 
-  /// Playlists tab: every playlist plus its member count, in the tab's sort
-  /// order. The LEFT JOIN keeps empty playlists (count 0).
+  /// Playlists tab: every playlist plus its visible member count, in the
+  /// tab's sort order. The LEFT JOIN keeps empty playlists (count 0).
   Stream<List<PlaylistWithCount>> watchPlaylists({required LibrarySort sort}) {
     final order = switch (sort) {
       LibrarySort.newest => 'p.created_at_ms DESC',
@@ -900,11 +975,15 @@ class AppDatabase extends _$AppDatabase {
     };
     return customSelect(
       'SELECT p.id AS id, p.name AS name, p.created_at_ms AS created_at_ms, '
-      'p.cover_path AS cover_path, COUNT(pt.track_id) AS cnt '
+      'p.cover_path AS cover_path, p.source_url AS source_url, '
+      'COALESCE(SUM(CASE WHEN pe.id IS NULL THEN 0 '
+      'WHEN pe.track_id IS NULL OR (t.is_deleted = 0 AND t.is_user_hidden = 0) '
+      'THEN 1 ELSE 0 END), 0) AS cnt '
       'FROM playlists AS p '
-      'LEFT JOIN playlist_tracks AS pt ON pt.playlist_id = p.id '
+      'LEFT JOIN playlist_entries AS pe ON pe.playlist_id = p.id '
+      'LEFT JOIN tracks AS t ON t.id = pe.track_id '
       'GROUP BY p.id ORDER BY $order',
-      readsFrom: {playlists, playlistTracks},
+      readsFrom: {playlists, playlistEntries, tracks},
     ).watch().map((rows) => rows.map(_readPlaylistWithCount).toList());
   }
 
@@ -915,41 +994,81 @@ class AppDatabase extends _$AppDatabase {
         createdAtMs: row.read<int>('created_at_ms'),
         count: row.read<int>('cnt'),
         coverPath: row.readNullable<String>('cover_path'),
+        sourceUrl: row.readNullable<String>('source_url'),
       );
 
-  /// One playlist's members in add order — the detail screen's feed.
-  /// Soft-deleted tracks drop out; hidden ones stay (the user added them
-  /// on purpose, Lark keeps them too).
-  Stream<List<Track>> watchPlaylistTracks(int playlistId) {
+  /// One playlist's unified local/online rows in display order — the detail
+  /// screen's feed. Soft-deleted and user-removed local tracks drop out;
+  /// scanner-hidden ones stay (the user added them on purpose). Online rows
+  /// always stay: they are metadata snapshots that work offline.
+  Stream<List<PlaylistEntry>> watchPlaylistEntries(int playlistId) {
     final query =
-        select(tracks).join([
-            innerJoin(
-              playlistTracks,
-              playlistTracks.trackId.equalsExp(tracks.id),
-            ),
+        select(playlistEntries).join([
+            leftOuterJoin(tracks, tracks.id.equalsExp(playlistEntries.trackId)),
           ])
           ..where(
-            playlistTracks.playlistId.equals(playlistId) &
-                tracks.isDeleted.equals(false) &
-                // M8c: a song the user removed from the library also leaves
-                // playlists (the scanner-hidden kind stays — see above).
-                tracks.isUserHidden.equals(false),
+            playlistEntries.playlistId.equals(playlistId) &
+                (playlistEntries.trackId.isNull() |
+                    (tracks.isDeleted.equals(false) &
+                        tracks.isUserHidden.equals(false))),
           )
-          ..orderBy([OrderingTerm.asc(playlistTracks.position)]);
+          ..orderBy([
+            OrderingTerm.asc(playlistEntries.position),
+            OrderingTerm.asc(playlistEntries.id),
+          ]);
     return query.watch().map(
-      (rows) => rows.map((r) => r.readTable(tracks)).toList(),
+      (rows) => rows.map((row) {
+        final entry = row.readTable(playlistEntries);
+        return PlaylistEntry(
+          id: entry.id,
+          playlistId: entry.playlistId,
+          position: entry.position,
+          sourceKey: entry.sourceKey,
+          track: row.readTableOrNull(tracks),
+          videoId: entry.videoId,
+          title: entry.title,
+          uploader: entry.uploader,
+          durationMs: entry.durationMs,
+          thumbnailUrl: entry.thumbnailUrl,
+        );
+      }).toList(),
+    );
+  }
+
+  /// Local-only compatibility feed used by older call sites/tests.
+  Stream<List<Track>> watchPlaylistTracks(int playlistId) {
+    return watchPlaylistEntries(playlistId).map(
+      (entries) => entries
+          .map((entry) => entry.track)
+          .whereType<Track>()
+          .toList(growable: false),
     );
   }
 
   /// Creates a playlist and returns its id (M8b add-songs can navigate
   /// straight into it; the tab list updates by itself through the stream).
-  Future<int> createPlaylist(String name) {
+  Future<int> createPlaylist(String name, {String? sourceUrl}) {
     return into(playlists).insert(
       PlaylistsCompanion.insert(
         name: name,
         createdAtMs: Value(DateTime.now().millisecondsSinceEpoch),
+        sourceUrl: Value(sourceUrl),
       ),
     );
+  }
+
+  /// Creates an imported (or hand-built mixed) playlist in one transaction so
+  /// a failed insert never leaves an empty playlist behind.
+  Future<int> createPlaylistWithEntries({
+    required String name,
+    String? sourceUrl,
+    required List<PlaylistEntryDraft> entries,
+  }) {
+    return transaction(() async {
+      final id = await createPlaylist(name, sourceUrl: sourceUrl);
+      await addPlaylistEntries(id, entries);
+      return id;
+    });
   }
 
   Future<void> renamePlaylist(int id, String name) {
@@ -958,47 +1077,76 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  /// Deleting a playlist takes its memberships with it (Lark cascades the
+  /// Deleting a playlist takes its entries with it (Lark cascades the
   /// `playlist_media_table` rows).
   Future<void> deletePlaylist(int id) async {
     await (delete(
-      playlistTracks,
-    )..where((pt) => pt.playlistId.equals(id))).go();
+      playlistEntries,
+    )..where((pe) => pe.playlistId.equals(id))).go();
     await (delete(playlists)..where((p) => p.id.equals(id))).go();
   }
 
-  /// Appends members that aren't already in the playlist, continuing after
-  /// the current max position. Existing members keep their spot — "Add
-  /// songs" never reshuffles (Lark behaves the same).
-  Future<void> addPlaylistTracks(int playlistId, List<int> trackIds) async {
-    if (trackIds.isEmpty) return;
+  /// Appends entries that aren't already in the playlist, continuing after
+  /// the current max position. Existing entries keep their spot — "Add
+  /// songs" never reshuffles (Lark behaves the same). Returns how many were
+  /// actually inserted.
+  Future<int> addPlaylistEntries(
+    int playlistId,
+    List<PlaylistEntryDraft> entries,
+  ) async {
+    if (entries.isEmpty) return 0;
 
     final existing = await (select(
-      playlistTracks,
-    )..where((pt) => pt.playlistId.equals(playlistId))).get();
-    final have = existing.map((e) => e.trackId).toSet();
-    final fresh = trackIds.where((id) => !have.contains(id)).toList();
-    if (fresh.isEmpty) return;
+      playlistEntries,
+    )..where((pe) => pe.playlistId.equals(playlistId))).get();
+    final have = existing.map((e) => e.sourceKey).toSet();
+    final fresh = <PlaylistEntryDraft>[];
+    for (final entry in entries) {
+      if (have.add(entry.sourceKey)) fresh.add(entry);
+    }
+    if (fresh.isEmpty) return 0;
 
     var pos = existing.isEmpty
         ? 0
-        : existing.map((e) => e.position).reduce((a, b) => a > b ? a : b);
+        : existing.map((e) => e.position).reduce((a, b) => a > b ? a : b) + 1;
 
     await batch((b) {
-      b.insertAll(playlistTracks, [
-        for (final trackId in fresh)
-          PlaylistTracksCompanion.insert(
+      b.insertAll(playlistEntries, [
+        for (final entry in fresh)
+          PlaylistEntriesCompanion.insert(
             playlistId: playlistId,
-            trackId: trackId,
-            position: Value(++pos),
+            position: Value(pos++),
+            sourceKey: entry.sourceKey,
+            trackId: Value(entry.trackId),
+            videoId: Value(entry.videoId),
+            title: Value(entry.title),
+            uploader: Value(entry.uploader),
+            durationMs: Value(entry.durationMs),
+            thumbnailUrl: Value(entry.thumbnailUrl),
           ),
       ]);
     });
+    return fresh.length;
   }
 
+  Future<int> addPlaylistTracks(int playlistId, List<int> trackIds) {
+    return addPlaylistEntries(playlistId, [
+      for (final trackId in trackIds) PlaylistEntryDraft.local(trackId),
+    ]);
+  }
+
+  Future<void> removePlaylistEntry(int playlistId, int entryId) {
+    return (delete(playlistEntries)..where(
+          (pe) => pe.playlistId.equals(playlistId) & pe.id.equals(entryId),
+        ))
+        .go();
+  }
+
+  /// Local-track compatibility wrapper: removes every local row for [trackId].
   Future<void> removePlaylistTrack(int playlistId, int trackId) {
-    return (delete(playlistTracks)..where(
-          (pt) => pt.playlistId.equals(playlistId) & pt.trackId.equals(trackId),
+    return (delete(playlistEntries)..where(
+          (pe) =>
+              pe.playlistId.equals(playlistId) & pe.trackId.equals(trackId),
         ))
         .go();
   }
@@ -1195,6 +1343,7 @@ class PlaylistWithCount {
     required this.createdAtMs,
     required this.count,
     this.coverPath,
+    this.sourceUrl,
   });
 
   final int id;
@@ -1204,6 +1353,100 @@ class PlaylistWithCount {
 
   /// User-chosen cover copied into app storage, or null for the fallback.
   final String? coverPath;
+
+  /// YouTube playlist this was imported from, or null for a hand-built list.
+  final String? sourceUrl;
+}
+
+/// One unified playlist row. Local entries carry the joined [track] (null
+/// only when the track vanished); online entries carry their cached metadata.
+class PlaylistEntry {
+  const PlaylistEntry({
+    required this.id,
+    required this.playlistId,
+    required this.position,
+    required this.sourceKey,
+    this.track,
+    this.videoId,
+    this.title = '',
+    this.uploader = '',
+    this.durationMs = 0,
+    this.thumbnailUrl,
+  });
+
+  final int id;
+  final int playlistId;
+  final int position;
+  final String sourceKey;
+
+  /// Joined library row for `local:` entries.
+  final Track? track;
+
+  /// YouTube id for `youtube:` entries.
+  final String? videoId;
+
+  final String title;
+  final String uploader;
+  final int durationMs;
+  final String? thumbnailUrl;
+
+  bool get isOnline => videoId != null && videoId!.isNotEmpty;
+
+  bool get isPlayable => track != null || isOnline;
+
+  String get displayTitle {
+    final local = track;
+    if (local != null && local.title.isNotEmpty) return local.title;
+    return title.isEmpty ? sourceKey : title;
+  }
+
+  String get displayArtist {
+    final local = track;
+    if (local != null) return local.artist;
+    return uploader;
+  }
+
+  int get displayDurationMs => track?.durationMs ?? durationMs;
+}
+
+/// DB-level input for adding one entry. Kept free of streaming types so the
+/// database layer does not depend on the online feature.
+class PlaylistEntryDraft {
+  const PlaylistEntryDraft({
+    required this.sourceKey,
+    this.trackId,
+    this.videoId,
+    this.title = '',
+    this.uploader = '',
+    this.durationMs = 0,
+    this.thumbnailUrl,
+  });
+
+  factory PlaylistEntryDraft.local(int trackId) =>
+      PlaylistEntryDraft(sourceKey: 'local:$trackId', trackId: trackId);
+
+  factory PlaylistEntryDraft.online({
+    required String videoId,
+    required String title,
+    String uploader = '',
+    int durationMs = 0,
+    String? thumbnailUrl,
+  }) => PlaylistEntryDraft(
+    sourceKey: 'youtube:$videoId',
+    videoId: videoId,
+    title: title,
+    uploader: uploader,
+    durationMs: durationMs,
+    thumbnailUrl: thumbnailUrl,
+  );
+
+  final String sourceKey;
+  final int? trackId;
+  final String? videoId;
+  final String title;
+  final String uploader;
+  final int durationMs;
+  final String? thumbnailUrl;
 }
 
 /// Aggregate numbers for the offline Listening stats screen.

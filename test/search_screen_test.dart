@@ -327,4 +327,38 @@ void main() {
 
     await _closeDb(tester);
   });
+
+  testWidgets('YouTube result ellipsis opens actions and adds to a playlist', (
+    tester,
+  ) async {
+    db = await _seededDb();
+    await db.createPlaylist('Road trip');
+    _mockMediaStore(tester);
+    await _pumpApp(tester, db);
+
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('YouTube'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'rick');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Play audio'), findsOneWidget);
+    expect(find.text('Add to playlist'), findsOneWidget);
+    expect(find.text('Copy link'), findsOneWidget);
+
+    await tester.tap(find.text('Add to playlist'));
+    await tester.pumpAndSettle();
+    expect(find.text('Road trip'), findsOneWidget);
+
+    await tester.tap(find.text('Road trip'));
+    await tester.pumpAndSettle();
+    expect(find.text('Added to Road trip'), findsOneWidget);
+
+    await _closeDb(tester);
+  });
 }

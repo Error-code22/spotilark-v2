@@ -9,11 +9,14 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'media_extractor.dart';
+import 'online_playlist.dart';
 import 'online_search.dart';
 import 'stream_resolver.dart';
 import 'yt_dlp_media_extractor.dart';
+import 'yt_dlp_online_playlist.dart';
 import 'yt_dlp_online_search.dart';
 import 'yt_extractor_media_extractor.dart';
+import 'yt_extractor_online_playlist.dart';
 import 'yt_extractor_online_search.dart';
 
 /// Android -> NewPipe on-device. Desktop -> system yt-dlp.
@@ -41,5 +44,17 @@ final onlineSearchProvider = Provider<OnlineSearch>((ref) {
   }
   throw UnsupportedError(
     'Online search is not supported on ${Platform.operatingSystem}.',
+  );
+});
+
+/// Playlist import follows the same platform split. The result is a metadata
+/// snapshot; resolution still goes through [streamResolverProvider].
+final onlinePlaylistImporterProvider = Provider<OnlinePlaylistImporter>((ref) {
+  if (Platform.isAndroid) return YtExtractorPlaylistImporter();
+  if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+    return YtDlpPlaylistImporter();
+  }
+  throw UnsupportedError(
+    'Online playlist import is not supported on ${Platform.operatingSystem}.',
   );
 });

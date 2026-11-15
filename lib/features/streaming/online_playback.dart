@@ -75,6 +75,9 @@ Future<void> playOnlineVideo(
   String videoId, {
   OnlineTrack? hint,
 }) async {
+  // A single online play replaces any in-flight progressive playlist filler.
+  ref.read(queueSessionProvider.notifier).cancel();
+
   final item = await onlineMediaItemFor(
     ref.read(streamResolverProvider),
     videoId,

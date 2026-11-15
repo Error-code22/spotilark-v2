@@ -4,6 +4,8 @@ import '../../../../core/db/app_database.dart';
 import '../../../../core/db/app_settings_store.dart';
 import '../../../../core/db/database_provider.dart';
 import '../../../../core/db/library_sort.dart';
+import '../../streaming/online_playlist.dart';
+import '../../streaming/online_search.dart';
 import 'library_repository.dart';
 import 'media_store_channel.dart';
 
@@ -372,13 +374,23 @@ final playlistsProvider = StreamProvider<List<PlaylistWithCount>>((ref) {
   return ref.watch(libraryRepositoryProvider).watchPlaylists(sort: sort);
 });
 
-/// Detail feed: one playlist's tracks in position order. autoDispose — only
-/// the open detail / add-songs screen cares.
+/// Detail feed: one playlist's local tracks in position order. Kept for
+/// callers that only care about library rows; the unified feed is
+/// [playlistEntriesProvider].
 final playlistTracksProvider = StreamProvider.autoDispose
     .family<List<Track>, int>((ref, playlistId) {
       return ref
           .watch(libraryRepositoryProvider)
           .watchPlaylistTracks(playlistId);
+    });
+
+/// Detail feed: local + online rows in display order. autoDispose — only the
+/// open detail screen cares.
+final playlistEntriesProvider = StreamProvider.autoDispose
+    .family<List<PlaylistEntry>, int>((ref, playlistId) {
+      return ref
+          .watch(libraryRepositoryProvider)
+          .watchPlaylistEntries(playlistId);
     });
 
 /// Playlist mutations (M8b). Held by a plain Provider — it's an action
@@ -393,11 +405,37 @@ class PlaylistController {
 
   /// Creates a playlist and returns its new id — null when the name is
   /// empty after trimming or the insert failed.
-  Future<int?> create(String name) async {
+  Future<int?> create(String name, {String? sourceUrl}) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return null;
     try {
-      return await _repo.createPlaylist(trimmed);
+      return await _repo.createPlaylist(trimmed, sourceUrl: sourceUrl);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Saves a fetched YouTube playlist atomically. The rows hold metadata
+  /// only; each play resolves a fresh stream URL through the 6-hour cache.
+  Future<int?> importOnlinePlaylist(OnlinePlaylist playlist) async {
+    final name = playlist.title.trim().isEmpty
+        ? 'YouTube playlist'
+        : playlist.title.trim();
+    try {
+      return await _repo.createPlaylistWithEntries(
+        name: name,
+        sourceUrl: playlist.sourceUrl,
+        entries: [
+          for (final track in playlist.tracks)
+            PlaylistEntryDraft.online(
+              videoId: track.videoId,
+              title: track.title,
+              uploader: track.uploader,
+              durationMs: track.duration.inMilliseconds,
+              thumbnailUrl: track.thumbnailUrl,
+            ),
+        ],
+      );
     } catch (_) {
       return null;
     }
@@ -421,12 +459,39 @@ class PlaylistController {
     }
   }
 
-  Future<void> addTracks(int playlistId, List<int> trackIds) async {
-    if (trackIds.isEmpty) return;
+  /// `true` = inserted, `false` = already present, `null` = write failed.
+  Future<bool?> addTracks(int playlistId, List<int> trackIds) async {
+    if (trackIds.isEmpty) return false;
     try {
-      await _repo.addPlaylistTracks(playlistId, trackIds);
+      return await _repo.addPlaylistTracks(playlistId, trackIds) > 0;
     } catch (_) {
       // Nothing added.
+      return null;
+    }
+  }
+
+  /// `true` = inserted, `false` = already present, `null` = write failed.
+  Future<bool?> addOnlineTrack(int playlistId, OnlineTrack track) async {
+    try {
+      return await _repo.addPlaylistEntries(playlistId, [
+        PlaylistEntryDraft.online(
+          videoId: track.videoId,
+          title: track.title,
+          uploader: track.uploader,
+          durationMs: track.duration.inMilliseconds,
+          thumbnailUrl: track.thumbnailUrl,
+        ),
+      ]) > 0;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> removeEntry(int playlistId, int entryId) async {
+    try {
+      await _repo.removePlaylistEntry(playlistId, entryId);
+    } catch (_) {
+      // Row stays.
     }
   }
 
@@ -435,6 +500,17 @@ class PlaylistController {
       await _repo.removePlaylistTrack(playlistId, trackId);
     } catch (_) {
       // Row stays.
+    }
+  }
+
+  Future<void> reorderEntries(
+    int playlistId,
+    List<int> orderedEntryIds,
+  ) async {
+    try {
+      await _repo.reorderPlaylistEntries(playlistId, orderedEntryIds);
+    } catch (_) {
+      // The live query still shows the last persisted order.
     }
   }
 

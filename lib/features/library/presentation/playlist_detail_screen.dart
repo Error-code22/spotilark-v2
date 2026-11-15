@@ -6,11 +6,16 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/audio/audio_handler.dart';
 import '../../../core/db/app_database.dart';
+import '../../../core/db/library_sort.dart';
 import '../../../core/platform/system_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../playback/data/playback_providers.dart';
+import '../../streaming/online_playback.dart';
+import '../../streaming/playlist_playback.dart';
+import '../../streaming/stream_models.dart';
 import '../data/library_providers.dart';
 import 'tabs/songs_tab.dart';
+import 'widgets/online_track_action_sheet.dart';
 import 'widgets/playlist_cover.dart';
 import 'widgets/playlist_dialogs.dart';
 import 'widgets/song_tile.dart';
@@ -33,9 +38,10 @@ class PlaylistDetailScreen extends ConsumerStatefulWidget {
 
 class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
   bool _arranging = false;
+  bool _starting = false;
 
   /// Optimistic order while the DB write lands; null = mirror the stream.
-  List<Track>? _arranged;
+  List<PlaylistEntry>? _arranged;
 
   @override
   Widget build(BuildContext context) {
@@ -67,8 +73,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
         }
         final playlist = found;
 
-        final tracksAsync = ref.watch(
-          playlistTracksProvider(widget.playlistId),
+        final entriesAsync = ref.watch(
+          playlistEntriesProvider(widget.playlistId),
         );
         final density = ref.watch(densityProvider);
         final palette = Theme.of(context).extension<SpotilarkPalette>();
@@ -152,167 +158,302 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
               ),
             ],
           ),
-          body: tracksAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(child: Text('Failed to load: $e')),
-            data: (tracks) {
-              final display = _displayOrder(tracks);
-              final nowPlaying = ref.watch(mediaItemProvider).value;
-              final playing = ref.watch(isPlayingProvider);
+          body: Column(
+            children: [
+              if (_starting) const LinearProgressIndicator(minHeight: 2),
+              Expanded(
+                child: entriesAsync.when(
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (e, _) => Center(child: Text('Failed to load: $e')),
+                  data: (entries) {
+                    final display = _displayOrder(entries);
+                    final playingId = ref.watch(mediaItemProvider).value?.id;
+                    final playing = ref.watch(isPlayingProvider);
 
-              final header = _PlaylistHeader(
-                playlist: playlist,
-                accent: accent,
-                onPlay: display.isEmpty ? null : () => playTracks(ref, display),
-                onShuffle: display.isEmpty
-                    ? null
-                    : () => playTracks(ref, display, shuffle: true),
-              );
+                    final header = _PlaylistHeader(
+                      playlist: playlist,
+                      accent: accent,
+                      onPlay: display.isEmpty || _starting
+                          ? null
+                          : () => unawaited(_play(display)),
+                      onShuffle: display.isEmpty || _starting
+                          ? null
+                          : () => unawaited(_play(display, shuffle: true)),
+                    );
 
-              if (display.isEmpty) {
-                return ListView(
-                  padding: EdgeInsets.only(
-                    bottom: MediaQuery.paddingOf(context).bottom + 16,
-                  ),
-                  children: [
-                    header,
-                    Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Column(
+                    if (display.isEmpty) {
+                      return ListView(
+                        padding: EdgeInsets.only(
+                          bottom: MediaQuery.paddingOf(context).bottom + 16,
+                        ),
                         children: [
-                          Icon(Icons.queue_music, size: 48, color: accent),
-                          const SizedBox(height: 16),
-                          Text(
-                            'No songs in this playlist yet.',
-                            style: Theme.of(context).textTheme.bodyLarge,
-                          ),
-                          const SizedBox(height: 16),
-                          FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: accent,
-                              foregroundColor: Colors.black,
+                          header,
+                          Padding(
+                            padding: const EdgeInsets.all(32),
+                            child: Column(
+                              children: [
+                                Icon(
+                                  Icons.queue_music,
+                                  size: 48,
+                                  color: accent,
+                                ),
+                                const SizedBox(height: 16),
+                                Text(
+                                  'No songs in this playlist yet.',
+                                  style: Theme.of(context).textTheme.bodyLarge,
+                                ),
+                                const SizedBox(height: 16),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: accent,
+                                    foregroundColor: Colors.black,
+                                  ),
+                                  onPressed: _openAddSongs,
+                                  child: const Text('Add songs'),
+                                ),
+                              ],
                             ),
-                            onPressed: _openAddSongs,
-                            child: const Text('Add songs'),
                           ),
                         ],
-                      ),
-                    ),
-                  ],
-                );
-              }
+                      );
+                    }
 
-              if (_arranging) {
-                return ReorderableListView.builder(
-                  header: header,
-                  buildDefaultDragHandles: false,
-                  padding: EdgeInsets.only(
-                    bottom: MediaQuery.paddingOf(context).bottom + 16,
-                  ),
-                  itemCount: display.length,
-                  onReorderItem: (oldIndex, newIndex) =>
-                      _onReorder(display, oldIndex, newIndex),
-                  itemBuilder: (context, index) {
-                    final track = display[index];
-                    final isCurrent =
-                        nowPlaying != null &&
-                        nowPlaying.id ==
-                            PlaybackHandler.sourceForTrackId(
-                              track.id,
-                            ).toString();
-                    return SongTile.fromTrack(
-                      track,
-                      key: ValueKey('arrange-${track.id}'),
-                      density: density,
-                      isPlaying: isCurrent,
-                      playing: playing,
-                      onTap: () => playTracks(ref, display, startIndex: index),
-                      trailing: ReorderableDragStartListener(
-                        index: index,
-                        child: const Padding(
-                          padding: EdgeInsets.all(8),
-                          child: Icon(Icons.drag_handle),
+                    if (_arranging) {
+                      return ReorderableListView.builder(
+                        header: header,
+                        buildDefaultDragHandles: false,
+                        padding: EdgeInsets.only(
+                          bottom: MediaQuery.paddingOf(context).bottom + 16,
                         ),
+                        itemCount: display.length,
+                        onReorderItem: (oldIndex, newIndex) =>
+                            _onReorder(display, oldIndex, newIndex),
+                        itemBuilder: (context, index) {
+                          final entry = display[index];
+                          return _entryTile(
+                            entry,
+                            key: ValueKey('arrange-${entry.id}'),
+                            density: density,
+                            isCurrent: _isCurrent(playingId, entry),
+                            playing: playing,
+                            onTap: () => unawaited(
+                              _play(display, startIndex: index),
+                            ),
+                            onLongPress: () =>
+                                _showEntryActions(entry, display),
+                            trailing: ReorderableDragStartListener(
+                              index: index,
+                              child: const Padding(
+                                padding: EdgeInsets.all(8),
+                                child: Icon(Icons.drag_handle),
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    }
+
+                    return ListView(
+                      padding: EdgeInsets.only(
+                        bottom: MediaQuery.paddingOf(context).bottom + 16,
                       ),
+                      children: [
+                        header,
+                        for (var i = 0; i < display.length; i++)
+                          _entryTile(
+                            display[i],
+                            density: density,
+                            isCurrent: _isCurrent(playingId, display[i]),
+                            playing: playing,
+                            onTap: () =>
+                                unawaited(_play(display, startIndex: i)),
+                            onLongPress: () =>
+                                _showEntryActions(display[i], display),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.more_vert),
+                              onPressed: () =>
+                                  _showEntryActions(display[i], display),
+                            ),
+                          ),
+                        // Lark reaches "Add songs" from the empty state and
+                        // the toolbar menu; ours also keeps a list-end row one
+                        // tap away.
+                        ListTile(
+                          leading: Container(
+                            width: density.artSize,
+                            height: density.artSize,
+                            decoration: BoxDecoration(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(Icons.add, color: accent),
+                          ),
+                          title: const Text('Add songs'),
+                          onTap: _openAddSongs,
+                        ),
+                      ],
                     );
                   },
-                );
-              }
-
-              return ListView(
-                padding: EdgeInsets.only(
-                  bottom: MediaQuery.paddingOf(context).bottom + 16,
                 ),
-                children: [
-                  header,
-                  for (var i = 0; i < display.length; i++)
-                    SongTile.fromTrack(
-                      display[i],
-                      density: density,
-                      isPlaying:
-                          nowPlaying != null &&
-                          nowPlaying.id ==
-                              PlaybackHandler.sourceForTrackId(
-                                display[i].id,
-                              ).toString(),
-                      playing: playing,
-                      onTap: () => playTracks(ref, display, startIndex: i),
-                      onLongPress: () => showTrackActionSheet(
-                        context,
-                        ref,
-                        display[i],
-                        playlistId: widget.playlistId,
-                        showRemoveFromPlaylist: true,
-                      ),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.more_vert),
-                        onPressed: () => showTrackActionSheet(
-                          context,
-                          ref,
-                          display[i],
-                          playlistId: widget.playlistId,
-                          showRemoveFromPlaylist: true,
-                        ),
-                      ),
-                    ),
-                  // Lark reaches "Add songs" from the empty state and the
-                  // toolbar menu; ours also keeps a list-end row one tap away.
-                  ListTile(
-                    leading: Container(
-                      width: density.artSize,
-                      height: density.artSize,
-                      decoration: BoxDecoration(
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.surfaceContainerHigh,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(Icons.add, color: accent),
-                    ),
-                    title: const Text('Add songs'),
-                    onTap: _openAddSongs,
-                  ),
-                ],
-              );
-            },
+              ),
+            ],
           ),
         );
       },
     );
   }
 
-  /// Keep the optimistic order only while it still describes the same set of
-  /// tracks; an add/remove elsewhere falls back to the stream's truth.
-  List<Track> _displayOrder(List<Track> tracks) {
-    final arranged = _arranged;
-    if (arranged == null) return tracks;
-    if (arranged.length != tracks.length) return tracks;
-    final ids = tracks.map((t) => t.id).toSet();
-    if (!arranged.every((t) => ids.contains(t.id))) return tracks;
-    return arranged;
+  /// One row in the mixed list. Local entries reuse [SongTile]'s library
+  /// layout; online entries paint the cached thumbnail in the same square so
+  /// the list never jumps between row shapes.
+  Widget _entryTile(
+    PlaylistEntry entry, {
+    Key? key,
+    required ListDensity density,
+    required bool isCurrent,
+    required bool playing,
+    required VoidCallback onTap,
+    required VoidCallback onLongPress,
+    Widget? trailing,
+  }) {
+    final track = entry.track;
+    if (track != null) {
+      return SongTile.fromTrack(
+        track,
+        key: key,
+        density: density,
+        isPlaying: isCurrent,
+        playing: playing,
+        onTap: onTap,
+        onLongPress: onLongPress,
+        trailing: trailing,
+      );
+    }
+    return SongTile(
+      key: key,
+      title: entry.displayTitle,
+      artist: entry.displayArtist,
+      durationMs: entry.displayDurationMs,
+      artUrl: entry.thumbnailUrl,
+      density: density,
+      isPlaying: isCurrent,
+      playing: playing,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      trailing: trailing,
+    );
   }
 
-  void _onReorder(List<Track> display, int oldIndex, int newIndex) {
+  bool _isCurrent(String? playingId, PlaylistEntry entry) {
+    if (playingId == null) return false;
+    final track = entry.track;
+    if (track != null) {
+      return playingId ==
+          PlaybackHandler.sourceForTrackId(track.id).toString();
+    }
+    return playingId == 'youtube:${entry.videoId}';
+  }
+
+  void _showEntryActions(PlaylistEntry entry, List<PlaylistEntry> display) {
+    final track = entry.track;
+    if (track != null) {
+      unawaited(
+        showTrackActionSheet(
+          context,
+          ref,
+          track,
+          playlistId: widget.playlistId,
+          showRemoveFromPlaylist: true,
+        ),
+      );
+      return;
+    }
+
+    final videoId = entry.videoId;
+    if (videoId == null || videoId.isEmpty) return;
+    final index = display.indexWhere((e) => e.id == entry.id);
+
+    unawaited(
+      showOnlineTrackActionSheet(
+        context,
+        videoId: videoId,
+        title: entry.displayTitle,
+        uploader: entry.displayArtist,
+        duration: Duration(milliseconds: entry.displayDurationMs),
+        thumbnailUrl: entry.thumbnailUrl,
+        onPlay: () => index < 0
+            ? playOnlineVideo(ref, videoId)
+            : _play(display, startIndex: index),
+        playlistId: widget.playlistId,
+        playlistEntryId: entry.id,
+      ),
+    );
+  }
+
+  /// Continuous playback for the whole list.
+  ///
+  /// Pure-local playlists keep using [playTracks] (one queue up front); once a
+  /// playlist contains a YouTube row, [playPlaylistEntries] resolves online
+  /// streams lazily as the queue advances.
+  Future<void> _play(
+    List<PlaylistEntry> display, {
+    int startIndex = 0,
+    bool shuffle = false,
+  }) async {
+    if (_starting || display.isEmpty) return;
+    setState(() => _starting = true);
+    try {
+      if (display.any((entry) => entry.isOnline)) {
+        await playPlaylistEntries(
+          ref,
+          display,
+          startIndex: startIndex,
+          shuffle: shuffle,
+        );
+      } else {
+        final tracks = display
+            .map((entry) => entry.track)
+            .whereType<Track>()
+            .toList(growable: false);
+        await playTracks(ref, tracks, startIndex: startIndex, shuffle: shuffle);
+      }
+    } on StreamResolutionException catch (error) {
+      _showMessage(error.message);
+    } catch (_) {
+      _showMessage('Could not start this playlist.');
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(behavior: SnackBarBehavior.floating, content: Text(message)),
+      );
+  }
+
+  /// Keep the optimistic order only while it still describes the same set of
+  /// entries; an add/remove elsewhere falls back to the stream's truth.
+  List<PlaylistEntry> _displayOrder(List<PlaylistEntry> entries) {
+    final arranged = _arranged;
+    if (arranged == null || arranged.length != entries.length) return entries;
+    final current = {for (final entry in entries) entry.id: entry};
+    final ordered = <PlaylistEntry>[];
+    for (final entry in arranged) {
+      final fresh = current[entry.id];
+      if (fresh == null) return entries;
+      ordered.add(fresh);
+    }
+    return ordered;
+  }
+
+  void _onReorder(List<PlaylistEntry> display, int oldIndex, int newIndex) {
     // `onReorderItem` already compensates for the removed row.
     final target = newIndex;
     if (target == oldIndex) return;
@@ -323,7 +464,10 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     unawaited(
       ref
           .read(playlistControllerProvider)
-          .reorder(widget.playlistId, next.map((t) => t.id).toList()),
+          .reorderEntries(
+            widget.playlistId,
+            next.map((entry) => entry.id).toList(),
+          ),
     );
   }
 

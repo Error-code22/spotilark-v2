@@ -61,6 +61,14 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// the audio is actually running on.
   Duration get position => _player.position;
 
+  /// Live queue index, or null when nothing is loaded. The progressive
+  /// playlist filler uses this to stay one or two tracks ahead instead of
+  /// resolving an entire 500-entry playlist up front.
+  int? get currentIndex => _player.currentIndex;
+
+  /// Index changes, including skip/auto-advance and queue replacement.
+  Stream<int?> get currentIndexStream => _player.currentIndexStream;
+
   /// Narrow [Stream] seam over the session's `mediaItem` subject for
   /// subscribers that must NOT be pausable by Riverpod's element-pause
   /// semantics (M8a sleep timer — it survives even when no provider

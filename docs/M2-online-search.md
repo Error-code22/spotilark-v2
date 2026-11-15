@@ -1,7 +1,8 @@
 # M2 — Online Search + Playback
 
 Status: audio search and single-track playback implemented; the library stays
-local-first.
+local-first. Multi-track online playback and playlist import are covered by
+`M10-playlists.md`.
 
 The entry point is a scoped source control in the existing Search screen, not
 a global Online/Offline mode. Local search keeps working with no network; only
@@ -72,10 +73,9 @@ uploader, duration and `artUrl`, which the player shell uses for its cover.
 
 ## Deliberately deferred
 
-- **Online queue:** tapping a result replaces the queue with that one track.
-  just_audio needs every source URL up front, so a multi-result queue would
-  require one extraction per row before the first note. Lazy online queues
-  need a resolver-aware source and are the next playback milestone.
+- **Online queue from search:** tapping a result replaces the queue with that
+  one track. Continuous mixed queues live in playlist playback instead — see
+  `M10-playlists.md`.
 - **Proactive URL refresh during long playback:** the resolver refuses URLs
   inside its 15-minute expiry margin, but it does not yet re-resolve a stream
   that expires while already playing. A failed `PlayerException` currently

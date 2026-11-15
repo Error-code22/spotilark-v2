@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/audio/audio_handler.dart';
 import '../../../core/db/app_database.dart';
@@ -9,10 +10,12 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
 import '../../library/data/library_providers.dart';
 import '../../library/presentation/tabs/songs_tab.dart';
+import '../../library/presentation/widgets/online_track_action_sheet.dart';
 import '../../library/presentation/widgets/song_tile.dart';
 import '../../library/presentation/widgets/track_action_sheet.dart';
 import '../../playback/data/playback_providers.dart';
 import '../../streaming/online_playback.dart';
+import '../../streaming/online_playlist.dart';
 import '../../streaming/online_search.dart';
 import '../../streaming/stream_models.dart';
 import '../../streaming/streaming_providers.dart';
@@ -45,6 +48,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   String? _busyVideoId;
   bool _resolvingLink = false;
+  bool _importing = false;
 
   @override
   void dispose() {
@@ -185,6 +189,73 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
   }
 
+  Future<void> _openPlaylistImport() async {
+    if (_importing) return;
+
+    final controller = TextEditingController();
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Import a YouTube playlist'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          textInputAction: TextInputAction.go,
+          decoration: const InputDecoration(
+            hintText: 'https://www.youtube.com/playlist?list=…',
+          ),
+          onSubmitted: (value) => Navigator.of(dialogContext).pop(value.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
+            child: const Text('Import'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+
+    if (raw == null || raw.isEmpty) return;
+    final url = normalizeYouTubePlaylistUrl(raw);
+    if (url == null) {
+      _showMessage('That does not look like a YouTube playlist link.');
+      return;
+    }
+
+    setState(() => _importing = true);
+    try {
+      final playlist = await ref
+          .read(onlinePlaylistImporterProvider)
+          .import(url);
+      final id = await ref
+          .read(playlistControllerProvider)
+          .importOnlinePlaylist(playlist);
+      if (!mounted) return;
+      if (id == null) {
+        _showMessage('Could not save the imported playlist.');
+        return;
+      }
+      _showMessage(
+        'Imported ${playlist.tracks.length} '
+        '${playlist.tracks.length == 1 ? 'video' : 'videos'}',
+      );
+      context.pushNamed('playlist', pathParameters: {'id': '$id'});
+    } on OnlinePlaylistException catch (error) {
+      _showMessage(error.message);
+    } catch (_) {
+      _showMessage('Could not import that playlist. Check your connection.');
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
   void _showMessage(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -251,16 +322,27 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       _onSourceChanged(selection.first),
                 ),
                 const Spacer(),
-                if (_source == _SearchSource.youtube)
+                if (_source == _SearchSource.youtube) ...[
+                  IconButton(
+                    tooltip: 'Import YouTube playlist',
+                    icon: const Icon(Icons.playlist_add),
+                    onPressed: (_resolvingLink || _importing)
+                        ? null
+                        : _openPlaylistImport,
+                  ),
                   IconButton(
                     tooltip: 'Play YouTube link',
                     icon: const Icon(Icons.add_link),
-                    onPressed: _resolvingLink ? null : _openYouTubeLink,
+                    onPressed: (_resolvingLink || _importing)
+                        ? null
+                        : _openYouTubeLink,
                   ),
+                ],
               ],
             ),
           ),
-          if (_resolvingLink) const LinearProgressIndicator(minHeight: 2),
+          if (_resolvingLink || _importing)
+            const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: _source == _SearchSource.local
                 ? _buildLocal(tracks)
@@ -375,6 +457,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               track: track,
               busy: _busyVideoId == track.videoId,
               onPlay: () => unawaited(_playOnline(track)),
+              onMore: () => showOnlineTrackActionSheet(
+                context,
+                videoId: track.videoId,
+                title: track.title,
+                uploader: track.uploader,
+                duration: track.duration,
+                thumbnailUrl: track.thumbnailUrl,
+                onPlay: () => _playOnline(track),
+              ),
             );
           },
         );
@@ -388,11 +479,13 @@ class _OnlineTrackTile extends StatelessWidget {
     required this.track,
     required this.busy,
     required this.onPlay,
+    required this.onMore,
   });
 
   final OnlineTrack track;
   final bool busy;
   final VoidCallback onPlay;
+  final VoidCallback onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -442,9 +535,9 @@ class _OnlineTrackTile extends StatelessWidget {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           : IconButton(
-              tooltip: 'Play audio',
-              icon: const Icon(Icons.play_circle_fill),
-              onPressed: onPlay,
+              tooltip: 'More',
+              icon: const Icon(Icons.more_vert),
+              onPressed: onMore,
             ),
       onTap: busy ? null : onPlay,
     );

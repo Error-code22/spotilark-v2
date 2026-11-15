@@ -26,6 +26,7 @@ class SongTile extends ConsumerWidget {
     required this.artist,
     required this.durationMs,
     this.albumId,
+    this.artUrl,
     this.density = ListDensity.medium,
     this.onTap,
     this.onLongPress,
@@ -40,6 +41,10 @@ class SongTile extends ConsumerWidget {
   final String artist;
   final int durationMs;
   final int? albumId;
+
+  /// Remote thumbnail for YouTube playlist rows. Local rows leave this null
+  /// and keep using [albumId]; a load miss falls back to the placeholder.
+  final String? artUrl;
   final ListDensity density;
   final VoidCallback? onTap;
 
@@ -122,7 +127,19 @@ class SongTile extends ConsumerWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            AlbumArt(albumId: albumId, size: artSize, borderRadius: radius),
+            if (artUrl != null && artUrl!.isNotEmpty)
+              _NetworkArt(
+                url: artUrl!,
+                size: artSize,
+                borderRadius: radius,
+                fallback: AlbumArt(
+                  albumId: albumId,
+                  size: artSize,
+                  borderRadius: radius,
+                ),
+              )
+            else
+              AlbumArt(albumId: albumId, size: artSize, borderRadius: radius),
             if (isPlaying)
               ClipRRect(
                 borderRadius: radius,
@@ -207,6 +224,38 @@ class SongTile extends ConsumerWidget {
           (duration.isEmpty
               ? null
               : Text(duration, style: Theme.of(context).textTheme.bodySmall)),
+    );
+  }
+}
+
+/// Network cover used by imported YouTube playlist rows. The fallback paints
+/// immediately, so a slow or failed thumbnail never leaves a hole in the list.
+class _NetworkArt extends StatelessWidget {
+  const _NetworkArt({
+    required this.url,
+    required this.size,
+    required this.borderRadius,
+    required this.fallback,
+  });
+
+  final String url;
+  final double size;
+  final BorderRadius borderRadius;
+  final Widget fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: Image.network(
+        url,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        loadingBuilder: (_, child, progress) =>
+            progress == null ? child : fallback,
+        errorBuilder: (_, _, _) => fallback,
+      ),
     );
   }
 }

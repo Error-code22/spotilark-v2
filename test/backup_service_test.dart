@@ -54,8 +54,22 @@ void main() {
             ),
           );
 
-      final roadTrip = await db.createPlaylist('Road trip');
-      await db.addPlaylistTracks(roadTrip, [3, 1]);
+      final roadTrip = await db.createPlaylistWithEntries(
+        name: 'Road trip',
+        sourceUrl: 'https://www.youtube.com/playlist?list=PL123456789',
+        entries: [
+          PlaylistEntryDraft.local(3),
+          PlaylistEntryDraft.online(
+            videoId: 'dQw4w9WgXcQ',
+            title: 'Online song',
+            uploader: 'Rick Astley',
+            durationMs: 213000,
+            thumbnailUrl: 'https://img.test/thumb.jpg',
+          ),
+          PlaylistEntryDraft.local(1),
+        ],
+      );
+      expect(roadTrip, greaterThan(0));
       await AppSettingsStore(db).set('settings.theme.mode', 'dark');
       await AppSettingsStore(db).set('sleep.timer', '600000');
       await AppSettingsStore(db).set('settings.notifications.asked', '1');
@@ -91,10 +105,25 @@ void main() {
 
       final playlists = await fresh.select(fresh.playlists).get();
       expect(playlists.single.name, 'Road trip');
-      final members = await (fresh.select(
-        fresh.playlistTracks,
-      )..orderBy([(pt) => OrderingTerm(expression: pt.position)])).get();
-      expect(members.map((m) => m.trackId), [3, 1]);
+      expect(
+        playlists.single.sourceUrl,
+        'https://www.youtube.com/playlist?list=PL123456789',
+      );
+      final members =
+          await (fresh.select(fresh.playlistEntries)..orderBy([
+                (pe) => OrderingTerm(expression: pe.position),
+              ]))
+              .get();
+      expect(members.map((m) => m.sourceKey), [
+        'local:3',
+        'youtube:dQw4w9WgXcQ',
+        'local:1',
+      ]);
+      final online = members[1];
+      expect(online.title, 'Online song');
+      expect(online.uploader, 'Rick Astley');
+      expect(online.durationMs, 213000);
+      expect(online.thumbnailUrl, 'https://img.test/thumb.jpg');
 
       final restoredLyric = await (fresh.select(
         fresh.trackLyrics,
@@ -139,6 +168,33 @@ void main() {
       expect((await fresh.select(fresh.playlists).get()).length, 1);
     },
   );
+
+  test('restores a pre-v10 trackIds-only backup as local entries', () async {
+    await db.applyScan([track(1, 'Alpha'), track(2, 'Bravo')]);
+
+    final json = jsonEncode({
+      'format': BackupService.format,
+      'version': 1,
+      'playlists': [
+        {
+          'name': 'Legacy',
+          'createdAtMs': 0,
+          'trackIds': [2, 1],
+        },
+      ],
+    });
+
+    final summary = await BackupService(db).restoreJson(json);
+    expect(summary.playlists, 1);
+
+    final entries =
+        await (db.select(db.playlistEntries)..orderBy([
+              (pe) => OrderingTerm(expression: pe.position),
+            ]))
+            .get();
+    expect(entries.map((e) => e.sourceKey), ['local:2', 'local:1']);
+    expect(entries.map((e) => e.trackId), [2, 1]);
+  });
 
   test('rejects foreign files and future versions', () async {
     final service = BackupService(db);

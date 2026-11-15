@@ -22,6 +22,10 @@ import 'package:spotilark/core/db/library_sort.dart';
 import 'package:spotilark/core/router/app_router.dart';
 import 'package:spotilark/features/library/presentation/playlist_detail_screen.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
+import 'package:spotilark/features/streaming/media_extractor.dart';
+import 'package:spotilark/features/streaming/stream_models.dart';
+import 'package:spotilark/features/streaming/stream_resolver.dart';
+import 'package:spotilark/features/streaming/streaming_providers.dart';
 
 late AppDatabase db;
 late _FakeHandler _handler;
@@ -31,6 +35,7 @@ class _FakeHandler implements PlaybackHandler {
   final queues = <List<MediaItem>>[];
   final starts = <int>[];
   final shuffles = <AudioServiceShuffleMode>[];
+  final added = <MediaItem>[];
 
   @override
   Future<void> setQueueAndPlay(
@@ -42,12 +47,48 @@ class _FakeHandler implements PlaybackHandler {
   }
 
   @override
+  Future<void> addToQueue(
+    List<MediaItem> items, {
+    bool playNext = false,
+  }) async {
+    added.addAll(items);
+  }
+
+  @override
   Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
     shuffles.add(shuffleMode);
   }
 
   @override
+  int? get currentIndex => null;
+
+  @override
+  Stream<int?> get currentIndexStream => const Stream.empty();
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _FakeExtractor implements MediaExtractor {
+  @override
+  Future<MediaExtraction> extract(String videoId) async {
+    return MediaExtraction(
+      videoId: videoId,
+      title: 'Online song',
+      uploader: 'Rick Astley',
+      duration: const Duration(seconds: 213),
+      fetchedAt: DateTime(2026, 1, 1),
+      audioStreams: const [
+        MediaStream(
+          url: 'https://cdn.test/audio.m4a',
+          hasAudio: true,
+          hasVideo: false,
+          mimeType: 'audio/mp4',
+          bitrateKbps: 128,
+        ),
+      ],
+    );
+  }
 }
 
 /// One MediaStore audio row as the Kotlin scanner would report it —
@@ -124,7 +165,10 @@ Future<void> _seedTracks() {
   ]);
 }
 
-Future<ProviderContainer> _pumpHost(WidgetTester tester) async {
+Future<ProviderContainer> _pumpHost(
+  WidgetTester tester, {
+  StreamResolver? resolver,
+}) async {
   // Phone-shaped surface: detail header + action buttons + rows need a
   // real device height (settings test lesson).
   tester.view.physicalSize = const Size(400, 900);
@@ -139,6 +183,7 @@ Future<ProviderContainer> _pumpHost(WidgetTester tester) async {
         (ref) => Stream<PlaybackState>.value(PlaybackState()),
       ),
       audioHandlerProvider.overrideWithValue(_handler),
+      if (resolver != null) streamResolverProvider.overrideWithValue(resolver),
     ],
   );
 
@@ -323,6 +368,69 @@ void main() {
     await tester.pumpAndSettle();
     expect(_handler.shuffles.last, AudioServiceShuffleMode.all);
     expect(tester.takeException(), isNull);
+
+    await _closeDb(tester, container);
+  });
+
+  testWidgets('mixed playlist renders online rows and queues progressively', (
+    tester,
+  ) async {
+    _mockMediaStore(tester);
+    await _seedTracks();
+    await db.createPlaylistWithEntries(
+      name: 'Road trip',
+      entries: [
+        PlaylistEntryDraft.local(1),
+        PlaylistEntryDraft.online(
+          videoId: 'dQw4w9WgXcQ',
+          title: 'Online song',
+          uploader: 'Rick Astley',
+          durationMs: 213000,
+        ),
+        PlaylistEntryDraft.local(2),
+      ],
+    );
+
+    final container = await _pumpHost(
+      tester,
+      resolver: StreamResolver(_FakeExtractor()),
+    );
+    await _openPlaylistsTab(tester);
+    await tester.tap(find.text('Road trip'));
+    await tester.pumpAndSettle();
+
+    expect(_onDetail('3 songs'), findsOneWidget);
+    expect(_onDetail('Online song'), findsOneWidget);
+    expect(_onDetail('Rick Astley'), findsOneWidget);
+
+    // The first item starts immediately; the remaining rows are resolved and
+    // appended by the progressive filler rather than queued up front.
+    await tester.tap(find.text('Play all'));
+    await tester.pumpAndSettle();
+    expect(_handler.starts.single, 0);
+    expect(_handler.queues.single, hasLength(1));
+    expect(_handler.queues.single.single.title, 'Bohemian Rhapsody');
+    expect(_handler.added.map((m) => m.title), [
+      'Online song',
+      'Dancing Queen',
+    ]);
+
+    // The online row's ellipsis exposes only the actions that work today.
+    final onlineRow = find.ancestor(
+      of: find.text('Online song'),
+      matching: find.byType(ListTile),
+    );
+    await tester.tap(
+      find.descendant(
+        of: onlineRow,
+        matching: find.byIcon(Icons.more_vert),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Play audio'), findsOneWidget);
+    expect(find.text('Add to playlist'), findsOneWidget);
+    expect(find.text('Copy link'), findsOneWidget);
+    expect(find.text('Remove from playlist'), findsOneWidget);
 
     await _closeDb(tester, container);
   });

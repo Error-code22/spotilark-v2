@@ -122,23 +122,50 @@ class LibraryRepository {
   Stream<List<PlaylistWithCount>> watchPlaylists({required LibrarySort sort}) =>
       _db.watchPlaylists(sort: sort);
 
+  Stream<List<PlaylistEntry>> watchPlaylistEntries(int playlistId) =>
+      _db.watchPlaylistEntries(playlistId);
+
   Stream<List<Track>> watchPlaylistTracks(int playlistId) =>
       _db.watchPlaylistTracks(playlistId);
 
-  Future<int> createPlaylist(String name) => _db.createPlaylist(name);
+  Future<int> createPlaylist(String name, {String? sourceUrl}) =>
+      _db.createPlaylist(name, sourceUrl: sourceUrl);
+
+  Future<int> createPlaylistWithEntries({
+    required String name,
+    String? sourceUrl,
+    required List<PlaylistEntryDraft> entries,
+  }) => _db.createPlaylistWithEntries(
+    name: name,
+    sourceUrl: sourceUrl,
+    entries: entries,
+  );
 
   Future<void> renamePlaylist(int id, String name) =>
       _db.renamePlaylist(id, name);
 
   Future<void> deletePlaylist(int id) => _db.deletePlaylist(id);
 
-  Future<void> addPlaylistTracks(int playlistId, List<int> trackIds) =>
+  Future<int> addPlaylistEntries(
+    int playlistId,
+    List<PlaylistEntryDraft> entries,
+  ) => _db.addPlaylistEntries(playlistId, entries);
+
+  Future<int> addPlaylistTracks(int playlistId, List<int> trackIds) =>
       _db.addPlaylistTracks(playlistId, trackIds);
+
+  Future<void> removePlaylistEntry(int playlistId, int entryId) =>
+      _db.removePlaylistEntry(playlistId, entryId);
 
   Future<void> removePlaylistTrack(int playlistId, int trackId) =>
       _db.removePlaylistTrack(playlistId, trackId);
 
-  /// v7 manual arrange: persist the drag order in one transaction.
+  /// Manual arrange: persist the drag order in one transaction.
+  Future<void> reorderPlaylistEntries(
+    int playlistId,
+    List<int> orderedEntryIds,
+  ) => _db.reorderPlaylistEntries(playlistId, orderedEntryIds);
+
   Future<void> reorderPlaylistTracks(int playlistId, List<int> orderedIds) =>
       _db.reorderPlaylistTracks(playlistId, orderedIds);
 

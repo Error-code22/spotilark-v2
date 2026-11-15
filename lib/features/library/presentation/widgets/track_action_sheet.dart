@@ -8,7 +8,7 @@ import '../../../../core/utils/format.dart';
 import '../../../playback/data/playback_providers.dart';
 import '../../data/library_providers.dart';
 import 'album_art.dart';
-import 'playlist_dialogs.dart';
+import 'playlist_picker.dart';
 
 /// The per-track action panel (Lark's `dialog_ope_panel`).
 ///
@@ -161,7 +161,12 @@ class _TrackActionSheetState extends ConsumerState<_TrackActionSheet> {
               label: 'Add to playlist',
               onTap: () {
                 close();
-                _showPlaylistPicker(hostContext, ref, track);
+                showPlaylistPicker(
+                  hostContext,
+                  add: (playlistId) => ref
+                      .read(playlistControllerProvider)
+                      .addTracks(playlistId, [track.id]),
+                );
               },
             ),
             if (showRemoveFromPlaylist && playlistId != null)
@@ -305,79 +310,6 @@ Future<void> _confirmHide(
         onPressed: () => ref.read(libraryRepositoryProvider).setTracksHidden([
           track.id,
         ], hidden: false),
-      ),
-    ),
-  );
-}
-
-Future<void> _showPlaylistPicker(
-  BuildContext context,
-  WidgetRef ref,
-  Track track,
-) async {
-  final playlists = ref.read(playlistsProvider).value ?? const [];
-  await showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (sheetContext) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Add to playlist',
-                style: Theme.of(sheetContext).textTheme.titleMedium,
-              ),
-            ),
-          ),
-          Flexible(
-            child: ListView.builder(
-              shrinkWrap: true,
-              itemCount: playlists.length,
-              itemBuilder: (context, index) {
-                final playlist = playlists[index];
-                return ListTile(
-                  leading: const Icon(Icons.queue_music),
-                  title: Text(playlist.name),
-                  subtitle: Text(
-                    '${playlist.count} '
-                    '${playlist.count == 1 ? 'song' : 'songs'}',
-                  ),
-                  onTap: () async {
-                    Navigator.of(sheetContext).pop();
-                    await ref.read(playlistControllerProvider).addTracks(
-                      playlist.id,
-                      [track.id],
-                    );
-                    if (context.mounted) {
-                      _snack(context, 'Added to ${playlist.name}');
-                    }
-                  },
-                );
-              },
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.add),
-            title: const Text('New playlist'),
-            onTap: () {
-              Navigator.of(sheetContext).pop();
-              showCreatePlaylistDialog(
-                context,
-                onCreated: (id) async {
-                  await ref.read(playlistControllerProvider).addTracks(id, [
-                    track.id,
-                  ]);
-                  if (context.mounted) _snack(context, 'Added to playlist');
-                },
-              );
-            },
-          ),
-          const SizedBox(height: 8),
-        ],
       ),
     ),
   );

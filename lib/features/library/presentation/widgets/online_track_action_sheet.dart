@@ -1,0 +1,243 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/format.dart';
+import '../../../streaming/online_search.dart';
+import '../../../streaming/stream_models.dart';
+import '../../data/library_providers.dart';
+import 'playlist_picker.dart';
+
+/// Per-result menu for YouTube search rows and online playlist members.
+///
+/// Only actions that work in this build are shown. "Play video" arrives with
+/// online video, and "Send to PC" with the Connect/pairing layer.
+Future<void> showOnlineTrackActionSheet(
+  BuildContext context, {
+  required String videoId,
+  required String title,
+  String uploader = '',
+  Duration duration = Duration.zero,
+  String? thumbnailUrl,
+  required Future<void> Function() onPlay,
+  int? playlistId,
+  int? playlistEntryId,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheetContext) => _OnlineTrackActionSheet(
+      hostContext: context,
+      sheetContext: sheetContext,
+      videoId: videoId,
+      title: title,
+      uploader: uploader,
+      duration: duration,
+      thumbnailUrl: thumbnailUrl,
+      onPlay: onPlay,
+      playlistId: playlistId,
+      playlistEntryId: playlistEntryId,
+    ),
+  );
+}
+
+class _OnlineTrackActionSheet extends ConsumerWidget {
+  const _OnlineTrackActionSheet({
+    required this.hostContext,
+    required this.sheetContext,
+    required this.videoId,
+    required this.title,
+    required this.uploader,
+    required this.duration,
+    required this.thumbnailUrl,
+    required this.onPlay,
+    required this.playlistId,
+    required this.playlistEntryId,
+  });
+
+  final BuildContext hostContext;
+  final BuildContext sheetContext;
+  final String videoId;
+  final String title;
+  final String uploader;
+  final Duration duration;
+  final String? thumbnailUrl;
+  final Future<void> Function() onPlay;
+  final int? playlistId;
+  final int? playlistEntryId;
+
+  OnlineTrack get _track => OnlineTrack(
+    videoId: videoId,
+    title: title,
+    uploader: uploader,
+    duration: duration,
+    thumbnailUrl: thumbnailUrl,
+  );
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final palette = theme.extension<SpotilarkPalette>();
+    final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
+    final subtitle = [
+      if (uploader.isNotEmpty) uploader,
+      if (duration > Duration.zero) formatDuration(duration),
+    ].join(' · ');
+
+    void close() => Navigator.of(sheetContext).maybePop();
+
+    return SafeArea(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ListTile(
+              leading: _Thumbnail(url: thumbnailUrl, accent: accent),
+              title: Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: subtitle.isEmpty
+                  ? null
+                  : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            const Divider(height: 1),
+            _Action(
+              icon: Icons.play_arrow,
+              label: 'Play audio',
+              onTap: () async {
+                close();
+                try {
+                  await onPlay();
+                } on StreamResolutionException catch (error) {
+                  if (hostContext.mounted) _snack(hostContext, error.message);
+                } catch (_) {
+                  if (hostContext.mounted) {
+                    _snack(
+                      hostContext,
+                      'Could not play this video. Check your connection.',
+                    );
+                  }
+                }
+              },
+            ),
+            _Action(
+              icon: Icons.playlist_add,
+              label: 'Add to playlist',
+              onTap: () {
+                close();
+                showPlaylistPicker(
+                  hostContext,
+                  add: (id) => ref
+                      .read(playlistControllerProvider)
+                      .addOnlineTrack(id, _track),
+                );
+              },
+            ),
+            _Action(
+              icon: Icons.link,
+              label: 'Copy link',
+              onTap: () async {
+                close();
+                await Clipboard.setData(
+                  ClipboardData(
+                    text: 'https://www.youtube.com/watch?v=$videoId',
+                  ),
+                );
+                if (hostContext.mounted) _snack(hostContext, 'Link copied');
+              },
+            ),
+            if (playlistId != null && playlistEntryId != null) ...[
+              const Divider(height: 1),
+              _Action(
+                icon: Icons.remove_circle_outline,
+                label: 'Remove from playlist',
+                destructive: true,
+                onTap: () async {
+                  close();
+                  await ref
+                      .read(playlistControllerProvider)
+                      .removeEntry(playlistId!, playlistEntryId!);
+                  if (hostContext.mounted) {
+                    _snack(hostContext, 'Removed from playlist');
+                  }
+                },
+              ),
+            ],
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Thumbnail extends StatelessWidget {
+  const _Thumbnail({required this.url, required this.accent});
+
+  final String? url;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      width: 48,
+      height: 48,
+      color: accent.withValues(alpha: 0.15),
+      child: Icon(Icons.music_video_outlined, color: accent, size: 22),
+    );
+    final source = url;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: source == null || source.isEmpty
+          ? fallback
+          : Image.network(
+              source,
+              width: 48,
+              height: 48,
+              fit: BoxFit.cover,
+              loadingBuilder: (_, child, progress) =>
+                  progress == null ? child : fallback,
+              errorBuilder: (_, _, _) => fallback,
+            ),
+    );
+  }
+}
+
+class _Action extends StatelessWidget {
+  const _Action({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.destructive = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool destructive;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = destructive
+        ? Theme.of(context).colorScheme.error
+        : Theme.of(context).colorScheme.onSurface;
+    return ListTile(
+      leading: Icon(icon, color: color),
+      title: Text(label, style: TextStyle(color: color)),
+      onTap: onTap,
+    );
+  }
+}
+
+void _snack(BuildContext context, String text) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(behavior: SnackBarBehavior.floating, content: Text(text)),
+    );
+}

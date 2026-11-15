@@ -11,7 +11,8 @@ import '../../../core/db/app_database.dart';
 /// What is included:
 ///  - the full track table (so playlists keep their names/artists if the
 ///    library has not been rescanned yet),
-///  - playlists with their member order,
+///  - playlists with their unified local/YouTube entries, order, imported
+///    source URL and cached online metadata,
 ///  - favorites / recents / hidden / listening counters,
 ///  - app-managed lyrics from the local `lyrics` table,
 ///  - long-form resume checkpoints (Continue listening),
@@ -20,6 +21,7 @@ import '../../../core/db/app_database.dart';
 ///
 /// Track ids are MediaStore ids. A backup is therefore a same-device restore
 /// (after an uninstall, or before a risky update), not a cross-device sync.
+/// Online entries store no signed URLs — playback re-resolves them.
 class BackupService {
   BackupService(this._db);
 
@@ -31,19 +33,20 @@ class BackupService {
   Future<String> exportJson() async {
     final trackRows = await _db.select(_db.tracks).get();
     final playlistRows = await _db.select(_db.playlists).get();
-    final memberRows =
-        await (_db.select(_db.playlistTracks)..orderBy([
-              (pt) => OrderingTerm(expression: pt.playlistId),
-              (pt) => OrderingTerm(expression: pt.position),
+    final entryRows =
+        await (_db.select(_db.playlistEntries)..orderBy([
+              (pe) => OrderingTerm(expression: pe.playlistId),
+              (pe) => OrderingTerm(expression: pe.position),
+              (pe) => OrderingTerm(expression: pe.id),
             ]))
             .get();
     final settingRows = await _db.select(_db.appSettings).get();
     final lyricRows = await _db.select(_db.trackLyrics).get();
     final resumeRows = await _db.select(_db.resumePositions).get();
 
-    final members = <int, List<int>>{};
-    for (final row in memberRows) {
-      members.putIfAbsent(row.playlistId, () => []).add(row.trackId);
+    final entries = <int, List<PlaylistEntryRow>>{};
+    for (final row in entryRows) {
+      entries.putIfAbsent(row.playlistId, () => []).add(row);
     }
 
     final payload = <String, Object?>{
@@ -57,7 +60,17 @@ class BackupService {
             'name': playlist.name,
             'createdAtMs': playlist.createdAtMs,
             'coverPath': playlist.coverPath,
-            'trackIds': members[playlist.id] ?? const <int>[],
+            'sourceUrl': playlist.sourceUrl,
+            'trackIds': [
+              for (final entry
+                  in entries[playlist.id] ?? const <PlaylistEntryRow>[])
+                if (entry.trackId != null) entry.trackId!,
+            ],
+            'entries': [
+              for (final entry
+                  in entries[playlist.id] ?? const <PlaylistEntryRow>[])
+                _entryToJson(entry),
+            ],
           },
       ],
       'lyrics': [
@@ -244,40 +257,15 @@ class BackupService {
                         DateTime.now().millisecondsSinceEpoch,
                   ),
                   coverPath: Value(_existingPath(_string(row['coverPath']))),
+                  sourceUrl: Value(_string(row['sourceUrl'])),
                 ),
               );
           restoredPlaylists++;
         }
 
-        final ids = (row['trackIds'] is List)
-            ? (row['trackIds'] as List)
-                  .map((v) => v is num ? v.toInt() : null)
-                  .whereType<int>()
-                  .toList(growable: false)
-            : const <int>[];
-        if (ids.isEmpty) continue;
-
-        final already = await (_db.select(
-          _db.playlistTracks,
-        )..where((pt) => pt.playlistId.equals(playlistId))).get();
-        final present = already.map((pt) => pt.trackId).toSet();
-        var position = already.isEmpty
-            ? 0
-            : already.map((pt) => pt.position).reduce((a, b) => a > b ? a : b) +
-                  1;
-
-        for (final trackId in ids) {
-          if (present.contains(trackId)) continue;
-          await _db
-              .into(_db.playlistTracks)
-              .insert(
-                PlaylistTracksCompanion.insert(
-                  playlistId: playlistId,
-                  trackId: trackId,
-                  position: Value(position++),
-                ),
-              );
-        }
+        final drafts = _playlistEntriesFromJson(row);
+        if (drafts.isEmpty) continue;
+        await _db.addPlaylistEntries(playlistId, drafts);
       }
 
       for (final entry in settings.entries) {
@@ -337,6 +325,65 @@ class BackupService {
     'listenedMs': track.listenedMs,
     'isHiddenSuppressed': track.isHiddenSuppressed,
   };
+
+  static Map<String, Object?> _entryToJson(PlaylistEntryRow entry) => {
+    'position': entry.position,
+    'sourceKey': entry.sourceKey,
+    'trackId': entry.trackId,
+    'videoId': entry.videoId,
+    'title': entry.title,
+    'uploader': entry.uploader,
+    'durationMs': entry.durationMs,
+    'thumbnailUrl': entry.thumbnailUrl,
+  };
+
+  /// Reads the v10 `entries` list, falling back to a pre-v10 backup's plain
+  /// `trackIds`. Positions are implicit in list order because restore appends
+  /// like the original "Add songs" flow.
+  static List<PlaylistEntryDraft> _playlistEntriesFromJson(
+    Map<String, Object?> row,
+  ) {
+    final raw = row['entries'];
+    if (raw is List && raw.isNotEmpty) {
+      final drafts = <PlaylistEntryDraft>[];
+      final seen = <String>{};
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final entry = Map<String, Object?>.fromEntries(
+          item.entries.map((e) => MapEntry(e.key.toString(), e.value)),
+        );
+
+        final trackId = _int(entry['trackId']);
+        if (trackId != null) {
+          if (seen.add('local:$trackId')) {
+            drafts.add(PlaylistEntryDraft.local(trackId));
+          }
+          continue;
+        }
+
+        final videoId = _string(entry['videoId']);
+        if (videoId == null || videoId.isEmpty) continue;
+        if (!seen.add('youtube:$videoId')) continue;
+        drafts.add(
+          PlaylistEntryDraft.online(
+            videoId: videoId,
+            title: _string(entry['title']) ?? '',
+            uploader: _string(entry['uploader']) ?? '',
+            durationMs: _int(entry['durationMs']) ?? 0,
+            thumbnailUrl: _string(entry['thumbnailUrl']),
+          ),
+        );
+      }
+      if (drafts.isNotEmpty) return drafts;
+    }
+
+    final legacy = row['trackIds'];
+    if (legacy is! List) return const [];
+    return [
+      for (final value in legacy)
+        if (value is num) PlaylistEntryDraft.local(value.toInt()),
+    ];
+  }
 
   static List<Map<String, Object?>> _listOfMaps(Object? value, String field) {
     if (value == null) return const [];

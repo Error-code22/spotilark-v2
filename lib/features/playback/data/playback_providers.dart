@@ -29,6 +29,31 @@ final mediaItemProvider = StreamProvider<MediaItem?>((ref) {
   return ref.watch(audioHandlerProvider).mediaItem;
 });
 
+/// Generation counter for the progressive online playlist queue.
+///
+/// The queue is filled in the background, one resolved stream at a time, so a
+/// new explicit play must invalidate the previous filler. Every normal play
+/// entry point calls [QueueSessionController.cancel]; `playPlaylistEntries`
+/// captures [QueueSessionController.begin] and stops when it is superseded.
+final queueSessionProvider = NotifierProvider<QueueSessionController, int>(
+  QueueSessionController.new,
+);
+
+class QueueSessionController extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  int begin() {
+    final next = state + 1;
+    state = next;
+    return next;
+  }
+
+  void cancel() => state = state + 1;
+
+  bool isCurrent(int token) => state == token;
+}
+
 /// The database row behind the current session item. Used by the player's
 /// like button and the media-info sheet; it only changes when the DB row does,
 /// never on the 4 Hz position tick.
@@ -226,6 +251,9 @@ Future<void> playTracks(
   bool shuffle = false,
 }) async {
   if (tracks.isEmpty) return;
+
+  // An explicit play replaces whatever a progressive playlist filler queued.
+  ref.read(queueSessionProvider.notifier).cancel();
 
   final handler = ref.read(audioHandlerProvider);
   await handler.setShuffleMode(
