@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/db/app_database.dart';
@@ -317,10 +319,87 @@ class VideoFolderSortController extends Notifier<LibrarySort> {
 }
 
 /// Video folders list (Lark's "Video folders" screen).
+///
+/// Hidden folders (a user choice stored as exact paths) are filtered here,
+/// not in the database query: the Videos tab, folder detail and playback all
+/// keep seeing the files, and a rescan can never erase the preference.
 final videoFoldersProvider = StreamProvider<List<VideoFolderGroup>>((ref) {
   final sort = ref.watch(videoFolderSortProvider);
-  return ref.watch(libraryRepositoryProvider).watchVideoFolders(sort: sort);
+  final hidden = ref.watch(hiddenVideoFoldersProvider);
+  return ref
+      .watch(libraryRepositoryProvider)
+      .watchVideoFolders(sort: sort)
+      .map(
+        (folders) => [
+          for (final folder in folders)
+            if (!hidden.contains(folder.path)) folder,
+        ],
+      );
 });
+
+/// Exact folder paths hidden from the "Video folders" card list.
+///
+/// Stored as a JSON `List<String>` under one `app_settings` key (which the
+/// existing backup already round-trips). A path list beats a per-track flag:
+/// scans rewrite every track row, and hiding tracks would also remove them
+/// from the Videos tab and playback.
+class HiddenVideoFoldersController extends Notifier<Set<String>> {
+  static const key = 'settings.hiddenVideoFolders';
+
+  @override
+  Set<String> build() {
+    _restore();
+    return const {};
+  }
+
+  Future<void> _restore() async {
+    try {
+      final raw = await AppSettingsStore(ref.read(databaseProvider)).get(key);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      final paths = decoded
+          .whereType<String>()
+          .where((path) => path.isNotEmpty)
+          .toSet();
+      if (paths.isNotEmpty) state = paths;
+    } catch (_) {
+      // Default (nothing hidden) stands.
+    }
+  }
+
+  void hide(String path) {
+    if (path.isEmpty || state.contains(path)) return;
+    _write({...state, path});
+  }
+
+  void show(String path) {
+    if (!state.contains(path)) return;
+    _write({...state}..remove(path));
+  }
+
+  void showAll() {
+    if (state.isEmpty) return;
+    _write(const {});
+  }
+
+  void _write(Set<String> next) {
+    state = next;
+    final sorted = next.toList()..sort();
+    try {
+      AppSettingsStore(ref.read(databaseProvider))
+          .set(key, jsonEncode(sorted))
+          .catchError((_) {});
+    } catch (_) {
+      // In-memory choice still applies for this session.
+    }
+  }
+}
+
+final hiddenVideoFoldersProvider =
+    NotifierProvider<HiddenVideoFoldersController, Set<String>>(
+      HiddenVideoFoldersController.new,
+    );
 
 /// Live videos inside one folder. autoDispose — only the open detail matters.
 final videoFolderTracksProvider = StreamProvider.autoDispose

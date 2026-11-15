@@ -11,7 +11,8 @@ import 'package:go_router/go_router.dart';
 import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/database_provider.dart';
 import 'package:spotilark/core/db/library_sort.dart';
-import 'package:spotilark/features/library/data/library_providers.dart';
+import 'package:spotilark/features/library/data/library_providers.dart'
+    show videoFolderSortProvider, hiddenVideoFoldersProvider;
 import 'package:spotilark/features/library/presentation/video_folders_screen.dart';
 
 Future<AppDatabase> _seededDb() async {
@@ -135,6 +136,39 @@ void main() {
     expect(find.text('Camera one'), findsOneWidget);
     expect(find.text('Camera two'), findsOneWidget);
     expect(find.text('Movie one'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await _closeDb(tester, db, container);
+  });
+
+  testWidgets('hiding a folder filters it from the list and restores it', (
+    tester,
+  ) async {
+    _mockThumbs(tester);
+    final db = await _seededDb();
+    final container = await _pump(tester, db);
+
+    // Both folders show initially.
+    expect(find.text('DCIM'), findsOneWidget);
+    expect(find.text('Movies'), findsOneWidget);
+
+    // Hide DCIM via the controller.
+    container
+        .read(hiddenVideoFoldersProvider.notifier)
+        .hide('/storage/emulated/0/DCIM');
+    await tester.pumpAndSettle();
+
+    expect(find.text('DCIM'), findsNothing);
+    expect(find.text('Movies'), findsOneWidget);
+
+    // Restore it.
+    container
+        .read(hiddenVideoFoldersProvider.notifier)
+        .show('/storage/emulated/0/DCIM');
+    await tester.pumpAndSettle();
+
+    expect(find.text('DCIM'), findsOneWidget);
+    expect(find.text('Movies'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await _closeDb(tester, db, container);

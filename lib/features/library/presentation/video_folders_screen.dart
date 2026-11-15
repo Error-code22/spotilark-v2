@@ -26,6 +26,11 @@ class VideoFoldersScreen extends ConsumerWidget {
         title: const Text('Video folders'),
         actions: [
           IconButton(
+            tooltip: 'Hidden folders',
+            icon: const Icon(Icons.folder_off_outlined),
+            onPressed: () => context.push('/hidden-video-folders'),
+          ),
+          IconButton(
             tooltip: 'Folders sort',
             icon: const Icon(Icons.sort),
             onPressed: () => showVideoFolderSortSheet(context),
@@ -98,13 +103,30 @@ class VideoFoldersScreen extends ConsumerWidget {
   }
 }
 
-class _VideoFolderCard extends StatelessWidget {
+class _VideoFolderCard extends ConsumerWidget {
   const _VideoFolderCard({required this.folder});
 
   final VideoFolderGroup folder;
 
+  void _hide(BuildContext context, WidgetRef ref) {
+    final controller = ref.read(hiddenVideoFoldersProvider.notifier);
+    final messenger = ScaffoldMessenger.of(context);
+    controller.hide(folder.path);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Hidden "${folder.name}"'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () => controller.show(folder.path),
+          ),
+        ),
+      );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final palette = Theme.of(context).extension<SpotilarkPalette>();
     final weak = palette?.contentWeak;
     final count = '${folder.count} ${folder.count == 1 ? 'video' : 'videos'}';

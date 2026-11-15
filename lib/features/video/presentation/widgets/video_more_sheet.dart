@@ -3,7 +3,11 @@
 // Lark lists Fit / Fill / Stretch; selecting one applies immediately and
 // closes the panel (the video itself is the feedback). Deliberately no
 // fake rows for trimming/audio tracks — v1 has neither.
-
+//
+// "Play as audio" (video background audio): feeds the video's content URI to
+// just_audio so ExoPlayer decodes its audio track and audio_service keeps it
+// playing behind the lock screen / notification while the video screen is
+// popped. No MP3 conversion needed.
 import 'package:flutter/material.dart';
 
 /// One row of the picker. Order = Lark's.
@@ -21,6 +25,7 @@ Future<void> showVideoMoreSheet(
   BuildContext context, {
   required BoxFit fit,
   required ValueChanged<BoxFit> onFit,
+  VoidCallback? onPlayAsAudio,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -31,9 +36,7 @@ Future<void> showVideoMoreSheet(
     builder: (sheetContext) {
       return SafeArea(
         top: false,
-        child: Align(
-          alignment: Alignment.bottomCenter,
-          heightFactor: 1,
+        child: SingleChildScrollView(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 520),
             child: Column(
@@ -78,6 +81,39 @@ Future<void> showVideoMoreSheet(
                         ? const Icon(Icons.check, color: Colors.white)
                         : null,
                   ),
+                if (onPlayAsAudio != null) ...[
+                  const SizedBox(height: 16),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 16, 20, 12),
+                    child: Text(
+                      'Playback',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  ListTile(
+                    key: const ValueKey('video-play-as-audio'),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      onPlayAsAudio();
+                    },
+                    leading: const Icon(
+                      Icons.audiotrack,
+                      color: Colors.white70,
+                    ),
+                    title: const Text(
+                      'Play as audio',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                    subtitle: const Text(
+                      'Keep playing audio in the background',
+                      style: TextStyle(color: Colors.white38, fontSize: 12),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
               ],
             ),

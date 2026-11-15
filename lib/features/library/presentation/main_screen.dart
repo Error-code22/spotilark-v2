@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../onboarding/data/onboarding_providers.dart';
 import '../../onboarding/presentation/onboarding_overlay.dart';
+import '../../player/presentation/player_shell.dart';
 import '../data/library_providers.dart';
 import '../data/selection_providers.dart';
 import 'sort_sheet.dart';
@@ -76,12 +77,23 @@ class _MainScreenState extends ConsumerState<MainScreen> {
     final selection = ref.watch(selectionProvider);
     final selecting = selection.isNotEmpty;
     final onboardingSeen = ref.watch(onboardingSeenProvider);
+    // Android predictive back asks THIS scope first (the shell's observer
+    // never sees a press the root route already claimed). When the shell has
+    // anything to close — full player or a sub-page — keep the press in
+    // Flutter and hand it to the shell.
+    final playerBack = PlayerShellBackScope.maybeOf(context);
+    final canCollapsePlayer = playerBack?.canGoBack ?? false;
 
     return PopScope(
-      canPop: onboardingSeen && !selecting && _index == _musicIndex,
+      canPop:
+          onboardingSeen &&
+          !selecting &&
+          _index == _musicIndex &&
+          !canCollapsePlayer,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (!onboardingSeen) return;
+        if (playerBack != null && playerBack.onBack()) return;
         if (selecting) {
           ref.read(selectionProvider.notifier).clear();
         } else {

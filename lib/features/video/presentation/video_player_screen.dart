@@ -294,9 +294,22 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     // The sheet owns the screen while open; stop the auto-hide timer so the
     // controls do not vanish behind it, and re-arm when it closes.
     _hideTimer?.cancel();
-    showVideoMoreSheet(context, fit: _fit, onFit: _setFit).whenComplete(() {
+    showVideoMoreSheet(
+      context,
+      fit: _fit,
+      onFit: _setFit,
+      onPlayAsAudio: _playAsAudio,
+    ).whenComplete(() {
       if (mounted) _restartHideTimer();
     });
+  }
+
+  /// Switch from the video engine to just_audio so the video's audio track
+  /// keeps playing in the background (lock screen / notification) after the
+  /// video screen is popped.
+  Future<void> _playAsAudio() async {
+    await playVideoAsAudio(ref, _current);
+    if (mounted) Navigator.of(context).maybePop();
   }
 
   /// Lark's double-tap zones: the 40% edges seek ∓10 s (with the arc ripple);

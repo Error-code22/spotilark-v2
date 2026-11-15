@@ -289,6 +289,37 @@ MediaItem mediaItemForTrack(Track track) {
   );
 }
 
+/// Builds a [MediaItem] whose source is a video track's content URI, so
+/// just_audio/ExoPlayer decodes the video file's audio track and
+/// audio_service keeps it playing behind the lock screen / notification.
+///
+/// No MP3 conversion or ffmpeg is needed: ExoPlayer extracts the audio
+/// track from the MP4 container directly. The full player shell renders it
+/// like a song, and popping the video screen leaves just_audio in the
+/// foreground session (the video screen only pauses music on open; it never
+/// resumes/stops it on close).
+MediaItem videoAsAudioMediaItem(Track track) {
+  return MediaItem(
+    id: 'content://media/external/video/media/${track.id}',
+    title: track.title,
+    artist: null,
+    album: null,
+    duration: track.durationMs > 0
+        ? Duration(milliseconds: track.durationMs)
+        : null,
+  );
+}
+
+/// Replaces the queue with [track]'s audio track and starts playback.
+///
+/// Call this, then pop the video screen: the video engine is disposed on
+/// exit and audio_service keeps the audio in the background notification.
+Future<void> playVideoAsAudio(WidgetRef ref, Track track) async {
+  ref.read(queueSessionProvider.notifier).cancel();
+  final handler = ref.read(audioHandlerProvider);
+  await handler.setQueueAndPlay([videoAsAudioMediaItem(track)]);
+}
+
 /// Queues [track] immediately after the current item without interrupting
 /// playback (track action sheet → Play next).
 Future<void> playNextTrack(WidgetRef ref, Track track) {

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/library/presentation/continue_listening_screen.dart';
 import '../../features/library/presentation/group_tracks_screen.dart';
+import '../../features/library/presentation/hidden_video_folders_screen.dart';
 import '../../features/library/presentation/main_screen.dart';
 import '../../features/library/presentation/media_info_screen.dart';
 import '../../features/library/presentation/playlist_detail_screen.dart';
@@ -55,6 +56,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/video-folders',
         name: 'video-folders',
         builder: (_, _) => const VideoFoldersScreen(),
+      ),
+      GoRoute(
+        path: '/hidden-video-folders',
+        name: 'hidden-video-folders',
+        builder: (_, _) => const HiddenVideoFoldersScreen(),
       ),
       GoRoute(
         path: '/video-folder',

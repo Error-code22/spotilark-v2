@@ -49,6 +49,36 @@ class PlayerShell extends ConsumerStatefulWidget {
   ConsumerState<PlayerShell> createState() => _PlayerShellState();
 }
 
+/// Exposes the shell's back wiring to routes UNDER the Navigator.
+///
+/// Android predictive back consults the root route's [PopScope] before it
+/// dispatches `didPopRoute`; with `canPop: true` the activity can finish
+/// without the shell ever seeing the press. The root host therefore reads
+/// [canGoBack] and, when set, routes back into [onBack] itself.
+class PlayerShellBackScope extends InheritedWidget {
+  const PlayerShellBackScope({
+    super.key,
+    required this.canGoBack,
+    required this.onBack,
+    required super.child,
+  });
+
+  /// True while a sub-page or the full player is open.
+  final bool canGoBack;
+
+  /// Consumes one back press. Returns true when it closed something.
+  final bool Function() onBack;
+
+  static PlayerShellBackScope? maybeOf(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<PlayerShellBackScope>();
+  }
+
+  @override
+  bool updateShouldNotify(PlayerShellBackScope oldWidget) {
+    return canGoBack != oldWidget.canGoBack || onBack != oldWidget.onBack;
+  }
+}
+
 class _PlayerShellState extends ConsumerState<PlayerShell>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   /// The morph controller. 0 = minibar, 1 = full player.
@@ -160,7 +190,13 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
   /// false hands the press onward (route pop under the player, or app exit
   /// when nothing else wants it).
   @override
-  Future<bool> didPopRoute() async {
+  Future<bool> didPopRoute() async => _handleBack();
+
+  /// Shared with [PlayerShellBackScope]: the root route defers Android back
+  /// here so predictive-back can never finish the activity while a panel or
+  /// the full player is open (the shell sits above the Navigator, so its
+  /// observer never sees a back press the root route already claimed).
+  bool _handleBack() {
     if (_lyricsOpen) {
       _lyrics.reverse();
       return true;
@@ -395,11 +431,17 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
         // 11). See didPopRoute in this State instead. The Material below is
         // required for the same reason: the queue's ListTiles need a Material
         // ancestor and no route provides one this far up the tree.
-        return Material(
-          type: MaterialType.transparency,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
+        //
+        // The scope lets the root route defer predictive back while anything
+        // here can close, so Android never finishes the activity instead.
+        return PlayerShellBackScope(
+          canGoBack: _lyricsOpen || _eqOpen || _queueOpen || _expanded,
+          onBack: _handleBack,
+          child: Material(
+            type: MaterialType.transparency,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
               // ── app content ──────────────────────────────────────────────
               // STATIC structure: the child must stay at the same element
               // position whether or not a track exists / the shell is hidden.
@@ -846,7 +888,8 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
               ],
             ],
           ),
-        );
+        ),
+      );
       },
     );
   }
@@ -1295,11 +1338,31 @@ class _MorphLayer extends ConsumerWidget {
     // top-right play button).
     final headerLeft = 96.0;
     final headerWidth = (screen.width - headerLeft - 72).clamp(0.0, 999.0);
+
+    // Detail byline: a long title may use a second line. Measure at the real
+    // detail font/width so the artist block (and the inline lyric under it)
+    // only moves when the wrap actually happens — short titles keep the
+    // original single-line layout exactly.
+    final detailTitleStyle = (theme.textTheme.titleMedium ?? const TextStyle())
+        .copyWith(fontSize: 20, fontWeight: FontWeight.w600);
+    final detailTitlePainter = TextPainter(
+      text: TextSpan(text: item.title, style: detailTitleStyle),
+      maxLines: 2,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: (screen.width - 48).clamp(1.0, double.infinity));
+    final detailTitleTwoLines =
+        detailTitlePainter.computeLineMetrics().length > 1;
+    final detailTitleHeight = detailTitleTwoLines
+        ? detailTitlePainter.height
+        : 26.0;
+    detailTitlePainter.dispose();
+
     final detailTitleRect = Rect.fromLTWH(
       24,
       detailCover.bottom + 24,
       screen.width - 48,
-      26,
+      detailTitleHeight,
     );
     final headerTitleRect = Rect.fromLTWH(
       headerLeft,
@@ -1309,7 +1372,7 @@ class _MorphLayer extends ConsumerWidget {
     );
     final detailArtistRect = Rect.fromLTWH(
       24,
-      detailCover.bottom + 54,
+      detailTitleRect.bottom + 4,
       screen.width - 48,
       18,
     );
@@ -1402,8 +1465,13 @@ class _MorphLayer extends ConsumerWidget {
                   alignment: alignment,
                   child: Text(
                     item.title,
-                    maxLines: 1,
+                    maxLines:
+                        detailTitleTwoLines && tc > 0.95 && pc < 0.05 ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
+                    textAlign:
+                        detailTitleTwoLines && tc > 0.95 && pc < 0.05
+                            ? TextAlign.center
+                            : TextAlign.start,
                     style: titleStyle,
                   ),
                 ),

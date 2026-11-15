@@ -669,7 +669,14 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _resumePendingTrackId = null;
     _flushListening();
     _lastListenPosition = position;
+    // Long-form local sources (MP3/audiobooks via content://) re-buffer on
+    // seek: pause lets ExoPlayer settle before repositioning, then resume
+    // keeps playback alive. No pause/resume for online sources — they buffer
+    // through their network loader instead.
+    final wasPlaying = _player.playing;
+    if (wasPlaying) await _player.pause();
     await _player.seek(position);
+    if (wasPlaying) await _player.play();
     _saveProgressAt(position);
   }
 
