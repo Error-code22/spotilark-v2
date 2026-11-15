@@ -151,6 +151,30 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
                 if (hostContext.mounted) _snack(hostContext, 'Link copied');
               },
             ),
+            const Divider(height: 1),
+            _Action(
+              icon: Icons.videocam,
+              label: 'Play video',
+              onTap: () {
+                close();
+                showDialog<void>(
+                  context: hostContext,
+                  builder: (dialogContext) => AlertDialog(
+                    title: const Text('Play video'),
+                    content: const Text(
+                      'Online video (MP4) playback is coming soon. '
+                      'Use "Play audio" to stream the MP3 instead.',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        child: const Text('OK'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
             if (playlistId != null && playlistEntryId != null) ...[
               const Divider(height: 1),
               _Action(

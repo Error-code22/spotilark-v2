@@ -108,21 +108,44 @@ class _VideoFolderCard extends ConsumerWidget {
 
   final VideoFolderGroup folder;
 
-  void _hide(BuildContext context, WidgetRef ref) {
-    final controller = ref.read(hiddenVideoFoldersProvider.notifier);
-    final messenger = ScaffoldMessenger.of(context);
-    controller.hide(folder.path);
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('Hidden "${folder.name}"'),
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () => controller.show(folder.path),
-          ),
+  void _showHideMenu(BuildContext context, WidgetRef ref) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Hide folder'),
+        content: Text(
+          'Hide "${folder.name}" from Video folders? Its videos stay in the '
+          'Videos tab and can be restored later.',
         ),
-      );
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              final controller =
+                  ref.read(hiddenVideoFoldersProvider.notifier);
+              controller.hide(folder.path);
+              final messenger = ScaffoldMessenger.of(context);
+              messenger
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  SnackBar(
+                    content: Text('Hidden "${folder.name}"'),
+                    action: SnackBarAction(
+                      label: 'Undo',
+                      onPressed: () => controller.show(folder.path),
+                    ),
+                  ),
+                );
+            },
+            child: const Text('Hide'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -138,7 +161,7 @@ class _VideoFolderCard extends ConsumerWidget {
         margin: EdgeInsets.zero,
         child: InkWell(
           onTap: () => context.push('/video-folder', extra: folder.path),
-          onLongPress: () => _hide(context, ref),
+          onLongPress: () => _showHideMenu(context, ref),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -181,7 +204,7 @@ class _VideoFolderCard extends ConsumerWidget {
                         size: 18,
                         color: Color(0xFF9AA0A6),
                       ),
-                      onPressed: () => _hide(context, ref),
+                      onPressed: () => _showHideMenu(context, ref),
                     ),
                     const Icon(Icons.chevron_right, size: 18),
                   ],

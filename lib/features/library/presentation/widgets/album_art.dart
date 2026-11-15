@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -82,6 +84,19 @@ class AlbumArt extends ConsumerWidget {
         : iconTile;
 
     if (imageUrl != null && imageUrl!.isNotEmpty) {
+      final uri = Uri.tryParse(imageUrl!);
+      if (uri != null && uri.scheme == 'file') {
+        return ClipRRect(
+          borderRadius: radius,
+          child: Image.file(
+            File(uri.path),
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => placeholder,
+          ),
+        );
+      }
       return ClipRRect(
         borderRadius: radius,
         child: Image.network(

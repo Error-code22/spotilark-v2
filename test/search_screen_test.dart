@@ -318,6 +318,8 @@ void main() {
 
     await tester.tap(find.text('Never Gonna Give You Up (Official Video)'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Play as audio (MP3)'));
+    await tester.pumpAndSettle();
 
     expect(_handler.queues, hasLength(1));
     final item = _handler.queues.single.single;

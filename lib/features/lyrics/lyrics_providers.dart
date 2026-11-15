@@ -5,8 +5,10 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/db/app_database.dart';
 import '../../core/db/app_settings_store.dart';
 import '../../core/db/database_provider.dart';
+import '../../../features/playback/data/playback_providers.dart';
 import 'lrc_parser.dart';
 import 'lyrics_fetcher.dart';
 import 'lyrics_store.dart';
@@ -46,41 +48,85 @@ final lyricsCacheDirProvider = FutureProvider<String?>((ref) async {
 final lyricsForTrackProvider = FutureProvider.autoDispose
     .family<LrcDocument?, String>((ref, itemId) async {
       final trackId = trackIdForItemId(itemId);
-      if (trackId == null) return null;
+      if (trackId != null) {
+        final db = ref.read(databaseProvider);
+        final track = await (db.select(
+          db.tracks,
+        )..where((t) => t.id.equals(trackId))).getSingleOrNull();
+        if (track == null) return null;
 
-      final db = ref.read(databaseProvider);
-      final track = await (db.select(
-        db.tracks,
-      )..where((t) => t.id.equals(trackId))).getSingleOrNull();
-      if (track == null) return null;
-
-      final store = ref.read(lyricsStoreProvider);
-      final stored = await store.read(trackId);
-      if (stored != null) {
-        final doc = LrcParser.parse(stored);
-        if (!doc.isEmpty) return doc;
-      }
-
-      final cacheDir = await ref.read(lyricsCacheDirProvider.future);
-      if (cacheDir != null) {
-        final legacy = await _readLyricsFile(p.join(cacheDir, '$trackId.lrc'));
-        if (legacy != null) {
-          await store.write(
-            trackId: trackId,
-            content: legacy.text,
-            source: 'legacy',
-          );
-          return legacy.document;
+        final store = ref.read(lyricsStoreProvider);
+        final stored = await store.read(trackId);
+        if (stored != null) {
+          final doc = LrcParser.parse(stored);
+          if (!doc.isEmpty) return doc;
         }
+
+        final cacheDir = await ref.read(lyricsCacheDirProvider.future);
+        if (cacheDir != null) {
+          final legacy = await _readLyricsFile(p.join(cacheDir, '$trackId.lrc'));
+          if (legacy != null) {
+            await store.write(
+              trackId: trackId,
+              content: legacy.text,
+              source: 'legacy',
+            );
+            return legacy.document;
+          }
+        }
+
+        if (track.folderPath.isNotEmpty && track.fileName.isNotEmpty) {
+          final base = p.basenameWithoutExtension(track.fileName);
+          final sidecar = await _readLyricsFile(
+            p.join(track.folderPath, '$base.lrc'),
+          );
+          if (sidecar != null) return sidecar.document;
+        }
+        return null;
       }
 
-      if (track.folderPath.isNotEmpty && track.fileName.isNotEmpty) {
-        final base = p.basenameWithoutExtension(track.fileName);
-        final sidecar = await _readLyricsFile(
-          p.join(track.folderPath, '$base.lrc'),
+      /// YouTube items have id `youtube:<videoId>` — no local track row, so
+      /// resolve lyrics from the online chain using the MediaItem's title +
+      /// uploader (artist). Respects the "Search lyrics online" setting.
+      if (itemId.startsWith('youtube:')) {
+        final onlineEnabled = ref.watch(lyricsOnlineProvider);
+        if (!onlineEnabled) return null;
+
+        final mediaItem = ref.watch(mediaItemProvider).asData?.value;
+        if (mediaItem == null || mediaItem.id != itemId) return null;
+
+        final track = Track(
+          id: 0,
+          title: mediaItem.title,
+          artist: mediaItem.artist ?? '',
+          album: '',
+          durationMs: mediaItem.duration?.inMilliseconds ?? 0,
+          sizeBytes: 0,
+          dateAddedSec: 0,
+          dateModifiedSec: 0,
+          mimeType: 'audio/mpeg',
+          isVideo: false,
+          folderPath: '',
+          fileName: '',
+          isHidden: false,
+          isUserHidden: false,
+          playCount: 0,
+          isFavorite: false,
+          favoritedAtMs: 0,
+          lastPlayedAtMs: 0,
+          listenedMs: 0,
+          isHiddenSuppressed: false,
+          isDeleted: false,
         );
-        if (sidecar != null) return sidecar.document;
+
+        final result = await ref.read(lyricsFetcherProvider).fetch(track);
+        if (result.status == LyricsFetchStatus.found &&
+            result.lrcText != null) {
+          return result.document;
+        }
+        return null;
       }
+
       return null;
     });
 

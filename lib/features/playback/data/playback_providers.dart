@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../../core/audio/audio_handler.dart';
 import '../../../core/db/app_database.dart';
@@ -298,7 +300,29 @@ MediaItem mediaItemForTrack(Track track) {
 /// like a song, and popping the video screen leaves just_audio in the
 /// foreground session (the video screen only pauses music on open; it never
 /// resumes/stops it on close).
-MediaItem videoAsAudioMediaItem(Track track) {
+///
+/// Fetches the video's MediaStore thumbnail and writes it to a temp file so
+/// the player shell can show it as cover art (via `artUri` /
+/// `extras['artUrl']`).
+Future<MediaItem> videoAsAudioMediaItem(WidgetRef ref, Track track) async {
+  final extras = <String, dynamic>{};
+
+  // Fetch the video thumbnail from MediaStore and persist it to a temp file
+  // so the player shell can display it as cover art.
+  try {
+    final channel = ref.read(mediaStoreChannelProvider);
+    final thumb = await channel.getVideoThumb(track.id);
+    if (thumb != null && thumb.isNotEmpty) {
+      final cacheDir = await getTemporaryDirectory();
+      final file = File('${cacheDir.path}/video_thumb_${track.id}.jpg');
+      await file.writeAsBytes(thumb);
+      final artUri = Uri.file(file.path);
+      extras['artUrl'] = artUri.toString();
+    }
+  } catch (_) {
+    // Thumbnail is a nicety — no cover is not a failure.
+  }
+
   return MediaItem(
     id: 'content://media/external/video/media/${track.id}',
     title: track.title,
@@ -307,6 +331,7 @@ MediaItem videoAsAudioMediaItem(Track track) {
     duration: track.durationMs > 0
         ? Duration(milliseconds: track.durationMs)
         : null,
+    extras: extras.isEmpty ? null : extras,
   );
 }
 
@@ -322,7 +347,7 @@ Future<void> playVideoAsAudio(
 }) async {
   ref.read(queueSessionProvider.notifier).cancel();
   final handler = ref.read(audioHandlerProvider);
-  await handler.setQueueAndPlay([videoAsAudioMediaItem(track)]);
+  await handler.setQueueAndPlay([await videoAsAudioMediaItem(ref, track)]);
   if (from > Duration.zero) {
     await handler.seek(from);
   }

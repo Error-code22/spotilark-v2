@@ -539,7 +539,43 @@ class _OnlineTrackTile extends StatelessWidget {
               icon: const Icon(Icons.more_vert),
               onPressed: onMore,
             ),
-      onTap: busy ? null : onPlay,
+      onTap: busy
+          ? null
+          : () => _showPlayFormatPopup(context, onPlay),
+    );
+  }
+
+  /// Ask whether to play as audio (MP3) or video (MP4). Online video
+  /// playback isn't built yet — MP4 lands a "coming soon" toast.
+  void _showPlayFormatPopup(BuildContext context, VoidCallback onPlayAudio) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Play'),
+        content: const Text('Choose how to play this YouTube track.'),
+        actions: [
+          ListTile(
+            leading: const Icon(Icons.audiotrack, size: 22),
+            title: const Text('Play as audio (MP3)'),
+            onTap: () {
+              Navigator.of(dialogContext).pop();
+              onPlayAudio();
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.videocam, size: 22),
+            title: const Text('Play video (MP4)'),
+            onTap: () {
+              Navigator.of(dialogContext).pop();
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(const SnackBar(
+                  content: Text('Video playback coming soon'),
+                ));
+            },
+          ),
+        ],
+      ),
     );
   }
 }
