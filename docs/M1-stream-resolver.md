@@ -109,3 +109,30 @@ DASH).
 3. Add the data-saver setting UI and persist the selected quality.
 4. Cookie-aware Android extraction for true 256 kbps.
 5. Bundle/locate yt-dlp for desktop release builds.
+
+## Resume-refresh (added after M1 hand-off)
+
+Signed YouTube URLs expire ~6 h. If a user pauses a stream and resumes after
+the URL has expired, playback would fail. To prevent this:
+
+- `PlaybackHandler` records `_sourceResolvedAt` whenever `setQueueAndPlay`
+  loads a new queue.
+- On `play()` after a pause, if the source is older than ~5h45m, the handler
+  calls `onRefreshSource` (supplied by `main()` via `StreamResolver`) to
+  fetch a fresh signed URL, re-opens the source via `setQueueAndPlay`, and
+  seeks back to the paused position.
+- An auto-pause timer fires at ~5h30m so the URL never expires mid-stream.
+  The user taps resume to re-resolve and continue.
+- `onAutoPaused` fires when the timer pauses playback; the UI can use it for
+  a snackbar.
+- The same tracking exists in `video_player_screen.dart` for online video
+  (no-op for now since local file paths never expire; ready when online
+  video playback is wired).
+
+### Files changed
+
+| File | Change |
+|------|--------|
+| `lib/core/audio/audio_handler.dart` | `_sourceResolvedAt`, `_pausePosition`, `_autoPauseTimer`, `onRefreshSource`/`onAutoPaused` callbacks, stale-refresh in `play()`, auto-pause in `skip*`/`stop`/`disposePlayer` |
+| `lib/main.dart` | Creates `StreamResolver`, passes `onRefreshSource` and `onAutoPaused` to `initAudioService` |
+| `lib/features/video/presentation/video_player_screen.dart` | `_sourceResolvedAt`, `_pausePosition`, `_currentPath`, auto-pause timer, stale-refresh on resume |
