@@ -21,6 +21,22 @@ class OnlineTrack {
   final String uploader;
   final Duration duration;
   final String? thumbnailUrl;
+
+  OnlineTrack copyWith({
+    String? videoId,
+    String? title,
+    String? uploader,
+    Duration? duration,
+    String? thumbnailUrl,
+  }) {
+    return OnlineTrack(
+      videoId: videoId ?? this.videoId,
+      title: title ?? this.title,
+      uploader: uploader ?? this.uploader,
+      duration: duration ?? this.duration,
+      thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+    );
+  }
 }
 
 /// Backend interface for online search. Android uses NewPipe through

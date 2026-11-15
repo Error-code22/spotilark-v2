@@ -18,6 +18,7 @@ import '../../streaming/online_playback.dart';
 import '../../streaming/online_playlist.dart';
 import '../../streaming/online_search.dart';
 import '../../streaming/stream_models.dart';
+import '../../video/presentation/video_player_screen.dart';
 import '../../streaming/streaming_providers.dart';
 import '../data/song_search.dart';
 
@@ -457,6 +458,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               track: track,
               busy: _busyVideoId == track.videoId,
               onPlay: () => unawaited(_playOnline(track)),
+              onPlayVideo: () =>
+                  context.push('/video', extra: VideoArgs(
+                    videos: const [],
+                    initialIndex: 0,
+                    onlineVideoId: track.videoId,
+                  )),
               onMore: () => showOnlineTrackActionSheet(
                 context,
                 videoId: track.videoId,
@@ -479,12 +486,14 @@ class _OnlineTrackTile extends StatelessWidget {
     required this.track,
     required this.busy,
     required this.onPlay,
+    required this.onPlayVideo,
     required this.onMore,
   });
 
   final OnlineTrack track;
   final bool busy;
   final VoidCallback onPlay;
+  final VoidCallback onPlayVideo;
   final VoidCallback onMore;
 
   @override
@@ -541,13 +550,16 @@ class _OnlineTrackTile extends StatelessWidget {
             ),
       onTap: busy
           ? null
-          : () => _showPlayFormatPopup(context, onPlay),
+          : () => _showPlayFormatPopup(context, onPlay, onPlayVideo),
     );
   }
 
-  /// Ask whether to play as audio (MP3) or video (MP4). Online video
-  /// playback isn't built yet — MP4 lands a "coming soon" toast.
-  void _showPlayFormatPopup(BuildContext context, VoidCallback onPlayAudio) {
+  /// Ask whether to play as audio (MP3) or video (MP4).
+  void _showPlayFormatPopup(
+    BuildContext context,
+    VoidCallback onPlayAudio,
+    VoidCallback onPlayVideo,
+  ) {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -567,11 +579,7 @@ class _OnlineTrackTile extends StatelessWidget {
             title: const Text('Play video (MP4)'),
             onTap: () {
               Navigator.of(dialogContext).pop();
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(const SnackBar(
-                  content: Text('Video playback coming soon'),
-                ));
+              onPlayVideo();
             },
           ),
         ],

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/format.dart';
@@ -8,6 +9,7 @@ import '../../../streaming/online_search.dart';
 import '../../../streaming/stream_models.dart';
 import '../../data/library_providers.dart';
 import 'playlist_picker.dart';
+import '../../../video/presentation/video_player_screen.dart';
 
 /// Per-result menu for YouTube search rows and online playlist members.
 ///
@@ -157,22 +159,11 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
               label: 'Play video',
               onTap: () {
                 close();
-                showDialog<void>(
-                  context: hostContext,
-                  builder: (dialogContext) => AlertDialog(
-                    title: const Text('Play video'),
-                    content: const Text(
-                      'Online video (MP4) playback is coming soon. '
-                      'Use "Play audio" to stream the MP3 instead.',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(),
-                        child: const Text('OK'),
-                      ),
-                    ],
-                  ),
-                );
+                hostContext.push('/video', extra: VideoArgs(
+                  videos: const [],
+                  initialIndex: 0,
+                  onlineVideoId: videoId,
+                ));
               },
             ),
             if (playlistId != null && playlistEntryId != null) ...[

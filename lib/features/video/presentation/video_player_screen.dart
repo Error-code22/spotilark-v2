@@ -23,28 +23,37 @@ import 'package:screen_brightness/screen_brightness.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/utils/format.dart';
 import '../../playback/data/playback_providers.dart';
+import '../../streaming/online_search.dart';
 import '../../streaming/stream_models.dart';
 import '../../streaming/stream_resolver.dart';
+import '../../streaming/streaming_providers.dart';
 import '../data/video_engine.dart';
 import 'widgets/video_controls.dart';
 import 'widgets/video_more_sheet.dart';
 
 /// Navigation arguments for the /video route: the Videos tab hands over its
-/// full sorted list + index so prev/next walks the tab's own order.
+/// full sorted list + index so prev/next walks the tab's own order. For online
+/// YouTube playback, pass [onlineVideoId] instead and leave [videos] empty.
 class VideoArgs {
   const VideoArgs({
     required this.videos,
     required this.initialIndex,
+    this.onlineVideoId,
     this.onStarted,
   });
 
-  /// Defensive default for hand-typed deep links (M8 will give /video an
-  /// id-based form) — the screen renders its error state instead of
-  /// crashing on an empty list.
+  /// Defensive default for hand-typed deep links — renders the error state.
   static const empty = VideoArgs(videos: [], initialIndex: 0);
 
+  /// Local videos from the library tab. Empty for online playback.
   final List<Track> videos;
+
+  /// Index into [videos] to start at. Ignored for online playback.
   final int initialIndex;
+
+  /// YouTube video id for online playback. When set, [videos] is ignored and
+  /// the screen resolves a stream URL via NewPipe / yt-dlp before opening.
+  final String? onlineVideoId;
 
   /// Fired once whenever a video is opened (first one or a prev/next move).
   /// The library grid supplies this to count plays without the player
@@ -145,11 +154,26 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   Track get _current => widget.args.videos[_index];
 
+  /// The online track being played (null for local library videos).
+  OnlineTrack? _onlineTrack;
+
   /// MediaStore DATA → absolute path, reconstructed from the scanner's
   /// folderPath/fileName (the DB deliberately stores no path column, M0).
   static String _pathFor(Track t) {
     if (t.folderPath.isEmpty || t.folderPath == '/') return '/${t.fileName}';
     return '${t.folderPath.replaceAll(RegExp(r'/+$'), '')}/${t.fileName}';
+  }
+
+  /// The title to show in controls: online track title or local track title.
+  String get _currentTitle {
+    if (_onlineTrack != null) return _onlineTrack!.title;
+    return widget.args.videos.isEmpty ? 'Video' : _current.title;
+  }
+
+  /// The YouTube video id for online playback, or null for local videos.
+  String? get _onlineVideoId {
+    if (_onlineTrack != null) return _onlineTrack!.videoId;
+    return widget.args.onlineVideoId;
   }
 
   @override
@@ -178,7 +202,18 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     _shellHidden = ref.read(shellHiddenProvider.notifier);
     _setShellHidden(true);
     _enterVideoMode();
-    if (widget.args.videos.isEmpty) {
+    if (widget.args.onlineVideoId != null) {
+      // Online YouTube video: resolve the stream URL, then open.
+      _onlineTrack = OnlineTrack(
+        videoId: widget.args.onlineVideoId!,
+        title: 'Video',
+        uploader: '',
+        duration: Duration.zero,
+        thumbnailUrl: null,
+      );
+      _openCurrent();
+      ref.read(audioHandlerProvider).pause();
+    } else if (widget.args.videos.isEmpty) {
       _error = 'No video selected';
     } else {
       _openCurrent();
@@ -233,6 +268,47 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       _position = Duration.zero;
       _duration = Duration.zero;
     });
+
+    if (widget.args.onlineVideoId != null) {
+      // Online YouTube video: resolve the stream URL, then open media_kit.
+      // Signed URLs expire ~6 h, so resolve fresh each time — never cache.
+      final resolver = ref.read(streamResolverProvider);
+      try {
+        final resolved = await resolver.resolveVideo(
+          widget.args.onlineVideoId!,
+          quality: VideoQuality.p720,
+        );
+        final video = resolved.video;
+        if (video == null) {
+          setState(() => _error = 'No playable video stream.');
+          return;
+        }
+        // Update the online track with resolved metadata.
+        _onlineTrack = _onlineTrack?.copyWith(
+          title: resolved.extraction.title.isNotEmpty
+              ? resolved.extraction.title
+              : _onlineTrack!.title,
+          uploader: resolved.extraction.uploader.isNotEmpty
+              ? resolved.extraction.uploader
+              : _onlineTrack!.uploader,
+          duration: resolved.extraction.duration > Duration.zero
+              ? resolved.extraction.duration
+              : _onlineTrack!.duration,
+          thumbnailUrl: resolved.extraction.thumbnailUrl,
+        );
+        _sourceResolvedAt = DateTime.now();
+        _currentPath = video.url;
+        await _engine.open(video.url);
+        _startAutoPauseTimer();
+      } on StreamResolutionException catch (e) {
+        setState(() => _error = e.message);
+      } catch (e) {
+        setState(() => _error = 'Could not resolve video stream.');
+      }
+      return;
+    }
+
+    // Local library video.
     // Videos now count toward "Most played" too (the Video folders sheet and
     // the media-info sheet both read playCount). Recents/stats filter videos
     // out, so this cannot pollute the music smart lists. Retry after an open
@@ -266,11 +342,34 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   /// Re-resolves the current online video's stream URL, reopens the engine,
   /// and seeks back to the paused position. Local files are never refreshed
-  /// (their paths never expire). Online video playback is not yet built, so
-  /// this is a no-op until a URL-based source is wired in.
+  /// (their paths never expire).
   Future<void> _refreshVideoSource() async {
-    // Online video is not yet built; local file paths never expire.
-    return;
+    final videoId = _onlineVideoId;
+    if (videoId == null || videoId.isEmpty) return;
+
+    _pausePosition = _engine.position;
+
+    try {
+      final resolver = ref.read(streamResolverProvider);
+      final resolved = await resolver.resolveVideo(videoId);
+      final video = resolved.video;
+      if (video == null) return;
+
+      _sourceResolvedAt = DateTime.now();
+      _currentPath = video.url;
+      await _engine.open(video.url);
+
+      if (_pausePosition != null && _pausePosition! > Duration.zero) {
+        await _engine.seek(_pausePosition!);
+      } else {
+        await _engine.play();
+      }
+
+      _startAutoPauseTimer();
+    } catch (e) {
+      // Refresh failed — try playing with what we have.
+      _engine.play();
+    }
   }
 
   /// Starts the auto-pause timer. Fires at ~5 h 30 m so the signed URL never
@@ -560,7 +659,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
             child: IgnorePointer(
               ignoring: !_controlsVisible || _error != null,
               child: VideoControlsOverlay(
-                title: widget.args.videos.isEmpty ? 'Video' : _current.title,
+                title: _currentTitle,
                 position: _position,
                 duration: _duration,
                 isPlaying: _isPlaying,
