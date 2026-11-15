@@ -208,15 +208,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     _enterVideoMode();
     // Restore persisted video quality before opening.
     _videoQuality = ref.read(videoQualityProvider);
-    if (widget.args.videos.isEmpty) {
-      _error = widget.args.onlineVideoId != null
-          ? 'Online video playback coming soon.'
-          : 'No video selected';
+    if (widget.args.videos.isEmpty && widget.args.onlineVideoId == null) {
+      _error = 'No video selected';
     } else {
       _openCurrent();
-      // Lark: opening the video player silences the music player first.
-      // Not resumed on exit — Lark behaviour (the predecessor's auto-resume
-      // was its own choice, not Lark's).
       ref.read(audioHandlerProvider).pause();
     }
     _restartHideTimer();
