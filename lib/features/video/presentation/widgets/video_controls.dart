@@ -209,7 +209,7 @@ class VideoControlsOverlay extends StatelessWidget {
                   child: Row(
                     children: [
                       Text(
-                        formatDuration(position),
+                        formatClockHms(position),
                         key: const ValueKey('video-position'),
                         style: const TextStyle(
                           color: Colors.white,
@@ -253,7 +253,7 @@ class VideoControlsOverlay extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        formatDuration(duration),
+                        formatDurationHms(duration),
                         key: const ValueKey('video-total'),
                         style: const TextStyle(
                           color: Colors.white,

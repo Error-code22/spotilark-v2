@@ -8,6 +8,7 @@ import '../../../../core/db/database_provider.dart';
 import '../../../../core/db/library_sort.dart';
 import '../../streaming/online_playlist.dart';
 import '../../streaming/online_search.dart';
+import '../../streaming/stream_models.dart';
 import 'library_repository.dart';
 import 'media_store_channel.dart';
 
@@ -399,6 +400,46 @@ class HiddenVideoFoldersController extends Notifier<Set<String>> {
 final hiddenVideoFoldersProvider =
     NotifierProvider<HiddenVideoFoldersController, Set<String>>(
       HiddenVideoFoldersController.new,
+    );
+
+/// Video quality for online YouTube playback. Stored as `settings.videoQuality`
+/// (one of the `VideoQuality` names) so it survives restarts and is applied
+/// every time an online video is opened. Defaults to 720p.
+class VideoQualityController extends Notifier<VideoQuality> {
+  static const key = 'settings.videoQuality';
+
+  @override
+  VideoQuality build() {
+    _restore();
+    return VideoQuality.p720;
+  }
+
+  Future<void> _restore() async {
+    try {
+      final raw = await AppSettingsStore(ref.read(databaseProvider)).get(key);
+      if (raw == null || raw.isEmpty) return;
+      final quality = VideoQuality.values.asNameMap()[raw];
+      if (quality != null) state = quality;
+    } catch (_) {
+      // Default stands.
+    }
+  }
+
+  void set(VideoQuality quality) {
+    state = quality;
+    try {
+      AppSettingsStore(ref.read(databaseProvider))
+          .set(key, quality.name)
+          .catchError((_) {});
+    } catch (_) {
+      // In-memory choice still applies for this session.
+    }
+  }
+}
+
+final videoQualityProvider =
+    NotifierProvider<VideoQualityController, VideoQuality>(
+      VideoQualityController.new,
     );
 
 /// Live videos inside one folder. autoDispose — only the open detail matters.

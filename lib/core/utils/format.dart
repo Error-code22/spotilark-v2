@@ -24,6 +24,25 @@ String formatDurationMs(int millis) => formatDuration(Duration(milliseconds: mil
 String formatClock(Duration duration) =>
     duration <= Duration.zero ? '0:00' : formatDuration(duration);
 
+/// `h:mm:ss` when >= 1 hour, otherwise `m:ss`. Used by the player's time
+/// display so long narrations/videos show hours (e.g. `10:52:26` instead of
+/// `652:26`). Returns '' for zero/negative durations.
+String formatDurationHms(Duration duration) {
+  if (duration <= Duration.zero) return '';
+  final totalSeconds = duration.inSeconds;
+  final hours = totalSeconds ~/ 3600;
+  final minutes = (totalSeconds % 3600) ~/ 60;
+  final seconds = totalSeconds % 60;
+  if (hours > 0) {
+    return '$hours:${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
+  }
+  return '$minutes:${seconds.toString().padLeft(2, '0')}';
+}
+
+/// Transport-clock variant with hours: `0:00:00` at the start.
+String formatClockHms(Duration duration) =>
+    duration <= Duration.zero ? '0:00:00' : formatDurationHms(duration);
+
 /// Human total for group subtitles: "45 min" / "1 h 12 min" / "2 h".
 String formatTotalDurationMs(int millis) {
   final minutes = (millis / 60000).round();

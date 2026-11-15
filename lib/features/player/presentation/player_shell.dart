@@ -548,7 +548,9 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                 // ── the shared morph elements (cover/title/artist) ─────────
                 // ONE set of widgets lerped between mini → full → thumb rects
                 // (t = expand, p = sub-page open) — painted above the strip
-                // background, transparent to input.
+                // background, transparent to input. The inline lyric line
+                // below is wrapped in its own GestureDetector so taps pass
+                // through the morph layer to it.
                 IgnorePointer(
                   child: _MorphLayer(
                     screen: screen,
@@ -1496,7 +1498,8 @@ class _MorphLayer extends ConsumerWidget {
 
         // M5 — the inline synced lyric (`tv_lyrics_content`): part of the
         // DETAIL byline — fades out as the page opens (the compact header
-        // has no room for it).
+        // has no room for it). Full-screen lyrics are available via the
+        // lyrics-tab button in the controls.
         Positioned(
           left: 24,
           right: 24,

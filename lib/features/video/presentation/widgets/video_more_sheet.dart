@@ -8,7 +8,12 @@
 // just_audio so ExoPlayer decodes its audio track and audio_service keeps it
 // playing behind the lock screen / notification while the video screen is
 // popped. No MP3 conversion needed.
+//
+// "Quality" (online video only): re-resolves the stream at a different
+// resolution so users on mobile data can pick 360p/480p instead of 1080p.
 import 'package:flutter/material.dart';
+
+import '../../../streaming/stream_models.dart';
 
 /// One row of the picker. Order = Lark's.
 const videoFitOptions = <({String label, String hint, BoxFit fit})>[
@@ -21,11 +26,22 @@ const videoFitOptions = <({String label, String hint, BoxFit fit})>[
   ),
 ];
 
+/// Video quality choices for online playback.
+const videoQualityOptions = <(VideoQuality quality, String label)>[
+  (VideoQuality.p360, '360p'),
+  (VideoQuality.p480, '480p'),
+  (VideoQuality.p720, '720p'),
+  (VideoQuality.p1080, '1080p'),
+  (VideoQuality.best, 'Best'),
+];
+
 Future<void> showVideoMoreSheet(
   BuildContext context, {
   required BoxFit fit,
   required ValueChanged<BoxFit> onFit,
   VoidCallback? onPlayAsAudio,
+  VideoQuality? videoQuality,
+  ValueChanged<VideoQuality>? onQualityChanged,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -81,7 +97,7 @@ Future<void> showVideoMoreSheet(
                         ? const Icon(Icons.check, color: Colors.white)
                         : null,
                   ),
-                if (onPlayAsAudio != null) ...[
+                if (onPlayAsAudio != null || videoQuality != null) ...[
                   const SizedBox(height: 16),
                   const Padding(
                     padding: EdgeInsets.fromLTRB(20, 16, 20, 12),
@@ -94,25 +110,57 @@ Future<void> showVideoMoreSheet(
                       ),
                     ),
                   ),
-                  ListTile(
-                    key: const ValueKey('video-play-as-audio'),
-                    onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      onPlayAsAudio();
-                    },
-                    leading: const Icon(
-                      Icons.audiotrack,
-                      color: Colors.white70,
+                  if (onPlayAsAudio != null) ...[
+                    ListTile(
+                      key: const ValueKey('video-play-as-audio'),
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        onPlayAsAudio();
+                      },
+                      leading: const Icon(
+                        Icons.audiotrack,
+                        color: Colors.white70,
+                      ),
+                      title: const Text(
+                        'Play as audio',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                      subtitle: const Text(
+                        'Keep playing audio in the background',
+                        style: TextStyle(color: Colors.white38, fontSize: 12),
+                      ),
                     ),
-                    title: const Text(
-                      'Play as audio',
-                      style: TextStyle(color: Colors.white),
+                  ],
+                  if (videoQuality != null) ...[
+                    ListTile(
+                      key: const ValueKey('video-quality'),
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        showVideoQualityDialog(
+                          context,
+                          current: videoQuality,
+                          onChanged: onQualityChanged!,
+                        );
+                      },
+                      leading: const Icon(
+                        Icons.high_quality,
+                        color: Colors.white70,
+                      ),
+                      title: const Text(
+                        'Video quality',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                      subtitle: Text(
+                        videoQuality.label,
+                        style: TextStyle(color: Colors.white38, fontSize: 12),
+                      ),
+                      trailing: const Icon(
+                        Icons.chevron_right,
+                        color: Colors.white70,
+                        size: 18,
+                      ),
                     ),
-                    subtitle: const Text(
-                      'Keep playing audio in the background',
-                      style: TextStyle(color: Colors.white38, fontSize: 12),
-                    ),
-                  ),
+                  ],
                 ],
                 const SizedBox(height: 8),
               ],
@@ -121,5 +169,46 @@ Future<void> showVideoMoreSheet(
         ),
       );
     },
+  );
+}
+
+/// Picks a video quality for online playback.
+Future<void> showVideoQualityDialog(
+  BuildContext context, {
+  required VideoQuality current,
+  required ValueChanged<VideoQuality> onChanged,
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Video quality'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (quality, label) in videoQualityOptions)
+            ListTile(
+              key: ValueKey('video-quality-${quality.name}'),
+              title: Text(
+                label,
+                style: const TextStyle(color: Colors.white),
+              ),
+              trailing: current == quality
+                  ? const Icon(Icons.check, color: Colors.white)
+                  : null,
+              onTap: () {
+                Navigator.of(dialogContext).pop();
+                onChanged(quality);
+              },
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('Cancel'),
+        ),
+      ],
+    ),
   );
 }

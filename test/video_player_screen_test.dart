@@ -7,6 +7,8 @@
 // error overlay, orientation + shell-hidden restore on dispose.
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:spotilark/core/audio/audio_handler.dart' show PlaybackHandler;
 import 'package:spotilark/core/db/app_database.dart';
+import 'package:spotilark/core/db/database_provider.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
 import 'package:spotilark/features/video/data/video_engine.dart';
 import 'package:spotilark/features/video/presentation/video_player_screen.dart';
@@ -173,8 +176,11 @@ Future<ProviderContainer> _pumpScreen(
   int initialIndex = 0,
   void Function(int videoId)? onStarted,
 }) async {
+  final db = AppDatabase.forTesting(NativeDatabase.memory());
+  addTearDown(db.close);
   final container = ProviderContainer(
     overrides: [
+      databaseProvider.overrideWithValue(db),
       videoEngineFactoryProvider.overrideWithValue(() => engine),
       audioHandlerProvider.overrideWithValue(handler),
     ],

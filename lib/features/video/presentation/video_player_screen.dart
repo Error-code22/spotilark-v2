@@ -22,6 +22,7 @@ import 'package:screen_brightness/screen_brightness.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/utils/format.dart';
+import '../../library/data/library_providers.dart';
 import '../../playback/data/playback_providers.dart';
 import '../../streaming/online_search.dart';
 import '../../streaming/stream_models.dart';
@@ -84,6 +85,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   /// When the current video source was resolved. Signed YouTube URLs expire
   /// ~6 h; local file paths never expire.
   DateTime? _sourceResolvedAt;
+
+  /// The current video quality setting for online playback.
+  VideoQuality _videoQuality = VideoQuality.p720;
 
   /// Playback position when the user paused, so we can seek back after
   /// re-resolving an expired URL.
@@ -202,6 +206,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     _shellHidden = ref.read(shellHiddenProvider.notifier);
     _setShellHidden(true);
     _enterVideoMode();
+    // Restore persisted video quality before opening.
+    _videoQuality = ref.read(videoQualityProvider);
     if (widget.args.onlineVideoId != null) {
       // Online YouTube video: resolve the stream URL, then open.
       _onlineTrack = OnlineTrack(
@@ -224,7 +230,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     }
     _restartHideTimer();
     _sourceResolvedAt = DateTime.now();
-    _startAutoPauseTimer();
   }
 
   @override
@@ -276,7 +281,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       try {
         final resolved = await resolver.resolveVideo(
           widget.args.onlineVideoId!,
-          quality: VideoQuality.p720,
+          quality: _videoQuality,
         );
         final video = resolved.video;
         if (video == null) {
@@ -297,8 +302,16 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           thumbnailUrl: resolved.extraction.thumbnailUrl,
         );
         _sourceResolvedAt = DateTime.now();
+        // For DASH streams (video-only), libmpv needs both video + audio URLs.
+        // media_kit accepts comma-separated URIs. Prefer a muxed stream when
+        // available so only one URL is needed.
+        final audio = resolved.audio;
+        final urls = <String>[video.url];
+        if (audio != null && !video.isMuxed) {
+          urls.add(audio.url);
+        }
         _currentPath = video.url;
-        await _engine.open(video.url);
+        await _engine.open(urls.join(','));
         _startAutoPauseTimer();
       } on StreamResolutionException catch (e) {
         setState(() => _error = e.message);
@@ -351,13 +364,19 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
     try {
       final resolver = ref.read(streamResolverProvider);
-      final resolved = await resolver.resolveVideo(videoId);
+      final resolved = await resolver.resolveVideo(videoId, quality: _videoQuality);
       final video = resolved.video;
       if (video == null) return;
 
+      // For DASH streams, pass both video + audio URLs to libmpv.
+      final audio = resolved.audio;
+      final urls = <String>[video.url];
+      if (audio != null && !video.isMuxed) {
+        urls.add(audio.url);
+      }
       _sourceResolvedAt = DateTime.now();
       _currentPath = video.url;
-      await _engine.open(video.url);
+      await _engine.open(urls.join(','));
 
       if (_pausePosition != null && _pausePosition! > Duration.zero) {
         await _engine.seek(_pausePosition!);
@@ -461,9 +480,55 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       fit: _fit,
       onFit: _setFit,
       onPlayAsAudio: _playAsAudio,
+      videoQuality: _videoQuality,
+      onQualityChanged: _setVideoQuality,
     ).whenComplete(() {
       if (mounted) _restartHideTimer();
     });
+  }
+
+  /// Changes the video quality for online playback: re-resolves the stream URL
+  /// at the new quality, reopens media_kit, and seeks back to the current
+  /// position. Local files are unaffected (no online URL).
+  Future<void> _setVideoQuality(VideoQuality quality) async {
+    _videoQuality = quality;
+
+    // Persist the choice.
+    ref.read(videoQualityProvider.notifier).set(quality);
+
+    // Only re-resolve for online video sources.
+    final videoId = _onlineVideoId;
+    if (videoId == null || videoId.isEmpty) return;
+
+    _pausePosition = _engine.position;
+
+    try {
+      final resolver = ref.read(streamResolverProvider);
+      final resolved = await resolver.resolveVideo(videoId, quality: quality);
+      final video = resolved.video;
+      if (video == null) return;
+
+      _sourceResolvedAt = DateTime.now();
+      // For DASH streams, pass both video + audio URLs to libmpv.
+      final audio = resolved.audio;
+      final urls = <String>[video.url];
+      if (audio != null && !video.isMuxed) {
+        urls.add(audio.url);
+      }
+      _currentPath = video.url;
+      await _engine.open(urls.join(','));
+
+      if (_pausePosition != null && _pausePosition! > Duration.zero) {
+        await _engine.seek(_pausePosition!);
+      } else {
+        await _engine.play();
+      }
+
+      _startAutoPauseTimer();
+    } catch (e) {
+      // Quality change failed — keep playing with the current URL.
+      _engine.play();
+    }
   }
 
   /// Switch from the video engine to just_audio so the video's audio track
