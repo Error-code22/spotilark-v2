@@ -1,0 +1,264 @@
+/// Spotify playlist import support.
+///
+/// Playback is YouTube-based (NewPipe / yt-dlp), so a Spotify playlist import
+/// means: extract track names + artists from Spotify, then search YouTube for
+/// each `{artist} - {title}` to get a playable videoId. The saved snapshot is
+/// an `OnlinePlaylist` with YouTube videoIds — exactly like a YouTube import.
+///
+/// Spotify Web API requires OAuth (client ID/secret + user auth), which is
+/// out of scope for v1. Desktop uses `yt-dlp` (already a dependency) to
+/// extract Spotify playlist metadata without auth. Android has no Spotify
+/// extractor in NewPipe, so import is desktop-only there.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'online_playlist.dart';
+import 'online_search.dart';
+import 'streaming_providers.dart';
+import 'yt_dlp_media_extractor.dart' show ProcessRunner;
+
+/// Spotify playlist id pattern: 22 alphanumeric chars.
+final RegExp _spotifyPlaylistIdPattern =
+    RegExp(r'^[A-Za-z0-9]{22}$');
+
+bool isSpotifyPlaylistId(String value) =>
+    _spotifyPlaylistIdPattern.hasMatch(value.trim());
+
+/// Extracts a Spotify playlist id from a URL. Returns null for non-Spotify
+/// links or malformed ids.
+String? spotifyPlaylistIdFromUrl(String input) {
+  final trimmed = input.trim();
+  if (trimmed.isEmpty) return null;
+
+  // Bare id.
+  if (!trimmed.contains('/') && !trimmed.contains('?')) {
+    return isSpotifyPlaylistId(trimmed) ? trimmed : null;
+  }
+
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || !uri.hasScheme) return null;
+  final host = uri.host.toLowerCase();
+  if (!host.endsWith('spotify.com')) return null;
+
+  final segments = uri.pathSegments;
+  if (segments.length >= 2 && segments[0] == 'playlist') {
+    final id = segments[1];
+    if (isSpotifyPlaylistId(id)) return id;
+  }
+  return null;
+}
+
+/// Canonical Spotify playlist URL.
+String spotifyPlaylistUrl(String playlistId) =>
+    'https://open.spotify.com/playlist/$playlistId';
+
+/// Canonicalizes [input] to a Spotify playlist URL, or null when it isn't one.
+String? normalizeSpotifyPlaylistUrl(String input) {
+  final id = spotifyPlaylistIdFromUrl(input);
+  return id == null ? null : spotifyPlaylistUrl(id);
+}
+
+/// One Spotify track extracted from a playlist.
+class SpotifyTrack {
+  const SpotifyTrack({
+    required this.title,
+    required this.artist,
+    this.durationMs,
+  });
+
+  final String title;
+  final String artist;
+  final int? durationMs;
+
+  /// Best-effort YouTube search query: "Artist - Title".
+  String get searchQuery => '$artist - $title'.trim();
+}
+
+/// Desktop Spotify playlist importer via `yt-dlp`.
+///
+/// `yt-dlp` extracts Spotify playlist metadata (track names, artists,
+/// durations) without authentication. Each track is then matched to YouTube
+/// via [matchSpotifyTracksToYouTube] to obtain a playable videoId.
+class YtDlpSpotifyPlaylistImporter {
+  YtDlpSpotifyPlaylistImporter({
+    String? binary,
+    String? cookieFile,
+    this.limit = maxImportedPlaylistEntries,
+    this.timeout = const Duration(seconds: 120),
+    ProcessRunner? runner,
+  }) : _binary = binary ?? Platform.environment['SPOTILARK_YTDLP'] ?? 'yt-dlp',
+       _cookieFile = cookieFile ?? Platform.environment['SPOTILARK_COOKIES'],
+       _runner = runner ?? Process.run;
+
+  final String _binary;
+  final String? _cookieFile;
+  final int limit;
+  final Duration timeout;
+  final ProcessRunner _runner;
+
+  Future<List<SpotifyTrack>> importTracks(String url) async {
+    final playlistId = spotifyPlaylistIdFromUrl(url);
+    if (playlistId == null) {
+      throw const OnlinePlaylistException(
+        'That does not look like a Spotify playlist link.',
+      );
+    }
+    final sourceUrl = spotifyPlaylistUrl(playlistId);
+
+    final args = <String>[
+      '-J',
+      '--flat-playlist',
+      '--no-warnings',
+      '--skip-download',
+      if (_cookieFile != null) ...['--cookies', _cookieFile],
+      sourceUrl,
+    ];
+
+    final ProcessResult result;
+    try {
+      result = await _runner(_binary, args).timeout(timeout);
+    } on ProcessException catch (error) {
+      throw OnlinePlaylistException(
+        'yt-dlp could not be started. Install it or set SPOTILARK_YTDLP.',
+        error,
+      );
+    } on TimeoutException catch (error) {
+      throw OnlinePlaylistException(
+        'Spotify timed out while importing that playlist.',
+        error,
+      );
+    }
+
+    if (result.exitCode != 0) {
+      final stderr = '${result.stderr}'.trim();
+      throw OnlinePlaylistException(
+        stderr.isEmpty
+            ? 'yt-dlp exited with code ${result.exitCode}.'
+            : stderr.split('\n').first,
+      );
+    }
+
+    final stdout = '${result.stdout}'.trim();
+    if (stdout.isEmpty) {
+      throw const OnlinePlaylistException(
+        'yt-dlp returned no playlist data.',
+      );
+    }
+
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(stdout);
+    } on FormatException catch (error) {
+      throw OnlinePlaylistException('yt-dlp returned invalid JSON.', error);
+    }
+    if (decoded is! Map) {
+      throw const OnlinePlaylistException('yt-dlp returned unexpected JSON.');
+    }
+
+    return _parseTracks(
+      Map<String, dynamic>.from(decoded),
+      sourceUrl: sourceUrl,
+    );
+  }
+
+  List<SpotifyTrack> _parseTracks(
+    Map<String, dynamic> json, {
+    required String sourceUrl,
+  }) {
+    final tracks = <SpotifyTrack>[];
+    final rawEntries = json['entries'];
+    if (rawEntries is! List) return tracks;
+
+    final seen = <String>{};
+    for (final raw in rawEntries) {
+      if (tracks.length >= limit) break;
+      if (raw is! Map) continue;
+      final entry = Map<String, dynamic>.from(raw);
+
+      final title = _asString(entry['title']) ?? '';
+      if (title.isEmpty) continue;
+
+      final artist = _asString(entry['artist']) ??
+          _asString(entry['uploader']) ??
+          _asString(entry['channel']) ??
+          '';
+      final key = '$artist - $title';
+      if (seen.contains(key)) continue;
+      seen.add(key);
+
+      tracks.add(
+        SpotifyTrack(
+          title: title,
+          artist: artist,
+          durationMs: _asInt(entry['duration']),
+        ),
+      );
+    }
+    return tracks;
+  }
+}
+
+/// Resolves [spotifyTracks] to real YouTube videoIds by searching YouTube for
+/// each track's `{artist} - {title}` query.
+///
+/// Runs sequentially so we don't hammer YouTube with parallel requests. A
+/// track that doesn't match on YouTube is skipped — the playlist keeps what it
+/// can find.
+Future<List<OnlineTrack>> matchSpotifyTracksToYouTube(
+  WidgetRef ref,
+  List<SpotifyTrack> spotifyTracks, {
+  int limit = maxImportedPlaylistEntries,
+}) async {
+  final search = ref.read(onlineSearchProvider);
+  final matched = <OnlineTrack>[];
+
+  for (final track in spotifyTracks) {
+    if (matched.length >= limit) break;
+
+    try {
+      final results = await search.search(track.searchQuery);
+      final best = results.firstWhere(
+        (r) => isYouTubeVideoId(r.videoId),
+        orElse: () => OnlineTrack(videoId: '', title: ''),
+      );
+      if (best.videoId.isEmpty) continue;
+
+      matched.add(
+        OnlineTrack(
+          videoId: best.videoId,
+          title: best.title.isNotEmpty ? best.title : track.title,
+          uploader: best.uploader.isNotEmpty ? best.uploader : track.artist,
+          duration: best.duration > Duration.zero
+              ? best.duration
+              : (track.durationMs != null
+                  ? Duration(milliseconds: track.durationMs!)
+                  : Duration.zero),
+          thumbnailUrl: best.thumbnailUrl,
+        ),
+      );
+    } catch (_) {
+      // One unmatched track must not stop the import.
+      continue;
+    }
+  }
+
+  return matched;
+}
+
+int _asInt(Object? value) {
+  if (value is int) return value;
+  if (value is num) return value.round();
+  if (value is String) return int.tryParse(value) ?? 0;
+  return 0;
+}
+
+String? _asString(Object? value) {
+  if (value == null) return null;
+  final text = value.toString().trim();
+  return text.isEmpty ? null : text;
+}

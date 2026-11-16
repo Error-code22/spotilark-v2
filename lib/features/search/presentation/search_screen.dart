@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +18,7 @@ import '../../playback/data/playback_providers.dart';
 import '../../streaming/online_playback.dart';
 import '../../streaming/online_playlist.dart';
 import '../../streaming/online_search.dart';
+import '../../streaming/spotify_playlist.dart';
 import '../../streaming/stream_models.dart';
 import '../../video/presentation/video_player_screen.dart';
 import '../../streaming/streaming_providers.dart';
@@ -197,14 +199,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final raw = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Import a YouTube playlist'),
+        title: const Text('Import playlist'),
         content: TextField(
           controller: controller,
           autofocus: true,
           keyboardType: TextInputType.url,
           textInputAction: TextInputAction.go,
           decoration: const InputDecoration(
-            hintText: 'https://www.youtube.com/playlist?list=…',
+            hintText:
+                'https://open.spotify.com/playlist/… or youtube.com/playlist?list=…',
           ),
           onSubmitted: (value) => Navigator.of(dialogContext).pop(value.trim()),
         ),
@@ -224,17 +227,43 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     controller.dispose();
 
     if (raw == null || raw.isEmpty) return;
-    final url = normalizeYouTubePlaylistUrl(raw);
-    if (url == null) {
-      _showMessage('That does not look like a YouTube playlist link.');
+
+    final spotifyUrl = normalizeSpotifyPlaylistUrl(raw);
+    final youtubeUrl = normalizeYouTubePlaylistUrl(raw);
+    if (spotifyUrl == null && youtubeUrl == null) {
+      _showMessage(
+        'That does not look like a Spotify or YouTube playlist link.',
+      );
       return;
     }
 
     setState(() => _importing = true);
     try {
-      final playlist = await ref
-          .read(onlinePlaylistImporterProvider)
-          .import(url);
+      OnlinePlaylist playlist;
+      if (spotifyUrl != null) {
+        // Desktop only: extract Spotify tracks via yt-dlp, then match each to
+        // YouTube for playback.
+        if (!Platform.isWindows &&
+            !Platform.isLinux &&
+            !Platform.isMacOS) {
+          _showMessage('Spotify playlist import is desktop-only.');
+          return;
+        }
+        final importer = ref.read(spotifyPlaylistImporterProvider);
+        final spotifyTracks = await importer.importTracks(spotifyUrl);
+        final onlineTracks = await matchSpotifyTracksToYouTube(
+          ref,
+          spotifyTracks,
+        );
+        playlist = OnlinePlaylist(
+          title: 'Spotify playlist',
+          sourceUrl: spotifyUrl,
+          tracks: onlineTracks,
+        );
+      } else {
+        final importer = ref.read(onlinePlaylistImporterProvider);
+        playlist = await importer.import(youtubeUrl!);
+      }
       final id = await ref
           .read(playlistControllerProvider)
           .importOnlinePlaylist(playlist);
@@ -245,7 +274,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       }
       _showMessage(
         'Imported ${playlist.tracks.length} '
-        '${playlist.tracks.length == 1 ? 'video' : 'videos'}',
+        '${playlist.tracks.length == 1 ? 'track' : 'tracks'}',
       );
       context.pushNamed('playlist', pathParameters: {'id': '$id'});
     } on OnlinePlaylistException catch (error) {

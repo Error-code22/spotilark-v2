@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'media_extractor.dart';
 import 'online_playlist.dart';
 import 'online_search.dart';
+import 'spotify_playlist.dart';
 import 'stream_resolver.dart';
 import 'yt_dlp_media_extractor.dart';
 import 'yt_dlp_online_playlist.dart';
@@ -56,5 +57,18 @@ final onlinePlaylistImporterProvider = Provider<OnlinePlaylistImporter>((ref) {
   }
   throw UnsupportedError(
     'Online playlist import is not supported on ${Platform.operatingSystem}.',
+  );
+});
+
+/// Desktop-only Spotify playlist import via `yt-dlp` + YouTube matching.
+///
+/// Android throws: NewPipe has no Spotify extractor.
+final spotifyPlaylistImporterProvider =
+    Provider<YtDlpSpotifyPlaylistImporter>((ref) {
+  if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+    return YtDlpSpotifyPlaylistImporter();
+  }
+  throw UnsupportedError(
+    'Spotify playlist import is not supported on ${Platform.operatingSystem}.',
   );
 });
