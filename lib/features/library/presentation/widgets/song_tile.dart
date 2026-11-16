@@ -35,6 +35,7 @@ class SongTile extends ConsumerWidget {
     this.playing = false,
     this.progress,
     this.progressLabel,
+    this.online = false,
   });
 
   final String title;
@@ -68,6 +69,10 @@ class SongTile extends ConsumerWidget {
   /// Short right-aligned caption next to [progress], e.g. "1 h 12 min left".
   final String? progressLabel;
 
+  /// True when the row belongs to a remote (YouTube) source — paints a small
+  /// cloud badge on the cover art without changing the row layout.
+  final bool online;
+
   factory SongTile.fromTrack(
     Track track, {
     Key? key,
@@ -79,6 +84,7 @@ class SongTile extends ConsumerWidget {
     Widget? trailing,
     double? progress,
     String? progressLabel,
+    bool online = false,
   }) {
     return SongTile(
       key: key,
@@ -94,6 +100,7 @@ class SongTile extends ConsumerWidget {
       trailing: trailing,
       progress: progress,
       progressLabel: progressLabel,
+      online: online,
     );
   }
 
@@ -150,6 +157,26 @@ class SongTile extends ConsumerWidget {
                       size: artSize * 0.5,
                       color: accent,
                       animate: playing,
+                    ),
+                  ),
+                ),
+              ),
+            if (online)
+              Positioned(
+                right: 2,
+                bottom: 2,
+                child: Container(
+                  width: 16,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.6),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Center(
+                    child: Icon(
+                      Icons.cloud_outlined,
+                      size: 10,
+                      color: Colors.white,
                     ),
                   ),
                 ),

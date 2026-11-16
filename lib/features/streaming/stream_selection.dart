@@ -89,16 +89,14 @@ MediaStream? selectVideoStream(
 
   // Separate muxed (video+audio in one URL) from video-only (DASH).
   final muxed = candidates.where((s) => s.isMuxed).toList();
-  final videoOnly = candidates.where((s) => !s.isMuxed).toList();
 
   // For a specific quality ceiling, prefer a muxed stream at or below it.
   // A lower-resolution muxed stream plays with audio; a taller video-only
   // stream plays silently.
   if (quality.height > 0) {
-    final muxedUnder = muxed
-        .where((s) => s.height > 0 && s.height <= quality.height)
-        .toList()
-      ..sort((a, b) => b.height.compareTo(a.height));
+    final muxedUnder =
+        muxed.where((s) => s.height > 0 && s.height <= quality.height).toList()
+          ..sort((a, b) => b.height.compareTo(a.height));
     if (muxedUnder.isNotEmpty) return muxedUnder.first;
 
     // No muxed stream at this quality — fall back to the best muxed at any

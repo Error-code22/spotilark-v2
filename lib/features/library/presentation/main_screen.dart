@@ -8,6 +8,7 @@ import '../../onboarding/presentation/onboarding_overlay.dart';
 import '../../player/presentation/player_shell.dart';
 import '../data/library_providers.dart';
 import '../data/selection_providers.dart';
+import '../../playback/data/playback_notice.dart';
 import 'sort_sheet.dart';
 import 'tabs/albums_tab.dart';
 import 'tabs/artists_tab.dart';
@@ -72,6 +73,19 @@ class _MainScreenState extends ConsumerState<MainScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Present playback skip notices as a snackbar from this always-mounted
+    // host. MainScreen stays alive when playlist detail is pushed, so the
+    // snackbar shows over the current route. Each notice is dismissed
+    // synchronously by id, so showing the same notice twice cannot happen.
+    ref.listen<PlaybackNotice?>(playbackNoticeProvider, (previous, next) {
+      if (next == null) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(next.message)));
+      ref.read(playbackNoticeProvider.notifier).dismiss(next.id);
+    });
+
     // M8c: selection mode replaces the head and hides the tab strip (Lark's
     // §17.3 screen is modal). Back exits selection before anything else.
     final selection = ref.watch(selectionProvider);

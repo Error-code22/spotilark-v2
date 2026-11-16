@@ -237,9 +237,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                             density: density,
                             isCurrent: _isCurrent(playingId, entry),
                             playing: playing,
-                            onTap: () => unawaited(
-                              _play(display, startIndex: index),
-                            ),
+                            onTap: () =>
+                                unawaited(_play(display, startIndex: index)),
                             onLongPress: () =>
                                 _showEntryActions(entry, display),
                             trailing: ReorderableDragStartListener(
@@ -341,6 +340,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
       density: density,
       isPlaying: isCurrent,
       playing: playing,
+      online: entry.isOnline,
       onTap: onTap,
       onLongPress: onLongPress,
       trailing: trailing,
@@ -351,8 +351,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     if (playingId == null) return false;
     final track = entry.track;
     if (track != null) {
-      return playingId ==
-          PlaybackHandler.sourceForTrackId(track.id).toString();
+      return playingId == PlaybackHandler.sourceForTrackId(track.id).toString();
     }
     return playingId == 'youtube:${entry.videoId}';
   }

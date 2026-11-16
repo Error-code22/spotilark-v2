@@ -15,6 +15,7 @@ import '../../library/presentation/widgets/online_track_action_sheet.dart';
 import '../../library/presentation/widgets/song_tile.dart';
 import '../../library/presentation/widgets/track_action_sheet.dart';
 import '../../playback/data/playback_providers.dart';
+import '../../streaming/media_availability.dart';
 import '../../streaming/online_playback.dart';
 import '../../streaming/online_playlist.dart';
 import '../../streaming/online_search.dart';
@@ -24,12 +25,11 @@ import '../../video/presentation/video_player_screen.dart';
 import '../../streaming/streaming_providers.dart';
 import '../data/song_search.dart';
 
-/// M8f local search + M2 online discovery.
+/// M8f local search + M2 online discovery — unified hybrid screen.
 ///
-/// The segmented control scopes the query: **Local** is the original instant
-/// library filter and never touches the network; **YouTube** searches through
-/// the platform extractor and resolves a result only when it is tapped. The
-/// library, playlists and player stay local-first either way.
+/// One query field. Local results render instantly; YouTube searches are
+/// debounced (450 ms, min 2 chars) and appear inline below the library
+/// section. No mode switch, no segmented control.
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
 
@@ -37,16 +37,18 @@ class SearchScreen extends ConsumerStatefulWidget {
   ConsumerState<SearchScreen> createState() => _SearchScreenState();
 }
 
-enum _SearchSource { local, youtube }
-
 class _SearchScreenState extends ConsumerState<SearchScreen> {
   final _controller = TextEditingController();
 
   String _query = '';
-  _SearchSource _source = _SearchSource.local;
 
   Timer? _debounce;
   AsyncValue<List<OnlineTrack>> _online = const AsyncData(<OnlineTrack>[]);
+
+  /// The query `_online` actually describes. Guards the combined "no matches"
+  /// state (and stale rows) while the debounce for a newer query is pending.
+  String _onlineQuery = '';
+
   int _searchGeneration = 0;
 
   String? _busyVideoId;
@@ -61,33 +63,22 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   void _onQueryChanged(String value) {
-    setState(() => _query = value);
-    if (_source == _SearchSource.youtube) _scheduleOnlineSearch();
-  }
-
-  void _onSourceChanged(_SearchSource next) {
-    if (next == _source) return;
+    final query = value.trim();
     _debounce?.cancel();
+    // Every keystroke invalidates an in-flight search: without this, the old
+    // query's results can land under the new text while the debounce runs.
     _searchGeneration++;
     setState(() {
-      _source = next;
-      if (next == _SearchSource.local) {
+      _query = value;
+      if (query.length < 2) {
+        _onlineQuery = '';
         _online = const AsyncData(<OnlineTrack>[]);
+      } else if (query != _onlineQuery) {
+        _online = const AsyncLoading();
       }
     });
-    if (next == _SearchSource.youtube && _query.trim().isNotEmpty) {
-      unawaited(_runOnlineSearch());
-    }
-  }
 
-  void _scheduleOnlineSearch() {
-    _debounce?.cancel();
-    final query = _query.trim();
-    if (query.isEmpty) {
-      _searchGeneration++;
-      setState(() => _online = const AsyncData(<OnlineTrack>[]));
-      return;
-    }
+    if (query.length < 2) return;
     _debounce = Timer(
       const Duration(milliseconds: 450),
       () => unawaited(_runOnlineSearch()),
@@ -96,18 +87,27 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   Future<void> _runOnlineSearch() async {
     final query = _query.trim();
-    if (query.isEmpty) return;
+    if (query.length < 2) return;
 
     final generation = ++_searchGeneration;
-    setState(() => _online = const AsyncLoading());
+    setState(() {
+      _onlineQuery = query;
+      _online = const AsyncLoading();
+    });
 
     try {
       final results = await ref.read(onlineSearchProvider).search(query);
       if (!mounted || generation != _searchGeneration) return;
-      setState(() => _online = AsyncData(results));
+      setState(() {
+        _online = AsyncData(results);
+        ref.read(onlineStatusProvider.notifier).markAvailable();
+      });
     } catch (error, stack) {
       if (!mounted || generation != _searchGeneration) return;
-      setState(() => _online = AsyncError(_friendlySearchError(error), stack));
+      setState(() {
+        _online = AsyncError(_friendlySearchError(error), stack);
+        ref.read(onlineStatusProvider.notifier).markUnavailable();
+      });
     }
   }
 
@@ -122,6 +122,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     _controller.clear();
     setState(() {
       _query = '';
+      _onlineQuery = '';
       _online = const AsyncData(<OnlineTrack>[]);
     });
   }
@@ -243,9 +244,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       if (spotifyUrl != null) {
         // Desktop only: extract Spotify tracks via yt-dlp, then match each to
         // YouTube for playback.
-        if (!Platform.isWindows &&
-            !Platform.isLinux &&
-            !Platform.isMacOS) {
+        if (!Platform.isWindows && !Platform.isLinux && !Platform.isMacOS) {
           _showMessage('Spotify playlist import is desktop-only.');
           return;
         }
@@ -304,18 +303,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           controller: _controller,
           autofocus: true,
           textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            hintText: _source == _SearchSource.local
-                ? 'Songs, artists, albums'
-                : 'Search YouTube',
+          decoration: const InputDecoration(
+            hintText: 'Songs, artists, albums — or YouTube',
             border: InputBorder.none,
           ),
           onChanged: _onQueryChanged,
           onSubmitted: (_) {
-            if (_source == _SearchSource.youtube) {
-              _debounce?.cancel();
-              unawaited(_runOnlineSearch());
-            }
+            _debounce?.cancel();
+            unawaited(_runOnlineSearch());
           },
         ),
         actions: [
@@ -325,161 +320,182 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               icon: const Icon(Icons.close),
               onPressed: _clearQuery,
             ),
+          IconButton(
+            tooltip: 'Import playlist',
+            icon: const Icon(Icons.playlist_add),
+            onPressed: (_resolvingLink || _importing)
+                ? null
+                : _openPlaylistImport,
+          ),
+          IconButton(
+            tooltip: 'Play YouTube link',
+            icon: const Icon(Icons.add_link),
+            onPressed: (_resolvingLink || _importing) ? null : _openYouTubeLink,
+          ),
         ],
       ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-            child: Row(
-              children: [
-                SegmentedButton<_SearchSource>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(
-                      value: _SearchSource.local,
-                      icon: Icon(Icons.library_music_outlined, size: 18),
-                      label: Text('Local'),
-                    ),
-                    ButtonSegment(
-                      value: _SearchSource.youtube,
-                      icon: Icon(Icons.public, size: 18),
-                      label: Text('YouTube'),
-                    ),
-                  ],
-                  selected: {_source},
-                  onSelectionChanged: (selection) =>
-                      _onSourceChanged(selection.first),
-                ),
-                const Spacer(),
-                if (_source == _SearchSource.youtube) ...[
-                  IconButton(
-                    tooltip: 'Import YouTube playlist',
-                    icon: const Icon(Icons.playlist_add),
-                    onPressed: (_resolvingLink || _importing)
-                        ? null
-                        : _openPlaylistImport,
-                  ),
-                  IconButton(
-                    tooltip: 'Play YouTube link',
-                    icon: const Icon(Icons.add_link),
-                    onPressed: (_resolvingLink || _importing)
-                        ? null
-                        : _openYouTubeLink,
-                  ),
-                ],
-              ],
-            ),
-          ),
           if (_resolvingLink || _importing)
             const LinearProgressIndicator(minHeight: 2),
           Expanded(
-            child: _source == _SearchSource.local
-                ? _buildLocal(tracks)
-                : _buildOnline(),
+            child: tracks.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (_, _) => const _SearchMessage(
+                icon: Icons.error_outline,
+                title: 'Library unavailable',
+                message:
+                    'The library is still loading — try again in a moment.',
+              ),
+              data: (allTracks) => _buildResults(allTracks),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildLocal(AsyncValue<List<Track>> tracks) {
-    return tracks.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (_, _) => const _SearchMessage(
-        icon: Icons.error_outline,
-        title: 'Library unavailable',
-        message: 'The library is still loading — try again in a moment.',
-      ),
-      data: (list) {
-        if (_query.trim().isEmpty) {
-          return const _SearchMessage(
-            icon: Icons.search,
-            title: 'Search your library',
-            message: 'Titles, artists and albums. Nothing leaves this phone.',
-          );
-        }
-
-        final results = searchSongs(list, _query);
-        if (results.isEmpty) {
-          return _SearchMessage(
-            icon: Icons.search_off,
-            title: 'No matches',
-            message: 'Nothing for "${_query.trim()}".',
-          );
-        }
-
-        // Like the Songs tab: tapping a row starts playback of the RESULTS
-        // list at that row — searching then playing is one context.
-        final nowPlaying = ref.watch(mediaItemProvider).value;
-        final density = ref.watch(densityProvider);
-        final playing = ref.watch(isPlayingProvider);
-
-        return ListView.builder(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.paddingOf(context).bottom + 16,
-          ),
-          itemCount: results.length,
-          itemBuilder: (context, index) {
-            final track = results[index];
-            final isCurrent =
-                nowPlaying != null &&
-                nowPlaying.id ==
-                    PlaybackHandler.sourceForTrackId(track.id).toString();
-            return SongTile.fromTrack(
-              track,
-              density: density,
-              isPlaying: isCurrent,
-              playing: playing,
-              onTap: () => playTracks(ref, results, startIndex: index),
-              onLongPress: () => showTrackActionSheet(context, ref, track),
-              trailing: IconButton(
-                icon: const Icon(Icons.more_vert),
-                onPressed: () => showTrackActionSheet(context, ref, track),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildOnline() {
-    if (_query.trim().isEmpty) {
+  Widget _buildResults(List<Track> allTracks) {
+    final query = _query.trim();
+    if (query.isEmpty) {
       return const _SearchMessage(
-        icon: Icons.public,
-        title: 'Search YouTube',
-        message:
-            'Find something to stream. Nothing is downloaded and your '
-            'library stays untouched.',
+        icon: Icons.search,
+        title: 'Search everything',
+        message: 'Your library instantly — YouTube when you pause typing.',
       );
     }
 
+    final localResults = searchSongs(allTracks, query);
+    final hasLocal = localResults.isNotEmpty;
+    final onlineState = _online;
+
+    // Combined "no matches" only when online search has COMPLETED SUCCESSFULLY
+    // with no results. Don't collapse the UI for loading or error states.
+    final onlineData = onlineState.asData?.value;
+    // Only trust the empty state once the debounce for THIS query finished.
+    // Otherwise a query with no local match flashes "No matches" for 450 ms.
+    final onlineEmpty =
+        _onlineQuery == query &&
+        onlineState is AsyncData &&
+        (onlineData?.isEmpty ?? true);
+    if (!hasLocal && onlineEmpty) {
+      return _SearchMessage(
+        icon: Icons.search_off,
+        title: 'No matches',
+        message: 'Nothing for "$query" in your library or on YouTube.',
+      );
+    }
+
+    final nowPlaying = ref.watch(mediaItemProvider).value;
+    final density = ref.watch(densityProvider);
+    final playing = ref.watch(isPlayingProvider);
+
+    return CustomScrollView(
+      slivers: [
+        if (hasLocal) ...[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Text(
+                'In your library',
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: Theme.of(
+                    context,
+                  ).extension<SpotilarkPalette>()?.contentWeak,
+                ),
+              ),
+            ),
+          ),
+          SliverList.builder(
+            itemCount: localResults.length,
+            itemBuilder: (context, index) {
+              final track = localResults[index];
+              final isCurrent =
+                  nowPlaying != null &&
+                  nowPlaying.id ==
+                      PlaybackHandler.sourceForTrackId(track.id).toString();
+              return SongTile.fromTrack(
+                track,
+                density: density,
+                isPlaying: isCurrent,
+                playing: playing,
+                onTap: () => playTracks(ref, localResults, startIndex: index),
+                onLongPress: () => showTrackActionSheet(context, ref, track),
+                trailing: IconButton(
+                  icon: const Icon(Icons.more_vert),
+                  onPressed: () => showTrackActionSheet(context, ref, track),
+                ),
+              );
+            },
+          ),
+        ],
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Row(
+              children: [
+                Text(
+                  'On YouTube',
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    color: Theme.of(
+                      context,
+                    ).extension<SpotilarkPalette>()?.contentWeak,
+                  ),
+                ),
+                const Spacer(),
+                _OnlineStatusIndicator(
+                  online: _online,
+                  onRetry: _runOnlineSearch,
+                ),
+              ],
+            ),
+          ),
+        ),
+        _buildOnlineSection(),
+      ],
+    );
+  }
+
+  Widget _buildOnlineSection() {
     return _online.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, _) => _SearchMessage(
-        icon: Icons.cloud_off,
-        title: 'YouTube search failed',
-        message: '$error',
-        action: FilledButton.tonalIcon(
-          onPressed: () => unawaited(_runOnlineSearch()),
-          icon: const Icon(Icons.refresh),
-          label: const Text('Retry'),
+      loading: () => const SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(
+          child: Padding(
+            padding: EdgeInsets.all(16),
+            child: CircularProgressIndicator(),
+          ),
+        ),
+      ),
+      error: (error, _) => SliverFillRemaining(
+        hasScrollBody: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: _SearchMessage(
+            icon: Icons.cloud_off,
+            title: 'YouTube is unreachable',
+            message: '$error',
+            action: FilledButton.tonalIcon(
+              onPressed: () => unawaited(_runOnlineSearch()),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry'),
+            ),
+          ),
         ),
       ),
       data: (results) {
         if (results.isEmpty) {
-          return _SearchMessage(
-            icon: Icons.search_off,
-            title: 'No online matches',
-            message: 'Nothing for "${_query.trim()}" on YouTube.',
+          return const SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('No YouTube matches'),
+              ),
+            ),
           );
         }
-
-        return ListView.builder(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.paddingOf(context).bottom + 16,
-          ),
+        return SliverList.builder(
           itemCount: results.length,
           itemBuilder: (context, index) {
             final track = results[index];
@@ -487,12 +503,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               track: track,
               busy: _busyVideoId == track.videoId,
               onPlay: () => unawaited(_playOnline(track)),
-              onPlayVideo: () =>
-                  context.push('/video', extra: VideoArgs(
-                    videos: const [],
-                    initialIndex: 0,
-                    onlineVideoId: track.videoId,
-                  )),
+              onPlayVideo: () => context.push(
+                '/video',
+                extra: VideoArgs(
+                  videos: const [],
+                  initialIndex: 0,
+                  onlineVideoId: track.videoId,
+                ),
+              ),
               onMore: () => showOnlineTrackActionSheet(
                 context,
                 videoId: track.videoId,
@@ -506,6 +524,33 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           },
         );
       },
+    );
+  }
+}
+
+/// Tiny inline status widget for the "On YouTube" section header.
+class _OnlineStatusIndicator extends ConsumerWidget {
+  const _OnlineStatusIndicator({required this.online, required this.onRetry});
+
+  final AsyncValue<List<OnlineTrack>> online;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return online.when(
+      loading: () => const SizedBox(
+        width: 16,
+        height: 16,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      ),
+      error: (_, _) => IconButton(
+        tooltip: 'Retry YouTube search',
+        icon: const Icon(Icons.refresh, size: 18),
+        onPressed: onRetry,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+      ),
+      data: (_) => const SizedBox.shrink(),
     );
   }
 }

@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/audio/audio_handler.dart';
 import '../../core/db/app_database.dart';
 import '../../core/platform/system_providers.dart';
+import '../playback/data/playback_notice.dart';
 import '../playback/data/playback_providers.dart';
 import 'online_playback.dart';
 import 'online_search.dart';
@@ -54,6 +55,7 @@ Future<void> playPlaylistEntries(
   final handler = ref.read(audioHandlerProvider);
   final resolver = ref.read(streamResolverProvider);
   final session = ref.read(queueSessionProvider.notifier);
+  final notice = ref.read(playbackNoticeProvider.notifier);
   final token = session.begin();
 
   MediaItem? first;
@@ -97,6 +99,7 @@ Future<void> playPlaylistEntries(
       handler: handler,
       resolver: resolver,
       session: session,
+      notice: notice,
       token: token,
       entries: playable,
       firstIndex: firstIndex,
@@ -108,6 +111,7 @@ Future<void> _appendRemaining({
   required PlaybackHandler handler,
   required StreamResolver resolver,
   required QueueSessionController session,
+  required PlaybackNoticeController notice,
   required int token,
   required List<PlaylistEntry> entries,
   required int firstIndex,
@@ -122,7 +126,9 @@ Future<void> _appendRemaining({
     try {
       item = await _mediaItemFor(resolver, entries[i]);
     } catch (_) {
-      // One unavailable video must not stop the playlist.
+      // One unavailable video must not stop the playlist. Tell the shell so
+      // the user knows a row was skipped rather than silently vanishing.
+      if (entries[i].isOnline) notice.reportSkippedOnlineTrack();
       continue;
     }
     if (!session.isCurrent(token)) return;
@@ -149,8 +155,7 @@ Future<void> _waitForRoom(
     try {
       next = await handler.currentIndexStream
           .firstWhere(
-            (value) =>
-                value != null && (queued - 1 - value) < _queueLookahead,
+            (value) => value != null && (queued - 1 - value) < _queueLookahead,
           )
           .timeout(const Duration(minutes: 14), onTimeout: () => null);
     } catch (_) {

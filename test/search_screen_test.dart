@@ -1,8 +1,5 @@
-// M8f — local search end to end: the head magnifier pushes /search, the field
-// filters the loaded library, and tapping a result plays the RESULTS list.
-// Harness mirrors main_screen_test.dart: mocked MediaStore channel (unmocked
-// platform messages never resolve under fakeAsync), real in-memory drift DB,
-// fake playback handler, fake `spotilark/system` so no dialogs are involved.
+// M8f — unified hybrid search: one query field, local results instantly,
+// YouTube results appear inline below after debounce. No mode switch.
 import 'package:audio_service/audio_service.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -15,7 +12,8 @@ import 'package:spotilark/core/audio/audio_handler.dart';
 import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/database_provider.dart';
 import 'package:spotilark/core/platform/system_channel.dart';
-import 'package:spotilark/core/platform/system_providers.dart';
+import 'package:spotilark/core/platform/system_providers.dart'
+    show systemChannelProvider;
 import 'package:spotilark/core/router/app_router.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
 import 'package:spotilark/features/search/presentation/search_screen.dart';
@@ -23,11 +21,25 @@ import 'package:spotilark/features/streaming/media_extractor.dart';
 import 'package:spotilark/features/streaming/online_search.dart';
 import 'package:spotilark/features/streaming/stream_models.dart';
 import 'package:spotilark/features/streaming/stream_resolver.dart';
-import 'package:spotilark/features/streaming/streaming_providers.dart';
+import 'dart:io';
+
+import 'package:spotilark/features/library/data/library_providers.dart'
+    show playlistControllerProvider, PlaylistController;
+import 'package:spotilark/features/streaming/media_availability.dart'
+    show OnlineStatusController, OnlineStatus, onlineStatusProvider;
+import 'package:spotilark/features/streaming/online_playlist.dart';
+import 'package:spotilark/features/streaming/spotify_playlist.dart';
+import 'package:spotilark/features/streaming/streaming_providers.dart'
+    show
+        onlineSearchProvider,
+        streamResolverProvider,
+        onlinePlaylistImporterProvider,
+        spotifyPlaylistImporterProvider;
 
 late AppDatabase db;
 late _FakeHandler _handler;
-late _FakeOnlineSearch _onlineSearch;
+late OnlineSearch _onlineSearch;
+late _FakeOnlineSearch _fakeOnlineSearch; // For call counting
 late _FakeExtractor _extractor;
 
 /// Records what the UI asked playback to do.
@@ -71,7 +83,9 @@ class _FakeOnlineSearch implements OnlineSearch {
   @override
   Future<List<OnlineTrack>> search(String query) async {
     calls++;
-    return results;
+    // Only the Rick Astley queries have online results; anything else lets
+    // tests exercise the "nothing anywhere" state without a live network.
+    return query.toLowerCase().contains('rick') ? results : const [];
   }
 }
 
@@ -174,6 +188,14 @@ Future<void> _pumpApp(WidgetTester tester, AppDatabase seeded) async {
         systemChannelProvider.overrideWithValue(const _GrantedSystem()),
         onlineSearchProvider.overrideWithValue(_onlineSearch),
         streamResolverProvider.overrideWithValue(StreamResolver(_extractor)),
+        onlineStatusProvider.overrideWith(() => _FakeOnlineStatusController()),
+        onlinePlaylistImporterProvider.overrideWithValue(
+          _FakePlaylistImporter(),
+        ),
+        spotifyPlaylistImporterProvider.overrideWithValue(
+          _FakeSpotifyImporter(),
+        ),
+        playlistControllerProvider.overrideWithValue(_FakePlaylistController()),
       ],
       child: Consumer(
         builder: (context, ref, _) =>
@@ -195,7 +217,7 @@ Future<void> _closeDb(WidgetTester tester) async {
 void main() {
   setUp(() {
     _handler = _FakeHandler();
-    _onlineSearch = _FakeOnlineSearch(const [
+    _fakeOnlineSearch = _FakeOnlineSearch(const [
       OnlineTrack(
         videoId: 'dQw4w9WgXcQ',
         title: 'Never Gonna Give You Up (Official Video)',
@@ -203,6 +225,7 @@ void main() {
         duration: Duration(seconds: 213),
       ),
     ]);
+    _onlineSearch = _fakeOnlineSearch;
     _extractor = _FakeExtractor(
       MediaExtraction(
         videoId: 'dQw4w9WgXcQ',
@@ -226,7 +249,7 @@ void main() {
   });
 
   testWidgets(
-    'head magnifier opens search; filtering is live; a tap plays the results',
+    'head magnifier opens search; local filtering is live; a tap plays the results',
     (tester) async {
       db = await _seededDb();
       _mockMediaStore(tester);
@@ -236,7 +259,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(SearchScreen), findsOneWidget);
-      expect(find.text('Search your library'), findsOneWidget);
+      expect(find.text('Search everything'), findsOneWidget);
 
       // 'queen' hits two titles and one artist.
       await tester.enterText(find.byType(TextField), 'queen');
@@ -280,18 +303,22 @@ void main() {
 
     await tester.enterText(find.byType(TextField), 'queen nowhere');
     await tester.pumpAndSettle();
+    // Combined "no matches" message when both local and online are empty.
     expect(find.text('No matches'), findsOneWidget);
-    expect(find.text('Nothing for "queen nowhere".'), findsOneWidget);
+    expect(
+      find.text('Nothing for "queen nowhere" in your library or on YouTube.'),
+      findsOneWidget,
+    );
 
     // Clearing returns to the hint state.
     await tester.tap(find.byTooltip('Clear'));
     await tester.pumpAndSettle();
-    expect(find.text('Search your library'), findsOneWidget);
+    expect(find.text('Search everything'), findsOneWidget);
 
     await _closeDb(tester);
   });
 
-  testWidgets('YouTube source searches online and plays the tapped result', (
+  testWidgets('YouTube results appear inline below local after debounce', (
     tester,
   ) async {
     db = await _seededDb();
@@ -301,20 +328,39 @@ void main() {
     await tester.tap(find.byTooltip('Search'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('YouTube'));
-    await tester.pumpAndSettle();
-    expect(find.text('Search YouTube'), findsWidgets);
-
+    // Type a query that matches local AND triggers online (min 2 chars).
     await tester.enterText(find.byType(TextField), 'rick');
+    // Wait for debounce (450ms) + online search.
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
 
-    expect(_onlineSearch.calls, 1);
+    expect(_fakeOnlineSearch.calls, 1);
+
+    // Local section header present (local has no 'rick' matches, so no local rows).
+    // But "On YouTube" section header should be there.
+    expect(find.text('On YouTube'), findsOneWidget);
     expect(
       find.text('Never Gonna Give You Up (Official Video)'),
       findsOneWidget,
     );
     expect(find.textContaining('Rick Astley'), findsOneWidget);
+
+    await _closeDb(tester);
+  });
+
+  testWidgets('tapping online result opens format popup and plays audio', (
+    tester,
+  ) async {
+    db = await _seededDb();
+    _mockMediaStore(tester);
+    await _pumpApp(tester, db);
+
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'rick');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Never Gonna Give You Up (Official Video)'));
     await tester.pumpAndSettle();
@@ -330,7 +376,7 @@ void main() {
     await _closeDb(tester);
   });
 
-  testWidgets('YouTube result ellipsis opens actions and adds to a playlist', (
+  testWidgets('online result ellipsis opens actions and adds to a playlist', (
     tester,
   ) async {
     db = await _seededDb();
@@ -339,8 +385,6 @@ void main() {
     await _pumpApp(tester, db);
 
     await tester.tap(find.byTooltip('Search'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('YouTube'));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField), 'rick');
@@ -363,4 +407,150 @@ void main() {
 
     await _closeDb(tester);
   });
+
+  testWidgets(
+    'import playlist and paste link buttons always visible in AppBar',
+    (tester) async {
+      db = await _seededDb();
+      _mockMediaStore(tester);
+      await _pumpApp(tester, db);
+
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pumpAndSettle();
+
+      // Both buttons should be present without switching modes.
+      expect(find.byTooltip('Import playlist'), findsOneWidget);
+      expect(find.byTooltip('Play YouTube link'), findsOneWidget);
+
+      await _closeDb(tester);
+    },
+  );
+
+  testWidgets('online search errors show inline, local results remain', (
+    tester,
+  ) async {
+    // Use a failing search for this test.
+    _onlineSearch = _FakeOnlineSearchFailing();
+
+    db = await _seededDb();
+    _mockMediaStore(tester);
+    await _pumpApp(tester, db);
+
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'rick');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+
+    // Local section should still render (empty in this case, but no error replacement).
+    // Online section should show error inline with retry button.
+    expect(find.text('On YouTube'), findsOneWidget);
+    expect(find.text('YouTube is unreachable'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+
+    await _closeDb(tester);
+  });
+}
+
+/// Fake online search that always throws.
+class _FakeOnlineSearchFailing implements OnlineSearch {
+  int calls = 0;
+
+  @override
+  Future<List<OnlineTrack>> search(String query) async {
+    calls++;
+    throw OnlineSearchException('Network error', null);
+  }
+}
+
+/// Fake playlist importer that returns a minimal playlist.
+class _FakePlaylistImporter implements OnlinePlaylistImporter {
+  @override
+  Future<OnlinePlaylist> import(String url) async {
+    return OnlinePlaylist(
+      title: 'Test Playlist',
+      sourceUrl: url,
+      tracks: const [
+        OnlineTrack(
+          videoId: 'dQw4w9WgXcQ',
+          title: 'Test Track',
+          uploader: 'Test Uploader',
+          duration: Duration(seconds: 180),
+        ),
+      ],
+    );
+  }
+}
+
+/// Fake Spotify playlist importer (desktop only) - extends the real class.
+class _FakeSpotifyImporter extends YtDlpSpotifyPlaylistImporter {
+  _FakeSpotifyImporter()
+    : super(
+        binary: 'dummy',
+        runner: (_, _) async => ProcessResult(0, 0, '', ''),
+      );
+
+  @override
+  Future<List<SpotifyTrack>> importTracks(String url) async {
+    return const [
+      SpotifyTrack(
+        title: 'Test Spotify Track',
+        artist: 'Test Artist',
+        durationMs: 200000,
+      ),
+    ];
+  }
+}
+
+/// Fake playlist controller for import.
+class _FakePlaylistController implements PlaylistController {
+  int _nextId = 1;
+  final bool _addOnlineResult = true;
+
+  @override
+  Future<int?> importOnlinePlaylist(OnlinePlaylist playlist) async {
+    return _nextId++;
+  }
+
+  @override
+  Future<int?> create(String name, {String? sourceUrl}) async => null;
+
+  @override
+  Future<void> rename(int id, String name) async {}
+
+  @override
+  Future<void> delete(int id) async {}
+
+  @override
+  Future<bool?> addTracks(int playlistId, List<int> trackIds) async => null;
+
+  @override
+  Future<bool?> addOnlineTrack(int playlistId, OnlineTrack track) async {
+    return _addOnlineResult;
+  }
+
+  @override
+  Future<void> removeEntry(int playlistId, int entryId) async {}
+
+  @override
+  Future<void> removeTrack(int playlistId, int trackId) async {}
+
+  @override
+  Future<void> reorderEntries(
+    int playlistId,
+    List<int> orderedEntryIds,
+  ) async {}
+
+  @override
+  Future<void> reorder(int playlistId, List<int> orderedTrackIds) async {}
+
+  @override
+  Future<void> setCover(int playlistId, String? path) async {}
+}
+
+/// Fake online status controller for tests.
+class _FakeOnlineStatusController extends OnlineStatusController {
+  @override
+  OnlineStatus build() => OnlineStatus.unknown;
 }
