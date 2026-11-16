@@ -72,6 +72,12 @@ bool audioExceedsCap(MediaStream stream, AudioQuality quality) {
 ///
 /// At the same height, a muxed stream wins over video-only because it needs
 /// no second URL. For [VideoQuality.best], the tallest stream wins outright.
+///
+/// When a specific quality (not [VideoQuality.best]) is requested, muxed
+/// streams are preferred over taller video-only ones — a lower-resolution
+/// muxed stream plays with audio, while a taller video-only stream plays
+/// silently. This prevents YouTube DASH video-only renditions from being
+/// selected when a muxed alternative exists.
 MediaStream? selectVideoStream(
   Iterable<MediaStream> streams,
   VideoQuality quality,
@@ -81,6 +87,28 @@ MediaStream? selectVideoStream(
       .toList();
   if (candidates.isEmpty) return null;
 
+  // Separate muxed (video+audio in one URL) from video-only (DASH).
+  final muxed = candidates.where((s) => s.isMuxed).toList();
+  final videoOnly = candidates.where((s) => !s.isMuxed).toList();
+
+  // For a specific quality ceiling, prefer a muxed stream at or below it.
+  // A lower-resolution muxed stream plays with audio; a taller video-only
+  // stream plays silently.
+  if (quality.height > 0) {
+    final muxedUnder = muxed
+        .where((s) => s.height > 0 && s.height <= quality.height)
+        .toList()
+      ..sort((a, b) => b.height.compareTo(a.height));
+    if (muxedUnder.isNotEmpty) return muxedUnder.first;
+
+    // No muxed stream at this quality — fall back to the best muxed at any
+    // height (lower resolution but has audio).
+    final muxedAny = muxed..sort((a, b) => b.height.compareTo(a.height));
+    if (muxedAny.isNotEmpty) return muxedAny.first;
+  }
+
+  // Otherwise (best quality, or no muxed streams at all), pick tallest,
+  // preferring muxed at the same height.
   candidates.sort((a, b) {
     final byHeight = b.height.compareTo(a.height);
     if (byHeight != 0) return byHeight;

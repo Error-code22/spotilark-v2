@@ -191,10 +191,15 @@ Future<void> showVideoQualityDialog(
               key: ValueKey('video-quality-${quality.name}'),
               title: Text(
                 label,
-                style: const TextStyle(color: Colors.white),
+                style: TextStyle(
+                  color: Theme.of(dialogContext).colorScheme.onSurface,
+                ),
               ),
               trailing: current == quality
-                  ? const Icon(Icons.check, color: Colors.white)
+                  ? Icon(
+                      Icons.check,
+                      color: Theme.of(dialogContext).colorScheme.primary,
+                    )
                   : null,
               onTap: () {
                 Navigator.of(dialogContext).pop();
@@ -206,7 +211,12 @@ Future<void> showVideoQualityDialog(
       actions: [
         TextButton(
           onPressed: () => Navigator.of(dialogContext).pop(),
-          child: const Text('Cancel'),
+          child: Text(
+            'Cancel',
+            style: TextStyle(
+              color: Theme.of(dialogContext).colorScheme.primary,
+            ),
+          ),
         ),
       ],
     ),
