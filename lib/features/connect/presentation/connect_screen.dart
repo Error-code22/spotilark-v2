@@ -18,6 +18,9 @@ import '../domain/connect_client_controller.dart';
 import '../domain/connect_host_controller.dart';
 import '../domain/connect_models.dart';
 import '../domain/connect_protocol.dart';
+import '../domain/connect_qr.dart';
+import 'connect_qr_image.dart';
+import 'connect_qr_scanner.dart';
 
 enum ConnectMode { auto, host, client }
 
@@ -76,10 +79,12 @@ class _Intro extends StatelessWidget {
         Expanded(
           child: Text(
             hostMode
-                ? 'Control this PC from Spotilark on your phone. Both devices '
-                      'must be on the same Wi-Fi network.'
+                ? 'Control this PC from Spotilark on your phone. Scan the QR '
+                      'code, or type the code. Both devices must be on the '
+                      'same Wi-Fi network.'
                 : 'Use this phone as a remote for Spotilark on your computer, '
-                      'or send a YouTube track there to play.',
+                      'or send a YouTube track there to play. Scan the QR code '
+                      'on the PC, or enter its address.',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
         ),
@@ -113,6 +118,7 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
     final accent =
         Theme.of(context).extension<SpotilarkPalette>()?.accent ??
         SpotilarkPalette.defaultAccent;
+    final qrHost = preferredConnectHost(state.addresses);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -150,6 +156,26 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (qrHost != null && state.pairingCode != null) ...[
+                  Center(
+                    child: ConnectQrImage(
+                      key: const ValueKey('connect-qr'),
+                      payload: ConnectQrPayload(
+                        host: qrHost,
+                        port: state.port,
+                        code: state.pairingCode!,
+                        expiresAt: state.pairingCodeExpiresAt,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Scan this with Spotilark on your phone. The QR uses '
+                    '$qrHost:${state.port}.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 Row(
                   children: [
                     Expanded(
@@ -185,7 +211,7 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
                   _ExpiryText(expiresAt: state.pairingCodeExpiresAt!),
                 const SizedBox(height: 4),
                 Text(
-                  'Enter this code on the phone. It works once and is '
+                  'Or type this code on the phone. It works once and is '
                   'replaced after pairing.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
@@ -393,6 +419,32 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
     _port.text = '${pairing.port}';
   }
 
+  Future<void> _scanQr() async {
+    final raw = await ref.read(connectQrScanLauncherProvider)(context);
+    if (!mounted || raw == null) return;
+
+    final payload = ConnectQrPayload.tryParse(raw);
+    if (payload == null) {
+      _snack(context, 'That QR code is not a Spotilark Connect code.');
+      return;
+    }
+
+    _host.text = payload.host;
+    _port.text = '${payload.port}';
+    _code.text = payload.code;
+
+    if (payload.isExpired(ref.read(connectClockProvider)())) {
+      _code.clear();
+      _snack(context, 'That QR code expired. Get a fresh code on the PC.');
+      return;
+    }
+
+    _snack(context, 'Connecting to ${payload.host}:${payload.port}…');
+    await ref
+        .read(connectClientProvider.notifier)
+        .connect(host: payload.host, port: payload.port, code: payload.code);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(connectClientProvider);
@@ -400,6 +452,7 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
     final accent =
         Theme.of(context).extension<SpotilarkPalette>()?.accent ??
         SpotilarkPalette.defaultAccent;
+    final canScanQr = ref.watch(connectQrScanSupportedProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -487,6 +540,21 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (canScanQr) ...[
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('connect-scan-qr'),
+                    onPressed: _scanQr,
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: const Text('Scan QR code'),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Scan the code on the PC, or enter its details below.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 TextField(
                   key: const ValueKey('connect-host'),
                   controller: _host,
@@ -820,7 +888,8 @@ class _SecurityNote extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       'Connect works only on your local network. v1 traffic is not encrypted '
-      '— use it on a trusted Wi-Fi. Pairing codes expire after '
+      '— use it on a trusted Wi-Fi. QR codes contain the same short-lived '
+      'pairing code and do not work over the internet. Codes expire after '
       '${connectPairingCodeTtl.inMinutes} minutes and stop working after '
       '$connectMaxPairingAttempts wrong attempts.',
       style: Theme.of(context).textTheme.bodySmall,

@@ -2,7 +2,7 @@
 
 _Status: 2026-11-16. Hybrid search through `d14e6bc`; video resume-refresh
 added the same day, followed by Connect v1 (LAN pairing, remote control and
-desktop resolve delegation)._
+desktop resolve delegation) and LAN QR pairing._
 _This is the canonical description of how the offline library, YouTube streaming, and
 the planned online layer fit together. It reconciles three sources: the predecessor
 docs, the 2026-11-13 online design chat, and the shipped v2 code._
@@ -41,7 +41,7 @@ This file replaces those seven docs with one record that separates *decided*,
 | **Stream URL** | A signed `googlevideo.com` URL, valid roughly 6 hours |
 | **Cache** | The in-memory extraction cache. **Not** a download and not offline playback |
 | **Download** | A permanent audio/video file on disk; plays with no network |
-| **Connect** | The LAN pairing layer for remote control and delegating work to a PC; v1 (pair + remote + resolve) is shipped |
+| **Connect** | The LAN pairing layer for remote control and delegating work to a PC; v1 (pair + QR + remote + resolve) is shipped |
 | **Send to PC** | A Connect action. It is not a playlist-import feature |
 | **R2** | Planned Cloudflare blob storage for downloaded files and covers |
 | **Telegram** | Planned backup copy of downloaded files, not a streaming CDN |
@@ -364,6 +364,16 @@ Render, Cloudflare, Telegram and Cloudinary keys (including a dead
 `https://spotilark-api.onrender.com` default). There is no Supabase package in
 `pubspec.yaml` and no upload/sync code.
 
+Project wiring (2026-11-16): the repo now has `supabase/config.toml` and is
+**linked to `spotilark-v1`** (`zmvnvhbbejmsiglcueim`, eu-west-1). The `.env`
+`SUPABASE_URL`/`SUPABASE_ANON_KEY` match that project's anon key exactly. The
+link is metadata-only: no database password was supplied, so the remote
+schema, migrations and RLS policies are still **uninspected**. Auth on that
+project has email sign-in enabled with autoconfirm, and **anonymous sign-ins
+disabled** — a relay that authenticates phones needs either anonymous users
+enabled or an email/OAuth sign-in path. The REST root returns 401 for the anon
+key, so no public schema is exposed yet.
+
 ### 8.2 Downloads and "Send to PC"
 
 The agreed split:
@@ -393,13 +403,20 @@ Shipped v1 (phone ↔ desktop, same network):
   the platform, so the phone never opens a listener and the PC never tries to
   dial out.
 - **Transport.** `ws://<host>:8787/connect`, configurable port, manual IP entry.
-  The host binds IPv4 and shows every LAN address. There is no mDNS or QR code
-  yet, and no internet relay.
+  The host binds IPv4 and shows every LAN address. There is no mDNS discovery
+  and no internet relay.
 - **Pairing.** One host-wide six-digit code, single-use, valid for 5 minutes,
   five wrong attempts maximum. Success, expiry or attempt exhaustion rotates the
   code immediately. The phone stores a 256-bit bearer token (base64url); the PC
   stores the token per device and compares codes/tokens in constant time.
   Revoking a phone drops its live session and invalidates the token.
+- **QR pairing (LAN only).** The host renders a QR code next to the pairing
+  digits, encoding `spotilark://connect?v=1&host=<lan-ip>&port=<port>&code=…&exp=…`.
+  The Android client scans it with `mobile_scanner`, validates the payload in
+  pure Dart (`connect_qr.dart`) and pairs without typing; manual IP + code
+  stays as the fallback. The QR carries the same short-lived code, so it is
+  **not** an internet pairing mechanism, and camera scanning is Android/iOS
+  only (`mobile_scanner` has no Windows plugin).
 - **Protocol.** A JSON envelope `{v:1, type, payload}`. The client sends `hello`
   first; the host answers `pairRequired`, `paired` or `welcome`. Commands are
   `play`, `pause`, `seek`, `next`, `previous`; `playOnline` carries the YouTube
@@ -439,8 +456,9 @@ Remaining limitations (v1):
   are later.
 - **No download delegation.** `downloadRequest`/progress/complete do not exist,
   so "Send to PC" downloads are **not built**.
-- **Manual addressing.** There is no discovery or QR pairing, and the client
-  keeps one saved host at a time.
+- **No discovery, one host.** QR pairing removed the typing, but there is still
+  no mDNS/device discovery and the client keeps one saved host at a time. The
+  QR embeds a LAN address, so it cannot pair over the internet.
 - **Host keeps listening until disabled.** Leaving the Connect screen does not
   stop the listener; the toggle (or quitting the app) does. A Windows firewall
   prompt may be required on first use.
@@ -598,8 +616,9 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
 | Audio data-saver UI | **Not built** | enum exists; no settings surface |
 | True 256 kbps | **Deferred** | `yt_extractor` 0.1.0 |
 | Downloads / offline saves | **Not built** | no download feature |
-| Supabase + R2 + Telegram storage | **Not built** | dead config only |
+| Supabase + R2 + Telegram storage | **Not built** | dead config only; repo linked to `spotilark-v1`, schema still uninspected |
 | Connect pairing + LAN remote control | **Shipped** | `connect_host_controller.dart`, `connect_client_controller.dart`, `connect_screen.dart` |
+| Connect QR pairing (LAN only) | **Shipped** | `connect_qr.dart`, `connect_qr_image.dart`, `connect_qr_scanner.dart` |
 | Play on PC (remote play) | **Shipped** | `online_track_action_sheet.dart`, `playback_handler_connect_bridge.dart` |
 | Connect resolve delegation | **Shipped** (protocol only) | `connect_protocol.dart`, `PlaybackHandlerConnectBridge.resolve` |
 | Send to PC downloads / relay / handoff / CRDT | **Not built** | later Connect slices |
@@ -621,8 +640,9 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
   YouTube lyrics, and `h:mm:ss` labels.
 - Audio and video stream refresh on stale resume; video quality switches
   preserve play/pause.
-- Connect v1 over trusted Wi-Fi: pair an Android phone with the desktop using a
-  six-digit code, control play/pause/seek/next/previous, and send a YouTube
+- Connect v1 over trusted Wi-Fi: pair an Android phone with the desktop by
+  scanning the QR code on the Connect screen (or typing the address and the
+  six-digit code), control play/pause/seek/next/previous, and send a YouTube
   item to play on the PC. The protocol also delegates desktop yt-dlp resolves.
 - Spotify playlist import on desktop as an experimental yt-dlp + YouTube-match
   path; expect `Unsupported URL` on a stock yt-dlp.
@@ -638,10 +658,12 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
 2. **Downloads / offline saves** — absent. An imported playlist is metadata only.
 3. **Wi-Fi-only / offline mode** — absent.
 4. **Backend/storage** — Supabase, R2 and Telegram are design only; the config
-   keys are unused.
+   keys are unused. The repo is linked to `spotilark-v1`, but no Supabase code
+   runs yet and the remote schema is uninspected.
 5. **Connect** — v1 pairs and remote-controls over plaintext LAN only. There is
-   no relay, encryption, handoff, CRDT sync, discovery/QR or Send to PC download
-   delegation, and the address is entered manually.
+   no relay, encryption, handoff, CRDT sync or Send to PC download delegation.
+   QR pairing is LAN-only (it carries a LAN address and the short-lived code),
+   camera scanning is Android/iOS only, and the client keeps one saved host.
 6. **Data saver** — no audio-quality UI; 256 kbps unreachable.
 7. **Spotify** — mobile path absent; desktop path unverified and dependent on a
    non-stock yt-dlp for Spotify URLs.
@@ -669,7 +691,7 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
    when `yt_extractor` supports it.
 6. **Spotify mobile**: loginless scrape first; PKCE optional for private/Liked
    Songs; then playlist re-sync.
-7. **Connect hardening**: LAN encryption/pinned keys, Supabase relay, mDNS/QR
+7. **Connect hardening**: LAN encryption/pinned keys, Supabase relay, mDNS
    discovery, multiple hosts.
 
 The order is intentional: Connect unlocks downloads, downloads unlock true

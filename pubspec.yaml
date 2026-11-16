@@ -20,6 +20,12 @@ dependencies:
   # ── Environment variables ─────────────────────────────────────────────────
   flutter_dotenv: ^5.1.0
 
+  # ── Connect QR pairing (LAN only) ─────────────────────────────────────────
+  #    qr_flutter draws the host's QR card; mobile_scanner reads it on Android.
+  #    mobile_scanner has no Windows plugin, so Windows keeps manual entry.
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^7.5.0
+
   # ── Navigation (PLAN.md §2.5): go_router, deep-linkable ─────────────────
   go_router: ^16.0.0
   scrollable_positioned_list: ^0.3.8

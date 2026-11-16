@@ -14,6 +14,9 @@ import 'package:spotilark/features/connect/domain/connect_host_controller.dart';
 import 'package:spotilark/features/connect/domain/connect_models.dart';
 import 'package:spotilark/features/connect/domain/connect_playback_bridge.dart';
 import 'package:spotilark/features/connect/domain/connect_protocol.dart';
+import 'package:spotilark/features/connect/domain/connect_qr.dart';
+import 'package:spotilark/features/connect/presentation/connect_qr_image.dart';
+import 'package:spotilark/features/connect/presentation/connect_qr_scanner.dart';
 import 'package:spotilark/features/connect/presentation/connect_screen.dart';
 import 'package:spotilark/features/library/presentation/widgets/online_track_action_sheet.dart';
 
@@ -49,10 +52,29 @@ void main() {
     expect(find.text('192.168.1.20:8787'), findsOneWidget);
     expect(find.textContaining('Expires in'), findsOneWidget);
 
+    final qr = tester.widget<ConnectQrImage>(
+      find.byKey(const ValueKey('connect-qr')),
+    );
+    final qrPayload = qr.payload;
+    expect(qrPayload.host, '192.168.1.20');
+    expect(qrPayload.port, 8787);
+    expect(qrPayload.code, started.pairingCode);
+
     final firstCode = started.pairingCode;
     await tester.tap(find.byTooltip('New code'));
     await tester.pump();
     expect(container.read(connectHostProvider).pairingCode, isNot(firstCode));
+
+    final rotatedQr = tester.widget<ConnectQrImage>(
+      find.byKey(const ValueKey('connect-qr')),
+    );
+    final rotatedPayload = rotatedQr.payload;
+    expect(
+      rotatedPayload.code,
+      container.read(connectHostProvider).pairingCode,
+      reason: 'the QR refreshes together with the pairing code',
+    );
+    expect(rotatedPayload.code, isNot(firstCode));
 
     await tester.tap(find.byType(SwitchListTile));
     await tester.pump();
@@ -180,6 +202,106 @@ void main() {
       isFalse,
       reason: 'the pause button updates optimistically',
     );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('client scans a QR code and pairs without typing', (
+    tester,
+  ) async {
+    final store = _MemoryConnectStore();
+    final transports = <_WidgetClientTransport>[];
+    final container = _clientContainer(
+      store,
+      transports,
+      scanLauncher: (_) async => ConnectQrPayload(
+        host: '192.168.1.20',
+        port: 8787,
+        code: '654321',
+        expiresAt: DateTime(2026, 11, 16, 12, 5),
+      ).encode(),
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ConnectScreen(mode: ConnectMode.client)),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('connect-scan-qr')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('connect-scan-qr')));
+    // Fixed pumps, not pumpAndSettle: the connecting card shows an endless
+    // progress indicator, so the tree never goes idle.
+    await tester.pump();
+    await tester.pump();
+
+    expect(transports, hasLength(1));
+    expect(container.read(connectClientProvider).targetHost, '192.168.1.20');
+    expect(container.read(connectClientProvider).targetPort, 8787);
+
+    transports.single.receive(
+      const ConnectPairRequired(
+        reason: 'pairingRequired',
+        attemptsRemaining: connectMaxPairingAttempts,
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      transports.single.messagesOfType<ConnectPairRequest>().single.code,
+      '654321',
+    );
+    final codeField = tester.widget<TextField>(
+      find.byKey(const ValueKey('connect-code')),
+    );
+    expect(codeField.controller?.text, '654321');
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an expired QR fills the address but does not connect', (
+    tester,
+  ) async {
+    final store = _MemoryConnectStore();
+    final transports = <_WidgetClientTransport>[];
+    final container = _clientContainer(
+      store,
+      transports,
+      scanLauncher: (_) async => ConnectQrPayload(
+        host: '192.168.1.20',
+        port: 8787,
+        code: '654321',
+        // The test clock is 12:00; this code rotated an hour earlier.
+        expiresAt: DateTime(2026, 11, 16, 11),
+      ).encode(),
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ConnectScreen(mode: ConnectMode.client)),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('connect-scan-qr')));
+    await tester.pumpAndSettle();
+
+    expect(transports, isEmpty, reason: 'no socket for a stale code');
+    expect(find.textContaining('expired'), findsOneWidget);
+
+    final hostField = tester.widget<TextField>(
+      find.byKey(const ValueKey('connect-host')),
+    );
+    final codeField = tester.widget<TextField>(
+      find.byKey(const ValueKey('connect-code')),
+    );
+    expect(hostField.controller?.text, '192.168.1.20');
+    expect(codeField.controller?.text, isEmpty);
 
     await tester.pumpWidget(const SizedBox());
   });
@@ -315,8 +437,9 @@ ProviderContainer _hostContainer(
 
 ProviderContainer _clientContainer(
   _MemoryConnectStore store,
-  List<_WidgetClientTransport> transports,
-) {
+  List<_WidgetClientTransport> transports, {
+  ConnectQrScanLauncher? scanLauncher,
+}) {
   return ProviderContainer(
     overrides: [
       connectStoreProvider.overrideWithValue(store),
@@ -327,6 +450,9 @@ ProviderContainer _clientContainer(
       }),
       connectDeviceNameProvider.overrideWithValue('Pixel'),
       connectClockProvider.overrideWithValue(() => DateTime(2026, 11, 16, 12)),
+      connectQrScanSupportedProvider.overrideWithValue(scanLauncher != null),
+      if (scanLauncher != null)
+        connectQrScanLauncherProvider.overrideWithValue(scanLauncher),
     ],
   );
 }
