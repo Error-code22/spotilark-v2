@@ -1,7 +1,8 @@
-# Hybrid model — local files, online YouTube, and the planned cloud/Connect layer
+# Hybrid model — local files, online YouTube, and the cloud/Connect layer
 
 _Status: 2026-11-16. Hybrid search through `d14e6bc`; video resume-refresh
-added the same day._
+added the same day, followed by Connect v1 (LAN pairing, remote control and
+desktop resolve delegation)._
 _This is the canonical description of how the offline library, YouTube streaming, and
 the planned online layer fit together. It reconciles three sources: the predecessor
 docs, the 2026-11-13 online design chat, and the shipped v2 code._
@@ -40,7 +41,7 @@ This file replaces those seven docs with one record that separates *decided*,
 | **Stream URL** | A signed `googlevideo.com` URL, valid roughly 6 hours |
 | **Cache** | The in-memory extraction cache. **Not** a download and not offline playback |
 | **Download** | A permanent audio/video file on disk; plays with no network |
-| **Connect** | The future pairing layer for remote control, handoff, and delegating work to a PC |
+| **Connect** | The LAN pairing layer for remote control and delegating work to a PC; v1 (pair + remote + resolve) is shipped |
 | **Send to PC** | A Connect action. It is not a playlist-import feature |
 | **R2** | Planned Cloudflare blob storage for downloaded files and covers |
 | **Telegram** | Planned backup copy of downloaded files, not a streaming CDN |
@@ -376,74 +377,100 @@ The agreed split:
 - If no PC is paired, mobile can still stream; it cannot download.
 - Downloads should prefer a **muxed** MP4 rendition so the file has audio.
 
-Status: **not built.** The online action sheet has no active "Send to PC" item;
-its comment reserves that action for the Connect/pairing layer.
+Status: **not built.** Connect v1 can delegate a stream *resolve* to the
+desktop, but there is no `downloadRequest`/progress/complete flow and the action
+sheet has no "Send to PC" item yet.
 
 ### 8.3 Connect
 
-Connect is the future pairing layer. It is **not** a playlist-import feature and
-must not leak into the offline path.
+Connect is the LAN pairing layer. It is **not** a playlist-import feature and
+must not leak into the offline path. v1 is **shipped**; the larger goals below
+remain future slices.
 
-Goals:
+Shipped v1 (phone ↔ desktop, same network):
 
-1. Remote control: phone controls desktop playback.
-2. Delegation: phone asks desktop to resolve or download with yt-dlp.
-3. Handoff: move playback from one device to another at the same position.
-4. Multi-device state: queue, shuffle, repeat and volume stay in sync.
+- **Roles.** The desktop hosts; Android is the client. The mode is chosen from
+  the platform, so the phone never opens a listener and the PC never tries to
+  dial out.
+- **Transport.** `ws://<host>:8787/connect`, configurable port, manual IP entry.
+  The host binds IPv4 and shows every LAN address. There is no mDNS or QR code
+  yet, and no internet relay.
+- **Pairing.** One host-wide six-digit code, single-use, valid for 5 minutes,
+  five wrong attempts maximum. Success, expiry or attempt exhaustion rotates the
+  code immediately. The phone stores a 256-bit bearer token (base64url); the PC
+  stores the token per device and compares codes/tokens in constant time.
+  Revoking a phone drops its live session and invalidates the token.
+- **Protocol.** A JSON envelope `{v:1, type, payload}`. The client sends `hello`
+  first; the host answers `pairRequired`, `paired` or `welcome`. Commands are
+  `play`, `pause`, `seek`, `next`, `previous`; `playOnline` carries the YouTube
+  id plus a metadata hint so the PC does not re-search. State snapshots use a
+  monotonically increasing `stateSeq`, pushed after every command and on a 1 s
+  tick while an authenticated phone is connected. Clients ignore stale
+  sequences.
+- **Remote control UI.** Connect has its own Settings screen. The phone shows
+  the host's now-playing item, a seek bar, transport buttons and the host name;
+  the PC shows the code, addresses, live peers and paired phones.
+- **Play on PC.** While paired and connected, the YouTube action sheet gains a
+  `Play on <host>` action. The desktop resolves and plays the item locally
+  through its own yt-dlp path.
+- **Resolve delegation.** The protocol and host bridge expose `resolve` so a
+  phone can ask the desktop for a stream URL. v1 proves this path; no user
+  action consumes it until the downloads slice.
+- **Non-blocking by construction.** Host and client are Riverpod `Notifier`s
+  with injectable transports, clock and random source. Socket work is
+  asynchronous, a slow extraction cannot block local playback, and fakes drive
+  the tests without opening ports.
 
-Transport:
+Guardrails (all upheld in v1):
 
-- **LAN WebSocket** for same-network, low-latency control. The old app used port
-  8787; keep the port configurable.
-- **Supabase Realtime relay** for internet pairing, so the phone can reach a PC
-  at home from another network. No self-hosted relay server.
+- Controllers are providers, never static singletons.
+- Transports are interfaces with in-memory fakes.
+- Connect must never block local playback. If unavailable, its actions are
+  hidden or disabled with an explanation.
+- "Send to PC" will live here. Playlist import does not depend on Connect.
 
-Pairing and security:
+Remaining limitations (v1):
 
-- QR code or six-digit code → handshake → per-device token.
-- Encrypt the LAN channel (Noise XK was the chat's proposal) and never send
-  plaintext credentials. Relay traffic relies on Supabase auth plus the device
-  token.
-- Pairing is explicit and revocable; unpair clears the stored token.
+- **LAN traffic is plaintext.** The bearer token and playback state cross the
+  wire unencrypted. Use trusted Wi-Fi only. Noise/QUIC-style encryption, pinned
+  keys and the Supabase Realtime relay are **not built**.
+- **No handoff or CRDT queue sync.** v1 is remote control plus resolve
+  delegation. Moving playback position between devices and collaborative queues
+  are later.
+- **No download delegation.** `downloadRequest`/progress/complete do not exist,
+  so "Send to PC" downloads are **not built**.
+- **Manual addressing.** There is no discovery or QR pairing, and the client
+  keeps one saved host at a time.
+- **Host keeps listening until disabled.** Leaving the Connect screen does not
+  stop the listener; the toggle (or quitting the app) does. A Windows firewall
+  prompt may be required on first use.
 
-Protocol:
-
-- Versioned messages, capability negotiation on hello, then:
-  `pair`, `ytSearch`, `ytResolve`, `downloadRequest`, `downloadProgress`,
-  `downloadComplete`, `statePatch`, `tick`, `control`, `coverRequest`.
-- `statePatch` carries full state; `tick` carries position at ~250 ms.
-- Start with JSON for speed of implementation; protobuf is an optimization, not
-  a requirement.
-
-Planned shape (do not port the old Provider/God object):
+Shape (do not port the old Provider/God object):
 
 ```
 lib/features/connect/
   domain/
-    connect_service.dart        Riverpod Notifier; owns pairing + state
-    connect_protocol.dart       versioned message types
-    playback_handoff.dart       state transfer + seek + play
-    crdt_queue_sync.dart        later, for collaborative queues
+    connect_models.dart           snapshots, pairings, constants
+    connect_protocol.dart         versioned message types + validation
+    connect_host_controller.dart  pairing, auth, commands, broadcasts
+    connect_client_controller.dart pair/reconnect, ordered frames, resolve
+    connect_playback_bridge.dart  playback seam
+    playback_handoff.dart         later
+    crdt_queue_sync.dart          later
   data/
-    lan_transport.dart          WebSocket
-    relay_transport.dart        Supabase Realtime
-    crypto/noise_session.dart   later, if LAN encryption lands
+    connect_store.dart            settings/token persistence
+    connect_transport.dart        transport interfaces
+    lan_connect_transport.dart    dart:io WebSocket
+    fake_connect_transport.dart   in-memory test network
+    connect_providers.dart        Riverpod wiring
+    playback_handler_connect_bridge.dart
   presentation/
-    providers/connect_providers.dart
+    connect_screen.dart           host + client panels
 ```
 
-Guardrails:
-
-- `ConnectService` is a Riverpod provider, not a static singleton.
-- Transports are interfaces with fake implementations for tests.
-- Connect must never block local playback. If unavailable, hide or disable its
-  actions with a clear explanation.
-- "Send to PC" lives here. Playlist import does not depend on Connect.
-- The first useful slice is **pair + remote control + desktop yt-dlp resolve**;
-  handoff and CRDT are later.
-
-Status: **not built.** There is no `connect/` feature directory, no pairing UI,
-no transport, and no download delegation.
+Status: **v1 shipped.** Tests: `connect_protocol_test.dart` (9),
+`connect_store_test.dart` (8), `connect_transport_test.dart` (10),
+`connect_service_test.dart` (24), `connect_screen_test.dart` (5).
 
 ### 8.4 Playlist import
 
@@ -536,6 +563,7 @@ the chat as evidence that they are part of the hybrid layer.
 | Spotify audio decryption / DRM bypass | **Rejected** | Not needed; playback is YouTube-based |
 | 256 kbps for now | **Deferred** | `yt_extractor` 0.1.0 cannot pass cookies/PO tokens |
 | Video-only playback | **Rejected as UX** | Prefer muxed; silent video is a bug, not a mode |
+| LAN encryption (Noise) / internet relay for Connect v1 | **Deferred** | v1 is trusted-LAN plaintext; add hardening before using untrusted networks |
 | Seven separate design docs | **Not written** | This file replaces them with a status-aware record |
 
 Cleanup pending: remove or clearly mark the unused cloud keys in
@@ -571,7 +599,10 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
 | True 256 kbps | **Deferred** | `yt_extractor` 0.1.0 |
 | Downloads / offline saves | **Not built** | no download feature |
 | Supabase + R2 + Telegram storage | **Not built** | dead config only |
-| Connect / pairing / Send to PC | **Not built** | no `connect/` feature |
+| Connect pairing + LAN remote control | **Shipped** | `connect_host_controller.dart`, `connect_client_controller.dart`, `connect_screen.dart` |
+| Play on PC (remote play) | **Shipped** | `online_track_action_sheet.dart`, `playback_handler_connect_bridge.dart` |
+| Connect resolve delegation | **Shipped** (protocol only) | `connect_protocol.dart`, `PlaybackHandlerConnectBridge.resolve` |
+| Send to PC downloads / relay / handoff / CRDT | **Not built** | later Connect slices |
 | Playback handoff / CRDT / Last.fm / car / cast | **Not built** | chat wishlist |
 | Wi-Fi-only / offline-mode constraints | **Not built** | planned in §5 |
 | Favorites/stats/media-info for online | **Not built** | online items are not library rows |
@@ -590,6 +621,9 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
   YouTube lyrics, and `h:mm:ss` labels.
 - Audio and video stream refresh on stale resume; video quality switches
   preserve play/pause.
+- Connect v1 over trusted Wi-Fi: pair an Android phone with the desktop using a
+  six-digit code, control play/pause/seek/next/previous, and send a YouTube
+  item to play on the PC. The protocol also delegates desktop yt-dlp resolves.
 - Spotify playlist import on desktop as an experimental yt-dlp + YouTube-match
   path; expect `Unsupported URL` on a stock yt-dlp.
 - The offline v1 library, local playback, EQ, settings, local playlists, local
@@ -605,7 +639,9 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
 3. **Wi-Fi-only / offline mode** — absent.
 4. **Backend/storage** — Supabase, R2 and Telegram are design only; the config
    keys are unused.
-5. **Connect** — absent. No pairing, no remote control, no Send to PC.
+5. **Connect** — v1 pairs and remote-controls over plaintext LAN only. There is
+   no relay, encryption, handoff, CRDT sync, discovery/QR or Send to PC download
+   delegation, and the address is entered manually.
 6. **Data saver** — no audio-quality UI; 256 kbps unreachable.
 7. **Spotify** — mobile path absent; desktop path unverified and dependent on a
    non-stock yt-dlp for Spotify URLs.
@@ -621,11 +657,11 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
 
 ## 13. Next order
 
-1. **Connect v1** (next major): pairing + LAN transport + remote control +
-   desktop yt-dlp resolve/download delegation. Start with fake transports and a
-   protocol test; handoff and CRDT come later. This is where "Send to PC" lands.
-2. **Downloads bridge**: desktop yt-dlp to app storage; store `localPath`; prefer
-   local bytes over a stream; downloaded badge.
+1. ~~**Connect v1**~~ — **shipped**: pairing, LAN remote control, Play on PC and
+   desktop resolve delegation. Device-test it on Windows + Android next.
+2. **Send to PC / downloads**: `downloadRequest` + progress/complete over
+   Connect; desktop yt-dlp into app storage; store `localPath`; prefer local
+   bytes over a stream; downloaded badge. Then handoff and CRDT queue sync.
 3. **Backend/storage**: Supabase metadata, R2 presigned URLs, Telegram backup,
    SHA-256 dedup, offline sync queue.
 4. **Constraints**: Wi-Fi-only and offline mode; downloaded items stay playable.
@@ -633,6 +669,8 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
    when `yt_extractor` supports it.
 6. **Spotify mobile**: loginless scrape first; PKCE optional for private/Liked
    Songs; then playlist re-sync.
+7. **Connect hardening**: LAN encryption/pinned keys, Supabase relay, mDNS/QR
+   discovery, multiple hosts.
 
 The order is intentional: Connect unlocks downloads, downloads unlock true
 offline, and the backend/storage layer is only useful once there is something to

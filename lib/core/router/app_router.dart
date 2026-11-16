@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/connect/presentation/connect_screen.dart';
 import '../../features/library/presentation/continue_listening_screen.dart';
 import '../../features/library/presentation/group_tracks_screen.dart';
 import '../../features/library/presentation/hidden_video_folders_screen.dart';
@@ -156,6 +157,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: 'theme',
             name: 'settings-theme',
             builder: (_, _) => const ThemeScreen(),
+          ),
+          // Connect v1 — LAN phone remote. Desktop hosts; Android connects.
+          GoRoute(
+            path: 'connect',
+            name: 'settings-connect',
+            builder: (_, _) => const ConnectScreen(),
           ),
           GoRoute(
             path: 'about',

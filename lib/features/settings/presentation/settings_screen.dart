@@ -172,6 +172,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const _PreventStopTile(),
           const _NotificationTile(),
           const Divider(),
+          const _SectionHeader('Connect'),
+          ListTile(
+            leading: Icon(Icons.devices_outlined, color: palette?.accent),
+            title: Text(Platform.isAndroid ? 'Connect to PC' : 'Phone remote'),
+            subtitle: Text(
+              Platform.isAndroid
+                  ? 'Control playback on your computer over Wi-Fi'
+                  : 'Control this PC from Spotilark on your phone',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/connect'),
+          ),
+          const Divider(),
           const _SectionHeader('About'),
           ListTile(
             leading: Icon(Icons.info_outline, color: palette?.accent),

@@ -1,0 +1,347 @@
+/// Data shared by the Connect protocol, services and UI.
+///
+/// Everything here is plain Dart: no Flutter, no sockets. The protocol codec
+/// lives in `connect_protocol.dart`; transport code only moves JSON maps.
+library;
+
+import 'dart:convert';
+
+/// What kind of device is on the other end.
+enum ConnectDeviceType {
+  mobile,
+  desktop;
+
+  static ConnectDeviceType parse(String? raw) {
+    return ConnectDeviceType.values.asNameMap()[raw] ??
+        ConnectDeviceType.mobile;
+  }
+}
+
+/// Stable identity this device presents to the other side.
+class ConnectIdentity {
+  const ConnectIdentity({
+    required this.deviceId,
+    required this.deviceName,
+    required this.deviceType,
+  });
+
+  final String deviceId;
+  final String deviceName;
+  final ConnectDeviceType deviceType;
+}
+
+/// Default LAN port. The old app used 8787; keeping it makes documentation
+/// and firewall expectations familiar.
+const int connectDefaultPort = 8787;
+
+/// Pairing codes are short-lived and single-use: a successful pairing
+/// immediately replaces the code shown on the host.
+const Duration connectPairingCodeTtl = Duration(minutes: 5);
+const int connectPairingCodeLength = 6;
+const int connectMaxPairingAttempts = 5;
+
+/// A paired phone, as stored on the host.
+class ConnectPairedDevice {
+  const ConnectPairedDevice({
+    required this.deviceId,
+    required this.deviceName,
+    required this.token,
+    required this.pairedAt,
+  });
+
+  final String deviceId;
+  final String deviceName;
+
+  /// Bearer token. Stored as-is for v1; the transport is LAN/TCP.
+  final String token;
+  final DateTime pairedAt;
+
+  Map<String, dynamic> toJson() => {
+    'deviceId': deviceId,
+    'deviceName': deviceName,
+    'token': token,
+    'pairedAt': pairedAt.toIso8601String(),
+  };
+
+  factory ConnectPairedDevice.fromJson(Map<String, dynamic> json) {
+    return ConnectPairedDevice(
+      deviceId: json['deviceId'] as String? ?? '',
+      deviceName: json['deviceName'] as String? ?? 'Device',
+      token: json['token'] as String? ?? '',
+      pairedAt:
+          DateTime.tryParse(json['pairedAt'] as String? ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ConnectPairedDevice &&
+      other.deviceId == deviceId &&
+      other.deviceName == deviceName &&
+      other.token == token &&
+      other.pairedAt == pairedAt;
+
+  @override
+  int get hashCode => Object.hash(deviceId, deviceName, token, pairedAt);
+}
+
+/// The host this device is paired with, as stored on the client.
+class ConnectClientPairing {
+  const ConnectClientPairing({
+    required this.hostId,
+    required this.hostName,
+    required this.hostAddress,
+    required this.port,
+    required this.token,
+    required this.pairedAt,
+  });
+
+  final String hostId;
+  final String hostName;
+  final String hostAddress;
+  final int port;
+  final String token;
+  final DateTime pairedAt;
+
+  ConnectClientPairing copyWith({
+    String? hostId,
+    String? hostName,
+    String? hostAddress,
+    int? port,
+    String? token,
+    DateTime? pairedAt,
+  }) {
+    return ConnectClientPairing(
+      hostId: hostId ?? this.hostId,
+      hostName: hostName ?? this.hostName,
+      hostAddress: hostAddress ?? this.hostAddress,
+      port: port ?? this.port,
+      token: token ?? this.token,
+      pairedAt: pairedAt ?? this.pairedAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'hostId': hostId,
+    'hostName': hostName,
+    'hostAddress': hostAddress,
+    'port': port,
+    'token': token,
+    'pairedAt': pairedAt.toIso8601String(),
+  };
+
+  factory ConnectClientPairing.fromJson(Map<String, dynamic> json) {
+    return ConnectClientPairing(
+      hostId: json['hostId'] as String? ?? '',
+      hostName: json['hostName'] as String? ?? 'PC',
+      hostAddress: json['hostAddress'] as String? ?? '',
+      port: (json['port'] as num?)?.toInt() ?? connectDefaultPort,
+      token: json['token'] as String? ?? '',
+      pairedAt:
+          DateTime.tryParse(json['pairedAt'] as String? ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ConnectClientPairing &&
+      other.hostId == hostId &&
+      other.hostName == hostName &&
+      other.hostAddress == hostAddress &&
+      other.port == port &&
+      other.token == token &&
+      other.pairedAt == pairedAt;
+
+  @override
+  int get hashCode =>
+      Object.hash(hostId, hostName, hostAddress, port, token, pairedAt);
+}
+
+/// What the host's player is doing. Sent in `welcome` and every `state`.
+class ConnectPlaybackSnapshot {
+  const ConnectPlaybackSnapshot({
+    this.playing = false,
+    this.positionMs = 0,
+    this.durationMs = 0,
+    this.mediaId,
+    this.title,
+    this.artist,
+    this.artUrl,
+    this.index = -1,
+    this.queueLength = 0,
+    this.canNext = false,
+    this.canPrevious = false,
+  });
+
+  static const idle = ConnectPlaybackSnapshot();
+
+  final bool playing;
+  final int positionMs;
+  final int durationMs;
+  final String? mediaId;
+  final String? title;
+  final String? artist;
+  final String? artUrl;
+  final int index;
+  final int queueLength;
+  final bool canNext;
+  final bool canPrevious;
+
+  bool get hasMedia => mediaId != null && mediaId!.isNotEmpty;
+
+  ConnectPlaybackSnapshot copyWith({
+    bool? playing,
+    int? positionMs,
+    int? durationMs,
+    String? mediaId,
+    String? title,
+    String? artist,
+    String? artUrl,
+    int? index,
+    int? queueLength,
+    bool? canNext,
+    bool? canPrevious,
+  }) {
+    return ConnectPlaybackSnapshot(
+      playing: playing ?? this.playing,
+      positionMs: positionMs ?? this.positionMs,
+      durationMs: durationMs ?? this.durationMs,
+      mediaId: mediaId ?? this.mediaId,
+      title: title ?? this.title,
+      artist: artist ?? this.artist,
+      artUrl: artUrl ?? this.artUrl,
+      index: index ?? this.index,
+      queueLength: queueLength ?? this.queueLength,
+      canNext: canNext ?? this.canNext,
+      canPrevious: canPrevious ?? this.canPrevious,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'playing': playing,
+    'positionMs': positionMs,
+    'durationMs': durationMs,
+    if (mediaId != null) 'mediaId': mediaId,
+    if (title != null) 'title': title,
+    if (artist != null) 'artist': artist,
+    if (artUrl != null) 'artUrl': artUrl,
+    'index': index,
+    'queueLength': queueLength,
+    'canNext': canNext,
+    'canPrevious': canPrevious,
+  };
+
+  factory ConnectPlaybackSnapshot.fromJson(Map<String, dynamic> json) {
+    return ConnectPlaybackSnapshot(
+      playing: json['playing'] as bool? ?? false,
+      positionMs: (json['positionMs'] as num?)?.toInt() ?? 0,
+      durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
+      mediaId: json['mediaId'] as String?,
+      title: json['title'] as String?,
+      artist: json['artist'] as String?,
+      artUrl: json['artUrl'] as String?,
+      index: (json['index'] as num?)?.toInt() ?? -1,
+      queueLength: (json['queueLength'] as num?)?.toInt() ?? 0,
+      canNext: json['canNext'] as bool? ?? false,
+      canPrevious: json['canPrevious'] as bool? ?? false,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ConnectPlaybackSnapshot &&
+      other.playing == playing &&
+      other.positionMs == positionMs &&
+      other.durationMs == durationMs &&
+      other.mediaId == mediaId &&
+      other.title == title &&
+      other.artist == artist &&
+      other.artUrl == artUrl &&
+      other.index == index &&
+      other.queueLength == queueLength &&
+      other.canNext == canNext &&
+      other.canPrevious == canPrevious;
+
+  @override
+  int get hashCode => Object.hash(
+    playing,
+    positionMs,
+    durationMs,
+    mediaId,
+    title,
+    artist,
+    artUrl,
+    index,
+    queueLength,
+    canNext,
+    canPrevious,
+  );
+}
+
+/// Result of delegating a YouTube resolve to the desktop.
+class ConnectMediaResolution {
+  const ConnectMediaResolution({
+    required this.videoId,
+    required this.streamUrl,
+    this.headers = const <String, String>{},
+    this.title = '',
+    this.uploader = '',
+    this.durationMs = 0,
+    this.thumbnailUrl,
+  });
+
+  final String videoId;
+  final String streamUrl;
+  final Map<String, String> headers;
+  final String title;
+  final String uploader;
+  final int durationMs;
+  final String? thumbnailUrl;
+
+  Map<String, dynamic> toJson() => {
+    'videoId': videoId,
+    'streamUrl': streamUrl,
+    if (headers.isNotEmpty) 'headers': headers,
+    'title': title,
+    'uploader': uploader,
+    'durationMs': durationMs,
+    if (thumbnailUrl != null) 'thumbnailUrl': thumbnailUrl,
+  };
+
+  factory ConnectMediaResolution.fromJson(Map<String, dynamic> json) {
+    return ConnectMediaResolution(
+      videoId: json['videoId'] as String? ?? '',
+      streamUrl: json['streamUrl'] as String? ?? '',
+      headers:
+          (json['headers'] as Map?)?.map(
+            (key, value) => MapEntry('$key', '$value'),
+          ) ??
+          const <String, String>{},
+      title: json['title'] as String? ?? '',
+      uploader: json['uploader'] as String? ?? '',
+      durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
+      thumbnailUrl: json['thumbnailUrl'] as String?,
+    );
+  }
+}
+
+/// Result wrapper for persisted JSON lists. Corrupt rows are dropped, never
+/// thrown: Connect is a convenience and must not block app startup.
+List<T> decodeConnectList<T>(
+  String? raw,
+  T Function(Map<String, dynamic>) fromJson,
+) {
+  if (raw == null || raw.isEmpty) return <T>[];
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return <T>[];
+    return decoded
+        .whereType<Map>()
+        .map((row) => fromJson(row.cast<String, dynamic>()))
+        .toList(growable: false);
+  } catch (_) {
+    return <T>[];
+  }
+}

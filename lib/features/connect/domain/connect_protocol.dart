@@ -1,0 +1,577 @@
+/// Connect v1 wire protocol.
+///
+/// JSON-first on purpose: the first slice values a debuggable, testable
+/// handshake over compactness. Every frame is
+///
+/// ```json
+/// {"v": 1, "type": "hello", "payload": { ... }}
+/// ```
+///
+/// Transport code only moves `Map<String, dynamic>`; this file owns the shape
+/// and validation. Unknown message types decode to [ConnectUnknown] so a newer
+/// peer cannot crash an older one.
+library;
+
+import 'connect_models.dart';
+
+const int connectProtocolVersion = 1;
+
+/// Capabilities advertised in [ConnectHello] / [ConnectWelcome].
+abstract final class ConnectCapabilities {
+  static const remoteControl = 'remote-control';
+  static const playOnHost = 'play-on-host';
+  static const resolveDelegate = 'resolve-delegate';
+
+  static const all = <String>[remoteControl, playOnHost, resolveDelegate];
+}
+
+/// One Connect protocol message.
+sealed class ConnectMessage {
+  const ConnectMessage();
+
+  String get type;
+
+  Map<String, dynamic> get payload;
+
+  Map<String, dynamic> toJson() => {
+    'v': connectProtocolVersion,
+    'type': type,
+    'payload': payload,
+  };
+
+  /// Decodes one frame. Throws [ConnectProtocolException] for a malformed
+  /// frame or a different major version; unknown *types* are not errors.
+  static ConnectMessage decode(Object? raw) {
+    if (raw is! Map) {
+      throw const ConnectProtocolException('Connect frame must be an object.');
+    }
+    final json = raw.cast<String, dynamic>();
+    final version = (json['v'] as num?)?.toInt();
+    if (version != connectProtocolVersion) {
+      throw ConnectProtocolException(
+        'Unsupported Connect protocol version $version '
+        '(this build speaks $connectProtocolVersion).',
+      );
+    }
+    final type = json['type'] as String? ?? '';
+    final payload = switch (json['payload']) {
+      final Map map => map.cast<String, dynamic>(),
+      _ => <String, dynamic>{},
+    };
+
+    try {
+      return switch (type) {
+        ConnectHello.typeName => ConnectHello.fromPayload(payload),
+        ConnectPairRequired.typeName => ConnectPairRequired.fromPayload(
+          payload,
+        ),
+        ConnectPairRequest.typeName => ConnectPairRequest.fromPayload(payload),
+        ConnectPaired.typeName => ConnectPaired.fromPayload(payload),
+        ConnectWelcome.typeName => ConnectWelcome.fromPayload(payload),
+        ConnectCommand.typeName => ConnectCommand.fromPayload(payload),
+        ConnectPlayOnline.typeName => ConnectPlayOnline.fromPayload(payload),
+        ConnectState.typeName => ConnectState.fromPayload(payload),
+        ConnectResolve.typeName => ConnectResolve.fromPayload(payload),
+        ConnectResolved.typeName => ConnectResolved.fromPayload(payload),
+        ConnectError.typeName => ConnectError.fromPayload(payload),
+        ConnectPing.typeName => ConnectPing.fromPayload(payload),
+        ConnectPong.typeName => ConnectPong.fromPayload(payload),
+        _ => ConnectUnknown(type, payload),
+      };
+    } on ConnectProtocolException {
+      rethrow;
+    } catch (error) {
+      throw ConnectProtocolException(
+        'Malformed Connect "$type" message: $error',
+      );
+    }
+  }
+}
+
+class ConnectProtocolException implements Exception {
+  const ConnectProtocolException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'ConnectProtocolException: $message';
+}
+
+/// The first client message. If [token] is present the host tries to resume a
+/// previous pairing; otherwise it asks for the six-digit code.
+class ConnectHello extends ConnectMessage {
+  const ConnectHello({
+    required this.deviceId,
+    required this.deviceName,
+    required this.deviceType,
+    this.token,
+    this.capabilities = ConnectCapabilities.all,
+  });
+
+  static const typeName = 'hello';
+
+  final String deviceId;
+  final String deviceName;
+  final ConnectDeviceType deviceType;
+  final String? token;
+  final List<String> capabilities;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'deviceId': deviceId,
+    'deviceName': deviceName,
+    'deviceType': deviceType.name,
+    if (token != null && token!.isNotEmpty) 'token': token,
+    'capabilities': capabilities,
+  };
+
+  factory ConnectHello.fromPayload(Map<String, dynamic> json) {
+    final deviceId = _requireString(json, 'deviceId');
+    final deviceName = json['deviceName'] as String? ?? 'Device';
+    final capabilities = (json['capabilities'] as List?)
+        ?.whereType<String>()
+        .toList(growable: false);
+    return ConnectHello(
+      deviceId: deviceId,
+      deviceName: deviceName,
+      deviceType: ConnectDeviceType.parse(json['deviceType'] as String?),
+      token: (json['token'] as String?)?.trim().isEmpty ?? true
+          ? null
+          : (json['token'] as String).trim(),
+      capabilities: capabilities ?? ConnectCapabilities.all,
+    );
+  }
+}
+
+/// Host → client: the token is missing/revoked/expired, enter the code.
+class ConnectPairRequired extends ConnectMessage {
+  const ConnectPairRequired({
+    this.codeLength = 6,
+    this.ttlSeconds = 300,
+    this.maxAttempts = 5,
+    this.reason,
+    this.attemptsRemaining,
+  });
+
+  static const typeName = 'pairRequired';
+
+  final int codeLength;
+  final int ttlSeconds;
+  final int maxAttempts;
+  final String? reason;
+  final int? attemptsRemaining;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'codeLength': codeLength,
+    'ttlSeconds': ttlSeconds,
+    'maxAttempts': maxAttempts,
+    if (reason != null) 'reason': reason,
+    if (attemptsRemaining != null) 'attemptsRemaining': attemptsRemaining,
+  };
+
+  factory ConnectPairRequired.fromPayload(Map<String, dynamic> json) {
+    return ConnectPairRequired(
+      codeLength: _int(json, 'codeLength', 6),
+      ttlSeconds: _int(json, 'ttlSeconds', 300),
+      maxAttempts: _int(json, 'maxAttempts', 5),
+      reason: json['reason'] as String?,
+      attemptsRemaining: (json['attemptsRemaining'] as num?)?.toInt(),
+    );
+  }
+}
+
+class ConnectPairRequest extends ConnectMessage {
+  const ConnectPairRequest({
+    required this.code,
+    required this.deviceId,
+    required this.deviceName,
+    required this.deviceType,
+  });
+
+  static const typeName = 'pair';
+
+  final String code;
+  final String deviceId;
+  final String deviceName;
+  final ConnectDeviceType deviceType;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'code': code,
+    'deviceId': deviceId,
+    'deviceName': deviceName,
+    'deviceType': deviceType.name,
+  };
+
+  factory ConnectPairRequest.fromPayload(Map<String, dynamic> json) {
+    return ConnectPairRequest(
+      code: _requireString(json, 'code'),
+      deviceId: _requireString(json, 'deviceId'),
+      deviceName: json['deviceName'] as String? ?? 'Device',
+      deviceType: ConnectDeviceType.parse(json['deviceType'] as String?),
+    );
+  }
+}
+
+/// Host → client: pairing succeeded; [token] is the long-lived bearer.
+class ConnectPaired extends ConnectMessage {
+  const ConnectPaired({
+    required this.token,
+    required this.hostId,
+    required this.hostName,
+  });
+
+  static const typeName = 'paired';
+
+  final String token;
+  final String hostId;
+  final String hostName;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'token': token,
+    'hostId': hostId,
+    'hostName': hostName,
+  };
+
+  factory ConnectPaired.fromPayload(Map<String, dynamic> json) {
+    return ConnectPaired(
+      token: _requireString(json, 'token'),
+      hostId: _requireString(json, 'hostId'),
+      hostName: json['hostName'] as String? ?? 'PC',
+    );
+  }
+}
+
+/// Host → client: authenticated; carries the first playback snapshot.
+class ConnectWelcome extends ConnectMessage {
+  const ConnectWelcome({
+    required this.hostId,
+    required this.hostName,
+    this.capabilities = ConnectCapabilities.all,
+    this.playback = ConnectPlaybackSnapshot.idle,
+  });
+
+  static const typeName = 'welcome';
+
+  final String hostId;
+  final String hostName;
+  final List<String> capabilities;
+  final ConnectPlaybackSnapshot playback;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'hostId': hostId,
+    'hostName': hostName,
+    'capabilities': capabilities,
+    'playback': playback.toJson(),
+  };
+
+  factory ConnectWelcome.fromPayload(Map<String, dynamic> json) {
+    return ConnectWelcome(
+      hostId: _requireString(json, 'hostId'),
+      hostName: json['hostName'] as String? ?? 'PC',
+      capabilities:
+          (json['capabilities'] as List?)?.whereType<String>().toList(
+            growable: false,
+          ) ??
+          ConnectCapabilities.all,
+      playback: ConnectPlaybackSnapshot.fromJson(_map(json['playback'])),
+    );
+  }
+}
+
+enum ConnectCommandAction {
+  play,
+  pause,
+  seek,
+  next,
+  previous;
+
+  static ConnectCommandAction parse(String raw) {
+    return ConnectCommandAction.values.asNameMap()[raw] ??
+        (throw ConnectProtocolException('Unknown Connect command "$raw".'));
+  }
+}
+
+class ConnectCommand extends ConnectMessage {
+  const ConnectCommand({required this.action, this.positionMs});
+
+  static const typeName = 'command';
+
+  final ConnectCommandAction action;
+
+  /// Required for [ConnectCommandAction.seek].
+  final int? positionMs;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'action': action.name,
+    if (positionMs != null) 'positionMs': positionMs,
+  };
+
+  factory ConnectCommand.fromPayload(Map<String, dynamic> json) {
+    final action = ConnectCommandAction.parse(_requireString(json, 'action'));
+    if (action == ConnectCommandAction.seek) {
+      return ConnectCommand(
+        action: action,
+        positionMs: _int(json, 'positionMs', -1),
+      );
+    }
+    return ConnectCommand(action: action);
+  }
+}
+
+/// Client → host: resolve and start this YouTube item on the desktop.
+///
+/// The metadata is a hint so the host can show a title while yt-dlp runs.
+class ConnectPlayOnline extends ConnectMessage {
+  const ConnectPlayOnline({
+    required this.videoId,
+    this.quality = 'balanced128',
+    this.title = '',
+    this.uploader = '',
+    this.durationMs = 0,
+    this.thumbnailUrl,
+  });
+
+  static const typeName = 'playOnline';
+
+  final String videoId;
+  final String quality;
+  final String title;
+  final String uploader;
+  final int durationMs;
+  final String? thumbnailUrl;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'videoId': videoId,
+    'quality': quality,
+    'title': title,
+    'uploader': uploader,
+    'durationMs': durationMs,
+    if (thumbnailUrl != null) 'thumbnailUrl': thumbnailUrl,
+  };
+
+  factory ConnectPlayOnline.fromPayload(Map<String, dynamic> json) {
+    return ConnectPlayOnline(
+      videoId: _requireString(json, 'videoId'),
+      quality: json['quality'] as String? ?? 'balanced128',
+      title: json['title'] as String? ?? '',
+      uploader: json['uploader'] as String? ?? '',
+      durationMs: _int(json, 'durationMs', 0),
+      thumbnailUrl: json['thumbnailUrl'] as String?,
+    );
+  }
+}
+
+/// Host → client: full playback snapshot, broadcast on change and on a tick.
+class ConnectState extends ConnectMessage {
+  const ConnectState({required this.stateSeq, required this.playback});
+
+  static const typeName = 'state';
+
+  /// Monotonic per host. Clients ignore snapshots older than the last applied
+  /// one, which makes reordered/late ticks harmless.
+  final int stateSeq;
+  final ConnectPlaybackSnapshot playback;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'stateSeq': stateSeq,
+    'playback': playback.toJson(),
+  };
+
+  factory ConnectState.fromPayload(Map<String, dynamic> json) {
+    return ConnectState(
+      stateSeq: _int(json, 'stateSeq', 0),
+      playback: ConnectPlaybackSnapshot.fromJson(_map(json['playback'])),
+    );
+  }
+}
+
+/// Client → host: delegate one extraction to the desktop's yt-dlp.
+class ConnectResolve extends ConnectMessage {
+  const ConnectResolve({
+    required this.requestId,
+    required this.videoId,
+    this.quality = 'balanced128',
+  });
+
+  static const typeName = 'resolve';
+
+  final String requestId;
+  final String videoId;
+  final String quality;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'requestId': requestId,
+    'videoId': videoId,
+    'quality': quality,
+  };
+
+  factory ConnectResolve.fromPayload(Map<String, dynamic> json) {
+    return ConnectResolve(
+      requestId: _requireString(json, 'requestId'),
+      videoId: _requireString(json, 'videoId'),
+      quality: json['quality'] as String? ?? 'balanced128',
+    );
+  }
+}
+
+class ConnectResolved extends ConnectMessage {
+  const ConnectResolved({required this.requestId, this.resolution, this.error});
+
+  static const typeName = 'resolved';
+
+  final String requestId;
+  final ConnectMediaResolution? resolution;
+  final String? error;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'requestId': requestId,
+    if (resolution != null) 'resolution': resolution!.toJson(),
+    if (error != null) 'error': error,
+  };
+
+  factory ConnectResolved.fromPayload(Map<String, dynamic> json) {
+    final resolution = json['resolution'];
+    return ConnectResolved(
+      requestId: _requireString(json, 'requestId'),
+      resolution: resolution is Map
+          ? ConnectMediaResolution.fromJson(resolution.cast<String, dynamic>())
+          : null,
+      error: json['error'] as String?,
+    );
+  }
+}
+
+class ConnectError extends ConnectMessage {
+  const ConnectError({
+    required this.code,
+    required this.message,
+    this.requestId,
+  });
+
+  static const typeName = 'error';
+
+  final String code;
+  final String message;
+  final String? requestId;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'code': code,
+    'message': message,
+    if (requestId != null) 'requestId': requestId,
+  };
+
+  factory ConnectError.fromPayload(Map<String, dynamic> json) {
+    return ConnectError(
+      code: json['code'] as String? ?? 'error',
+      message: json['message'] as String? ?? 'Connect error.',
+      requestId: json['requestId'] as String?,
+    );
+  }
+}
+
+class ConnectPing extends ConnectMessage {
+  const ConnectPing({required this.sentAtMs});
+
+  static const typeName = 'ping';
+
+  final int sentAtMs;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {'sentAtMs': sentAtMs};
+
+  factory ConnectPing.fromPayload(Map<String, dynamic> json) {
+    return ConnectPing(sentAtMs: _int(json, 'sentAtMs', 0));
+  }
+}
+
+class ConnectPong extends ConnectMessage {
+  const ConnectPong({required this.sentAtMs});
+
+  static const typeName = 'pong';
+
+  final int sentAtMs;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {'sentAtMs': sentAtMs};
+
+  factory ConnectPong.fromPayload(Map<String, dynamic> json) {
+    return ConnectPong(sentAtMs: _int(json, 'sentAtMs', 0));
+  }
+}
+
+/// A newer peer sent a type this build does not know. Services ignore it.
+class ConnectUnknown extends ConnectMessage {
+  const ConnectUnknown(this.type, this.payload);
+
+  @override
+  final String type;
+
+  @override
+  final Map<String, dynamic> payload;
+
+  @override
+  String toString() => 'ConnectUnknown($type)';
+}
+
+String _requireString(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is String && value.isNotEmpty) return value;
+  throw ConnectProtocolException('Missing "$key".');
+}
+
+int _int(Map<String, dynamic> json, String key, int fallback) {
+  return (json[key] as num?)?.toInt() ?? fallback;
+}
+
+Map<String, dynamic> _map(Object? raw) {
+  return raw is Map ? raw.cast<String, dynamic>() : <String, dynamic>{};
+}

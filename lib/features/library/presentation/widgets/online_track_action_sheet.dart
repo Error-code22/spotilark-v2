@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/format.dart';
+import '../../../connect/data/connect_providers.dart';
 import '../../../streaming/online_search.dart';
 import '../../../streaming/stream_models.dart';
 import '../../data/library_providers.dart';
@@ -13,8 +14,8 @@ import '../../../video/presentation/video_player_screen.dart';
 
 /// Per-result menu for YouTube search rows and online playlist members.
 ///
-/// Only actions that work in this build are shown. "Play video" arrives with
-/// online video, and "Send to PC" with the Connect/pairing layer.
+/// Only actions that work in this build are shown. "Play on PC" appears only
+/// while a Connect client is paired and connected to a host.
 Future<void> showOnlineTrackActionSheet(
   BuildContext context, {
   required String videoId,
@@ -83,6 +84,8 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
     final theme = Theme.of(context);
     final palette = theme.extension<SpotilarkPalette>();
     final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
+    final connect = ref.watch(connectClientProvider);
+    final canPlayOnPc = connect.isConnected && connect.canPlayOnHost;
     final subtitle = [
       if (uploader.isNotEmpty) uploader,
       if (duration > Duration.zero) formatDuration(duration),
@@ -98,14 +101,14 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
           children: [
             ListTile(
               leading: _Thumbnail(url: thumbnailUrl, accent: accent),
-              title: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
+              title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
               subtitle: subtitle.isEmpty
                   ? null
-                  : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  : Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
             ),
             const Divider(height: 1),
             _Action(
@@ -159,13 +162,41 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
               label: 'Play video',
               onTap: () {
                 close();
-                hostContext.push('/video', extra: VideoArgs(
-                  videos: const [],
-                  initialIndex: 0,
-                  onlineVideoId: videoId,
-                ));
+                hostContext.push(
+                  '/video',
+                  extra: VideoArgs(
+                    videos: const [],
+                    initialIndex: 0,
+                    onlineVideoId: videoId,
+                  ),
+                );
               },
             ),
+            if (canPlayOnPc)
+              _Action(
+                icon: Icons.computer,
+                label: 'Play on ${connect.hostName ?? 'PC'}',
+                onTap: () {
+                  final sent = ref
+                      .read(connectClientProvider.notifier)
+                      .playOnHost(
+                        videoId: videoId,
+                        title: title,
+                        uploader: uploader,
+                        duration: duration,
+                        thumbnailUrl: thumbnailUrl,
+                      );
+                  close();
+                  if (hostContext.mounted) {
+                    _snack(
+                      hostContext,
+                      sent
+                          ? 'Playing on ${connect.hostName ?? 'your PC'}'
+                          : 'Could not reach ${connect.hostName ?? 'your PC'}',
+                    );
+                  }
+                },
+              ),
             if (playlistId != null && playlistEntryId != null) ...[
               const Divider(height: 1),
               _Action(
