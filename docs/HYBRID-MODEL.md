@@ -1,6 +1,7 @@
 # Hybrid model — local files, online YouTube, and the planned cloud/Connect layer
 
-_Status: 2026-11-16. Shipped through `d14e6bc`._
+_Status: 2026-11-16. Hybrid search through `d14e6bc`; video resume-refresh
+added the same day._
 _This is the canonical description of how the offline library, YouTube streaming, and
 the planned online layer fit together. It reconciles three sources: the predecessor
 docs, the 2026-11-13 online design chat, and the shipped v2 code._
@@ -218,11 +219,17 @@ search result / playlist row
 - **Play as audio** hands the video's audio to just_audio at the current
   position and uses the video thumbnail as cover.
 - Long videos use `h:mm:ss` labels (`652:26` becomes `10:52:26`).
-- **Video expiry is not wired.** `_refreshVideoSource()` exists but is
-  unreferenced. `_togglePlayPause()` resumes the old URL, and
-  `_setVideoQuality()` seeks after reopening without calling `play()` when the
-  old position was non-zero. Treat video resume-refresh as **not shipped** until
-  this is fixed and tested.
+- **Video expiry is wired.** The screen ages each online source from the
+  extraction's `fetchedAt` (not from when the screen opened), auto-pauses at
+  5 h 30 m, and on a resume at or after 5 h 45 m re-resolves with
+  `forceRefresh`, opens paused, seeks back and then plays. A failed refresh
+  shows the error overlay; its retry re-resolves for online sources.
+  `isVideoSourceStale()` is the pure policy in
+  `lib/features/video/data/video_source_expiry.dart`.
+- **Quality switches preserve play/pause.** The new rendition is opened paused,
+  seeked to the old position, and resumed only if the old one was playing.
+  `VideoEngine.open` takes `play: false` for exactly this paused-open/seek/play
+  sequence.
 
 ### 6.3 Long-form rule
 
@@ -233,8 +240,9 @@ refresh on resume. Auto-pause is acceptable UX; silent failure is not.
 Today:
 
 - Audio: auto-pause at 5 h 30 m, stale refresh on resume at 5 h 45 m. Works.
-- Video: auto-pause timer exists, but the refresh path is dead. A pause→resume
-  after expiry can fail.
+- Video: the same 5 h 30 m / 5 h 45 m policy. Pause→resume after expiry
+  re-resolves, seeks back and continues; a failed refresh is visible and
+  retryable.
 - No user-facing "your stream was refreshed" notice exists.
 
 ---
@@ -551,7 +559,7 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
 | Desktop yt-dlp streaming | **Shipped** | `yt_dlp_media_extractor.dart` |
 | 6 h extraction cache | **Shipped** (in-memory) | `stream_url_cache.dart` |
 | Audio resume-refresh | **Shipped** | `1d356fc`, `audio_handler.dart`, `main.dart` |
-| Video resume-refresh | **Not built** | `_refreshVideoSource` unreferenced |
+| Video resume-refresh | **Shipped** | `video_source_expiry.dart`, `video_player_screen.dart` |
 | Online video playback | **Shipped** | `c8d7141`, `b4154ab`, `video_player_screen.dart` |
 | Video quality picker (360–1080/Best) | **Shipped** | `video_more_sheet.dart`, `videoQualityProvider` |
 | Play as audio at current position | **Shipped** | `video_player_screen.dart` |
@@ -580,7 +588,8 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
   skip-with-snackbar.
 - YouTube video via media_kit, with 360/480/720/1080/Best quality, play-as-audio,
   YouTube lyrics, and `h:mm:ss` labels.
-- Audio stream refresh on stale resume; video refresh is still dead.
+- Audio and video stream refresh on stale resume; video quality switches
+  preserve play/pause.
 - Spotify playlist import on desktop as an experimental yt-dlp + YouTube-match
   path; expect `Unsupported URL` on a stock yt-dlp.
 - The offline v1 library, local playback, EQ, settings, local playlists, local
@@ -590,45 +599,39 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
 
 ## 12. Known gaps — do not assume these work
 
-1. **Video resume-refresh** — helper dead; pause→resume can hit an expired URL.
-   Quality switching also seeks without resuming when the old position was
-   non-zero.
-2. **Video-only DASH** — if no muxed rendition exists, video plays silent; the
+1. **Video-only DASH** — if no muxed rendition exists, video plays silent; the
    separate audio URL is not merged.
-3. **Downloads / offline saves** — absent. An imported playlist is metadata only.
-4. **Wi-Fi-only / offline mode** — absent.
-5. **Backend/storage** — Supabase, R2 and Telegram are design only; the config
+2. **Downloads / offline saves** — absent. An imported playlist is metadata only.
+3. **Wi-Fi-only / offline mode** — absent.
+4. **Backend/storage** — Supabase, R2 and Telegram are design only; the config
    keys are unused.
-6. **Connect** — absent. No pairing, no remote control, no Send to PC.
-7. **Data saver** — no audio-quality UI; 256 kbps unreachable.
-8. **Spotify** — mobile path absent; desktop path unverified and dependent on a
+5. **Connect** — absent. No pairing, no remote control, no Send to PC.
+6. **Data saver** — no audio-quality UI; 256 kbps unreachable.
+7. **Spotify** — mobile path absent; desktop path unverified and dependent on a
    non-stock yt-dlp for Spotify URLs.
-9. **Online library actions** — favorites, play counts, media-info and resume-row
+8. **Online library actions** — favorites, play counts, media-info and resume-row
    are no-ops.
-10. **Playlist re-sync** — `source_url` is stored, but re-import is manual.
-11. **Video quality ceiling** — the shipped enum stops at 1080p/Best; 1440p/2160p
+9. **Playlist re-sync** — `source_url` is stored, but re-import is manual.
+10. **Video quality ceiling** — the shipped enum stops at 1080p/Best; 1440p/2160p
     were discussed but are not options.
-12. **Auto-pause notice** — `onAutoPaused` exists but has no UI.
-13. **Cache persistence** — the 6 h extraction cache is in-memory only.
+11. **Auto-pause notice** — `onAutoPaused` exists but has no UI.
+12. **Cache persistence** — the 6 h extraction cache is in-memory only.
 
 ---
 
 ## 13. Next order
 
-1. **Fix video expiry** (small, correctness): call `_refreshVideoSource` on a
-   stale resume, call `play()` after seek in both refresh and quality switch,
-   and add tests around the stale threshold.
-2. **Connect v1** (next major): pairing + LAN transport + remote control +
+1. **Connect v1** (next major): pairing + LAN transport + remote control +
    desktop yt-dlp resolve/download delegation. Start with fake transports and a
    protocol test; handoff and CRDT come later. This is where "Send to PC" lands.
-3. **Downloads bridge**: desktop yt-dlp to app storage; store `localPath`; prefer
+2. **Downloads bridge**: desktop yt-dlp to app storage; store `localPath`; prefer
    local bytes over a stream; downloaded badge.
-4. **Backend/storage**: Supabase metadata, R2 presigned URLs, Telegram backup,
+3. **Backend/storage**: Supabase metadata, R2 presigned URLs, Telegram backup,
    SHA-256 dedup, offline sync queue.
-5. **Constraints**: Wi-Fi-only and offline mode; downloaded items stay playable.
-6. **Data saver + 256 kbps**: settings UI, bitrate ceiling, cookie/PO-token path
+4. **Constraints**: Wi-Fi-only and offline mode; downloaded items stay playable.
+5. **Data saver + 256 kbps**: settings UI, bitrate ceiling, cookie/PO-token path
    when `yt_extractor` supports it.
-7. **Spotify mobile**: loginless scrape first; PKCE optional for private/Liked
+6. **Spotify mobile**: loginless scrape first; PKCE optional for private/Liked
    Songs; then playlist re-sync.
 
 The order is intentional: Connect unlocks downloads, downloads unlock true

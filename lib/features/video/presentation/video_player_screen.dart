@@ -12,7 +12,6 @@
 // floats over the video. initState hides it; dispose restores it.
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -26,9 +25,9 @@ import '../../library/data/library_providers.dart';
 import '../../playback/data/playback_providers.dart';
 import '../../streaming/online_search.dart';
 import '../../streaming/stream_models.dart';
-import '../../streaming/stream_resolver.dart';
 import '../../streaming/streaming_providers.dart';
 import '../data/video_engine.dart';
+import '../data/video_source_expiry.dart';
 import 'widgets/video_controls.dart';
 import 'widgets/video_more_sheet.dart';
 
@@ -100,6 +99,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   /// Auto-pauses playback at ~5 h 30 m so the signed URL never expires mid-
   /// stream. Only active for online video sources; local files never expire.
   Timer? _autoPauseTimer;
+
+  /// Guards the stale-resume path so rapid play taps cannot start two
+  /// re-resolutions (and two engine opens) at once.
+  bool _refreshing = false;
 
   /// First real duration seen = surface ready (Lark's loading spinner
   /// equivalent; libmpv reports 0 until the demuxer knows the length).
@@ -273,22 +276,31 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           setState(() => _error = 'No playable video stream.');
           return;
         }
-        // Update the online track with resolved metadata.
-        _onlineTrack = _onlineTrack?.copyWith(
-          title: resolved.extraction.title.isNotEmpty
-              ? resolved.extraction.title
-              : _onlineTrack!.title,
-          uploader: resolved.extraction.uploader.isNotEmpty
-              ? resolved.extraction.uploader
-              : _onlineTrack!.uploader,
-          duration: resolved.extraction.duration > Duration.zero
-              ? resolved.extraction.duration
-              : _onlineTrack!.duration,
-          thumbnailUrl: resolved.extraction.thumbnailUrl,
-        );
-        _sourceResolvedAt = DateTime.now();
-        _currentPath = video.url;
-        await _engine.open(video.url);
+        if (!mounted) return;
+        // The route only carries the video id; seed the display metadata from
+        // the extraction so the controls show a title instead of "Video".
+        final seed =
+            _onlineTrack ??
+            OnlineTrack(videoId: widget.args.onlineVideoId!, title: 'Video');
+        setState(() {
+          _onlineTrack = seed.copyWith(
+            title: resolved.extraction.title.isNotEmpty
+                ? resolved.extraction.title
+                : seed.title,
+            uploader: resolved.extraction.uploader.isNotEmpty
+                ? resolved.extraction.uploader
+                : seed.uploader,
+            duration: resolved.extraction.duration > Duration.zero
+                ? resolved.extraction.duration
+                : seed.duration,
+            thumbnailUrl: resolved.extraction.thumbnailUrl,
+          );
+          // Age the source from the URLs' mint time, not from "screen opened":
+          // a cached extraction can already be hours old when handed over.
+          _sourceResolvedAt = resolved.extraction.fetchedAt;
+          _currentPath = video.url;
+        });
+        await _engine.open(video.url, play: true);
         _startAutoPauseTimer();
       } on StreamResolutionException catch (e) {
         setState(() => _error = e.message);
@@ -314,6 +326,12 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     if (_isPlaying) {
       _engine.pause();
       _pausePosition = _engine.position;
+    } else if (_onlineVideoId != null &&
+        isVideoSourceStale(_sourceResolvedAt, now: DateTime.now())) {
+      // The signed URL may already be dead after a long pause. Re-resolve
+      // instead of handing it back to the engine; _refreshVideoSource seeks
+      // to the paused position and resumes.
+      unawaited(_refreshVideoSource());
     } else {
       _engine.play();
     }
@@ -321,35 +339,59 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   }
 
   /// Re-resolves the current online video's stream URL, reopens the engine,
-  /// and seeks back to the paused position. Local files are never refreshed
-  /// (their paths never expire).
+  /// seeks back to the paused position and resumes. Local files are never
+  /// refreshed (their paths never expire).
   Future<void> _refreshVideoSource() async {
     final videoId = _onlineVideoId;
-    if (videoId == null || videoId.isEmpty) return;
+    if (videoId == null || videoId.isEmpty || _refreshing) return;
 
-    _pausePosition = _engine.position;
+    _refreshing = true;
+    final resumeAt = _pausePosition ?? _engine.position;
+    if (mounted) {
+      setState(() {
+        _error = null;
+        _ready = false;
+        _duration = Duration.zero;
+      });
+    }
 
     try {
       final resolver = ref.read(streamResolverProvider);
-      final resolved = await resolver.resolveVideo(videoId, quality: _videoQuality);
+      final resolved = await resolver.resolveVideo(
+        videoId,
+        quality: _videoQuality,
+        forceRefresh: true,
+      );
       final video = resolved.video;
       if (video == null) return;
 
-      _sourceResolvedAt = DateTime.now();
+      if (!mounted) return;
+      _sourceResolvedAt = resolved.extraction.fetchedAt;
       _currentPath = video.url;
-      await _engine.open(video.url);
-
-      if (_pausePosition != null && _pausePosition! > Duration.zero) {
-        await _engine.seek(_pausePosition!);
-      } else {
-        await _engine.play();
-      }
-
+      // Open paused, seek, then play: opening with autoplay would briefly
+      // restart from zero before the seek lands.
+      await _engine.open(video.url, play: false);
+      if (resumeAt > Duration.zero) await _engine.seek(resumeAt);
+      await _engine.play();
+      _pausePosition = resumeAt;
       _startAutoPauseTimer();
     } catch (e) {
-      // Refresh failed — try playing with what we have.
-      _engine.play();
+      if (!mounted) return;
+      setState(
+        () => _error =
+            'Could not refresh the video stream. Check your connection and '
+            'try again.',
+      );
+    } finally {
+      _refreshing = false;
     }
+  }
+
+  /// Error-overlay retry: re-resolve online sources (they fail on network and
+  /// expiry, not on bad files) or reopen local files.
+  Future<void> _retryCurrent() {
+    if (_onlineVideoId != null) return _refreshVideoSource();
+    return _openCurrent(countPlay: false);
   }
 
   /// Starts the auto-pause timer. Fires at ~5 h 30 m so the signed URL never
@@ -357,7 +399,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   void _startAutoPauseTimer() {
     _autoPauseTimer?.cancel();
     if (!_currentPath.startsWith('http')) return;
-    _autoPauseTimer = Timer(const Duration(hours: 5, minutes: 30), () async {
+    _autoPauseTimer = Timer(videoAutoPauseAfter, () async {
       await _engine.pause();
       _pausePosition = _engine.position;
     });
@@ -393,6 +435,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       milliseconds: to.inMilliseconds.clamp(0, _duration.inMilliseconds),
     );
     _engine.seek(clamped);
+    // A paused scrub is the position the next resume must return to (and the
+    // stale-refresh path seeks back to).
+    if (!_isPlaying) _pausePosition = clamped;
     setState(() => _position = clamped);
   }
 
@@ -459,9 +504,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
     // Only re-resolve for online video sources.
     final videoId = _onlineVideoId;
-    if (videoId == null || videoId.isEmpty) return;
+    if (videoId == null || videoId.isEmpty || _refreshing) return;
 
-    _pausePosition = _engine.position;
+    // A quality change must preserve the user's play/pause choice: resume only
+    // if the old rendition was playing, and seek before any playback starts.
+    final wasPlaying = _isPlaying;
+    final resumeAt = _engine.position;
+    _refreshing = true;
 
     try {
       final resolver = ref.read(streamResolverProvider);
@@ -469,20 +518,22 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       final video = resolved.video;
       if (video == null) return;
 
-      _sourceResolvedAt = DateTime.now();
+      if (!mounted) return;
+      _sourceResolvedAt = resolved.extraction.fetchedAt;
       _currentPath = video.url;
-      await _engine.open(video.url);
-
-      if (_pausePosition != null && _pausePosition! > Duration.zero) {
-        await _engine.seek(_pausePosition!);
-      } else {
+      await _engine.open(video.url, play: false);
+      if (resumeAt > Duration.zero) await _engine.seek(resumeAt);
+      if (wasPlaying) {
         await _engine.play();
+      } else {
+        _pausePosition = resumeAt;
       }
-
       _startAutoPauseTimer();
     } catch (e) {
       // Quality change failed — keep playing with the current URL.
-      _engine.play();
+      if (wasPlaying) _engine.play();
+    } finally {
+      _refreshing = false;
     }
   }
 
@@ -669,9 +720,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           if (_error != null)
             _ErrorOverlay(
               message: _error!,
-              onRetry: widget.args.videos.isEmpty
+              onRetry:
+                  widget.args.onlineVideoId == null &&
+                      widget.args.videos.isEmpty
                   ? null
-                  : () => _openCurrent(countPlay: false),
+                  : _retryCurrent,
             ),
           AnimatedOpacity(
             opacity: _controlsVisible && _error == null ? 1 : 0,

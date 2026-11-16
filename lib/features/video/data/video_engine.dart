@@ -35,7 +35,9 @@ abstract interface class VideoEngine {
   BoxFit get fit;
   Future<void> setFit(BoxFit fit);
 
-  Future<void> open(String path);
+  /// Opens [path]. Pass `play: false` when a caller needs to seek before
+  /// playback starts (quality switches and expired-URL refreshes).
+  Future<void> open(String path, {bool play = true});
   Future<void> play();
   Future<void> pause();
   Future<void> seek(Duration to);
@@ -97,7 +99,8 @@ class MpvVideoEngine implements VideoEngine {
   }
 
   @override
-  Future<void> open(String path) => _player.open(Media(path), play: true);
+  Future<void> open(String path, {bool play = true}) =>
+      _player.open(Media(path), play: play);
   @override
   Future<void> play() => _player.play();
   @override

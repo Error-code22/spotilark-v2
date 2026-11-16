@@ -7,7 +7,6 @@
 // error overlay, orientation + shell-hidden restore on dispose.
 import 'dart:async';
 
-import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -18,6 +17,10 @@ import 'package:spotilark/core/audio/audio_handler.dart' show PlaybackHandler;
 import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/database_provider.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
+import 'package:spotilark/features/streaming/media_extractor.dart';
+import 'package:spotilark/features/streaming/stream_models.dart';
+import 'package:spotilark/features/streaming/stream_resolver.dart';
+import 'package:spotilark/features/streaming/streaming_providers.dart';
 import 'package:spotilark/features/video/data/video_engine.dart';
 import 'package:spotilark/features/video/presentation/video_player_screen.dart';
 
@@ -49,6 +52,7 @@ final _videos = [_video(1, 'a.mp4'), _video(2, 'b.mkv'), _video(3, 'c.avi')];
 
 class FakeVideoEngine implements VideoEngine {
   final opened = <String>[];
+  final openPlay = <bool>[];
   final calls = <String>[];
   bool disposed = false;
 
@@ -93,8 +97,9 @@ class FakeVideoEngine implements VideoEngine {
   Stream<String> get errorStream => _errorC.stream;
 
   @override
-  Future<void> open(String path) async {
+  Future<void> open(String path, {bool play = true}) async {
     opened.add(path);
+    openPlay.add(play);
   }
 
   @override
@@ -168,12 +173,45 @@ class FakeAudioHandler implements PlaybackHandler {
   dynamic noSuchMethod(Invocation invocation) => null;
 }
 
+/// One muxed rendition per extraction. [extract] decides the URL and the
+/// mint time, so a test can hand the screen an already-old source.
+class FakeMediaExtractor implements MediaExtractor {
+  FakeMediaExtractor(this._build);
+
+  final MediaExtraction Function(int call) _build;
+  final calls = <String>[];
+
+  @override
+  Future<MediaExtraction> extract(String videoId) async {
+    calls.add(videoId);
+    return _build(calls.length);
+  }
+}
+
+MediaExtraction _extraction({
+  String videoId = 'abcdefghijk',
+  required String url,
+  DateTime? fetchedAt,
+  Duration ttl = MediaExtraction.defaultTtl,
+}) => MediaExtraction(
+  videoId: videoId,
+  title: 'Online video',
+  fetchedAt: fetchedAt ?? DateTime.now(),
+  duration: const Duration(minutes: 5),
+  ttl: ttl,
+  videoStreams: [
+    MediaStream(url: url, hasAudio: true, hasVideo: true, height: 720),
+  ],
+);
+
 Future<ProviderContainer> _pumpScreen(
   WidgetTester tester, {
   required FakeVideoEngine engine,
   required FakeAudioHandler handler,
   List<Track>? videos,
   int initialIndex = 0,
+  String? onlineVideoId,
+  StreamResolver? resolver,
   void Function(int videoId)? onStarted,
 }) async {
   final db = AppDatabase.forTesting(NativeDatabase.memory());
@@ -183,6 +221,7 @@ Future<ProviderContainer> _pumpScreen(
       databaseProvider.overrideWithValue(db),
       videoEngineFactoryProvider.overrideWithValue(() => engine),
       audioHandlerProvider.overrideWithValue(handler),
+      if (resolver != null) streamResolverProvider.overrideWithValue(resolver),
     ],
   );
   addTearDown(container.dispose);
@@ -194,6 +233,7 @@ Future<ProviderContainer> _pumpScreen(
           args: VideoArgs(
             videos: videos ?? _videos,
             initialIndex: initialIndex,
+            onlineVideoId: onlineVideoId,
             onStarted: onStarted,
           ),
         ),
@@ -566,5 +606,183 @@ void main() {
     expect(engine.calls, contains('pause'));
 
     await tester.pump(const Duration(seconds: 5)); // auto-hide timer
+  });
+
+  testWidgets('stale resume re-resolves, seeks back and resumes', (
+    tester,
+  ) async {
+    final engine = FakeVideoEngine();
+    final handler = FakeAudioHandler();
+    // The first extraction is already six hours old, so the paused source is
+    // stale the moment the user resumes. The second is a fresh URL.
+    final extractor = FakeMediaExtractor(
+      (call) => _extraction(
+        url: call == 1
+            ? 'https://example.test/old.mp4'
+            : 'https://example.test/fresh.mp4',
+        fetchedAt: call == 1
+            ? DateTime.now().subtract(const Duration(hours: 6))
+            : DateTime.now(),
+      ),
+    );
+    await _pumpScreen(
+      tester,
+      engine: engine,
+      handler: handler,
+      videos: const [],
+      onlineVideoId: 'abcdefghijk',
+      resolver: StreamResolver(extractor),
+    );
+    await tester.pump();
+
+    expect(engine.opened, ['https://example.test/old.mp4']);
+    expect(
+      find.text('Online video'),
+      findsOneWidget,
+      reason: 'the extraction supplies the title for the controls',
+    );
+
+    engine.duration = const Duration(minutes: 5);
+    engine.position = const Duration(seconds: 90);
+    engine.playing = true;
+    engine.emitDuration(const Duration(minutes: 5));
+    engine.emitPosition(const Duration(seconds: 90));
+    engine.emitPlaying(true);
+    await tester.pump();
+
+    // Pause. _pausePosition becomes 90 s.
+    await tester.tap(find.byKey(const ValueKey('video-play')));
+    await tester.pump();
+    expect(engine.playing, isFalse);
+
+    // Resume. The old URL is stale, so the screen must re-resolve, seek back
+    // and then play — not hand the expired URL to the engine.
+    await tester.tap(find.byKey(const ValueKey('video-play')));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    expect(extractor.calls, ['abcdefghijk', 'abcdefghijk']);
+    expect(engine.opened, [
+      'https://example.test/old.mp4',
+      'https://example.test/fresh.mp4',
+    ]);
+    expect(engine.openPlay.last, isFalse, reason: 'open paused, seek, play');
+    expect(engine.calls, contains('seek:90000'));
+    expect(engine.calls, contains('play'));
+    expect(engine.playing, isTrue);
+
+    await tester.pump(const Duration(seconds: 5)); // auto-hide timer
+    await tester.pumpWidget(const SizedBox()); // cancels the auto-pause timer
+  });
+
+  testWidgets('quality switch sees back and resumes when it was playing', (
+    tester,
+  ) async {
+    final engine = FakeVideoEngine();
+    final handler = FakeAudioHandler();
+    // TTL zero forces the resolver to re-extract on every call, so each
+    // quality has a distinct URL to assert on.
+    final extractor = FakeMediaExtractor(
+      (call) => _extraction(
+        url: call == 1
+            ? 'https://example.test/720.mp4'
+            : 'https://example.test/360.mp4',
+        ttl: Duration.zero,
+      ),
+    );
+    await _pumpScreen(
+      tester,
+      engine: engine,
+      handler: handler,
+      videos: const [],
+      onlineVideoId: 'abcdefghijk',
+      resolver: StreamResolver(extractor),
+    );
+    await tester.pump();
+
+    engine.duration = const Duration(minutes: 5);
+    engine.position = const Duration(seconds: 90);
+    engine.playing = true;
+    engine.emitDuration(const Duration(minutes: 5));
+    engine.emitPosition(const Duration(seconds: 90));
+    engine.emitPlaying(true);
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('video-more')));
+    await tester.pumpAndSettle();
+    // The quality row sits below the aspect rows; scroll it into view first.
+    await tester.ensureVisible(find.byKey(const ValueKey('video-quality')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('video-quality')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('video-quality-p360')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    await tester.pump();
+
+    expect(engine.opened, [
+      'https://example.test/720.mp4',
+      'https://example.test/360.mp4',
+    ]);
+    expect(engine.openPlay.last, isFalse, reason: 'open paused, seek, play');
+    expect(engine.calls, contains('seek:90000'));
+    expect(engine.calls, contains('play'));
+    expect(engine.playing, isTrue);
+
+    await tester.pump(const Duration(seconds: 5)); // auto-hide timer
+    await tester.pumpWidget(const SizedBox()); // cancels the auto-pause timer
+  });
+
+  testWidgets('quality switch keeps a paused video paused', (tester) async {
+    final engine = FakeVideoEngine();
+    final handler = FakeAudioHandler();
+    final extractor = FakeMediaExtractor(
+      (call) => _extraction(
+        url: call == 1
+            ? 'https://example.test/720.mp4'
+            : 'https://example.test/480.mp4',
+        ttl: Duration.zero,
+      ),
+    );
+    await _pumpScreen(
+      tester,
+      engine: engine,
+      handler: handler,
+      videos: const [],
+      onlineVideoId: 'abcdefghijk',
+      resolver: StreamResolver(extractor),
+    );
+    await tester.pump();
+
+    engine.duration = const Duration(minutes: 5);
+    engine.position = const Duration(seconds: 90);
+    engine.emitDuration(const Duration(minutes: 5));
+    engine.emitPosition(const Duration(seconds: 90));
+    await tester.pump();
+    expect(engine.playing, isFalse);
+
+    await tester.tap(find.byKey(const ValueKey('video-more')));
+    await tester.pumpAndSettle();
+    // The quality row sits below the aspect rows; scroll it into view first.
+    await tester.ensureVisible(find.byKey(const ValueKey('video-quality')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('video-quality')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('video-quality-p480')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    await tester.pump();
+
+    expect(engine.opened.last, 'https://example.test/480.mp4');
+    expect(engine.openPlay.last, isFalse);
+    expect(engine.calls, contains('seek:90000'));
+    expect(engine.calls, isNot(contains('play')), reason: 'stay paused');
+    expect(engine.playing, isFalse);
+
+    await tester.pump(const Duration(seconds: 5)); // auto-hide timer
+    await tester.pumpWidget(const SizedBox()); // cancels the auto-pause timer
   });
 }
