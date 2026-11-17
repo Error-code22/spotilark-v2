@@ -367,12 +367,30 @@ Render, Cloudflare, Telegram and Cloudinary keys (including a dead
 Project wiring (2026-11-16): the repo now has `supabase/config.toml` and is
 **linked to `spotilark-v1`** (`zmvnvhbbejmsiglcueim`, eu-west-1). The `.env`
 `SUPABASE_URL`/`SUPABASE_ANON_KEY` match that project's anon key exactly. The
-link is metadata-only: no database password was supplied, so the remote
-schema, migrations and RLS policies are still **uninspected**. Auth on that
-project has email sign-in enabled with autoconfirm, and **anonymous sign-ins
-disabled** — a relay that authenticates phones needs either anonymous users
-enabled or an email/OAuth sign-in path. The REST root returns 401 for the anon
-key, so no public schema is exposed yet.
+CLI link is metadata-only (no database password), so schema changes go through
+the Management API instead of `db push`; that is also how the audit below ran.
+
+Project audit (2026-11-17, via Management API SQL):
+
+- `public` holds 18 tables with RLS enabled, including the predecessor's
+  `profiles`, `devices` (playback state, `channel_secret`, `is_linked`),
+  `connect_secrets`, `tracks`, `playlists`, `liked_songs`, `messages`,
+  `friends`/`friendships`, `shares`, `play_events`, `feedback`,
+  `user_*` tables.
+- Migration history has only 3 legacy rows (`20250803124220/40/57`); those SQL
+  files are not in the repo, so `db pull`/`db push` cannot reconstruct history
+  without the DB password.
+- `realtime.messages` has RLS enabled with no policies initially;
+  `realtime.topic()` exists. The `supabase_realtime` publication was empty.
+- Storage: one public `avatars` bucket. Auth: 6 email users, 21 sessions, 0
+  anonymous; email sign-up with autoconfirm.
+- **Anonymous sign-ins are now enabled** (`external_anonymous_users_enabled`),
+  and the Connect relay migration is applied and recorded (see §8.3.1).
+- `presence_enabled` is `false` on the project's Realtime config; do not build
+  presence-based presence detection.
+
+The REST root still returns 401 for the anon key, so `public` is not exposed
+through PostgREST by accident.
 
 ### 8.2 Downloads and "Send to PC"
 
@@ -449,8 +467,9 @@ Guardrails (all upheld in v1):
 Remaining limitations (v1):
 
 - **LAN traffic is plaintext.** The bearer token and playback state cross the
-  wire unencrypted. Use trusted Wi-Fi only. Noise/QUIC-style encryption, pinned
-  keys and the Supabase Realtime relay are **not built**.
+  wire unencrypted. Use trusted Wi-Fi only. Noise/QUIC-style encryption and
+  pinned keys are **not built**. The Supabase Realtime relay backend now exists
+  (below), but the app does not speak it yet.
 - **No handoff or CRDT queue sync.** v1 is remote control plus resolve
   delegation. Moving playback position between devices and collaborative queues
   are later.
@@ -488,7 +507,62 @@ lib/features/connect/
 
 Status: **v1 shipped.** Tests: `connect_protocol_test.dart` (9),
 `connect_store_test.dart` (8), `connect_transport_test.dart` (10),
-`connect_service_test.dart` (24), `connect_screen_test.dart` (5).
+`connect_service_test.dart` (24), `connect_qr_test.dart` (9),
+`connect_screen_test.dart` (7). Relay backend verified by a throwaway
+`realtime_client` probe, not by app tests (no app client yet).
+
+#### 8.3.1 Relay backend (database applied 2026-11-17; app client not built)
+
+The remote-control path for phone and PC on **different networks**. No inbound
+ports and no self-hosted relay: both sides talk to Supabase Realtime.
+
+- **Schema** (`supabase/migrations/20261116121500_connect_relay.sql`, applied to
+  `spotilark-v1` and recorded in `supabase_migrations.schema_migrations`):
+  - `connect_relay_channels` — one row per PC host: owner, 256-bit `secret`,
+    label, `revoked_at`.
+  - `connect_relay_members` — host + paired phones, keyed by
+    `(channel_id, device_id)`, with `role`, name, platform, `last_seen_at`.
+  - `connect_relay_commands` — durable phone→host command queue (`frame` jsonb,
+    `consumed_at`).
+  - `connect_relay_state` — latest playback snapshot, host→phones.
+  - RPCs `connect_relay_create_channel(secret, device, name, platform)` and
+    `connect_relay_join_channel(…)` (SECURITY DEFINER, secret ≥ 43 chars, caps
+    5 channels/user and 10 members/channel).
+  - Helpers `connect_relay_is_member(uuid)` and
+    `connect_relay_topic_allowed(text)` back the RLS policies without recursion.
+- **Security model.** The channel secret is a capability handed over by QR; it
+  is the *key*, never the authorisation. Every read/write is gated by channel
+  membership through RLS. The Realtime topic is `connect:<channel_id>` (private
+  Broadcast). `realtime.messages` gets `relay topic read` (SELECT) and
+  `relay topic send` (INSERT) policies that call
+  `connect_relay_topic_allowed(realtime.topic())`; non-`connect:` topics are
+  refused. `connect_relay_commands`, `connect_relay_state` and
+  `connect_relay_members` are in the `supabase_realtime` publication for
+  Postgres Changes.
+- **Identity.** Remote pairing does not need an account: anonymous sign-ins are
+  enabled on the project, so each device gets a throwaway `authenticated`
+  session (`is_anonymous=true`) before joining. Do not share an email account
+  between PC and phone for this.
+- **Verified 2026-11-17** with the official `realtime_client` 2.9.0:
+  - member and host both subscribe to the private topic; a non-member gets
+    `Unauthorized: You do not have permissions to read from this Channel topic`;
+  - Broadcast host←phone delivered;
+  - Postgres Changes INSERT on `connect_relay_commands` delivered with the row;
+  - REST broadcast (`POST /realtime/v1/api/broadcast`) from a member is
+    delivered, from a non-member returns 202 but is **dropped**;
+  - direct SQL with `SET ROLE authenticated` + JWT claims: member INSERT and
+    SELECT allowed, non-member INSERT raises `42501`, non-member SELECT sees 0
+    rows, foreign topics are refused;
+  - owner delete cascades members/commands/state; all test rows and throwaway
+    users removed.
+- **Caveats.** `presence_enabled` is `false` on this project, so the relay must
+  not depend on Presence (broadcast + Postgres Changes only). `realtime.messages`
+  is range-partitioned by day; if the project is idle across a date boundary the
+  first join can fail with `MissingPartition` until the Realtime service creates
+  the new partition (observed once, self-healed on the next connect). LAN
+  remains the preferred transport; the relay is the fallback. The Flutter
+  transport, QR payload extension and Settings UI for the relay are **not
+  built**.
 
 ### 8.4 Playlist import
 
@@ -616,12 +690,14 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
 | Audio data-saver UI | **Not built** | enum exists; no settings surface |
 | True 256 kbps | **Deferred** | `yt_extractor` 0.1.0 |
 | Downloads / offline saves | **Not built** | no download feature |
-| Supabase + R2 + Telegram storage | **Not built** | dead config only; repo linked to `spotilark-v1`, schema still uninspected |
+| Supabase + R2 + Telegram storage | **Partial** — schema inspected, relay migration applied | `supabase/migrations/20261116121500_connect_relay.sql`; R2/Telegram not built |
 | Connect pairing + LAN remote control | **Shipped** | `connect_host_controller.dart`, `connect_client_controller.dart`, `connect_screen.dart` |
 | Connect QR pairing (LAN only) | **Shipped** | `connect_qr.dart`, `connect_qr_image.dart`, `connect_qr_scanner.dart` |
 | Play on PC (remote play) | **Shipped** | `online_track_action_sheet.dart`, `playback_handler_connect_bridge.dart` |
 | Connect resolve delegation | **Shipped** (protocol only) | `connect_protocol.dart`, `PlaybackHandlerConnectBridge.resolve` |
-| Send to PC downloads / relay / handoff / CRDT | **Not built** | later Connect slices |
+| Connect relay backend (DB, RLS, Realtime) | **Shipped** (backend only) | migration above; verified with `realtime_client` 2.9.0 |
+| Connect relay client / QR relay pairing | **Not built** | next Connect slice |
+| Send to PC downloads / handoff / CRDT | **Not built** | later Connect slices |
 | Playback handoff / CRDT / Last.fm / car / cast | **Not built** | chat wishlist |
 | Wi-Fi-only / offline-mode constraints | **Not built** | planned in §5 |
 | Favorites/stats/media-info for online | **Not built** | online items are not library rows |
@@ -629,7 +705,7 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
 
 ---
 
-## 11. What ships today (2026-11-16)
+## 11. What ships today (2026-11-17)
 
 - One library, unified search: local rows instantly, YouTube rows inline after a
   450 ms debounce.
@@ -648,6 +724,9 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
   path; expect `Unsupported URL` on a stock yt-dlp.
 - The offline v1 library, local playback, EQ, settings, local playlists, local
   video and cached lyrics continue to work with no network.
+- Behind the app: the `spotilark-v1` Supabase project holds the Connect relay
+  schema (channels, members, commands, state, RLS, private topic policies) and
+  anonymous sign-ins are enabled. Nothing in the Flutter app calls it yet.
 
 ---
 
@@ -657,13 +736,17 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
    separate audio URL is not merged.
 2. **Downloads / offline saves** — absent. An imported playlist is metadata only.
 3. **Wi-Fi-only / offline mode** — absent.
-4. **Backend/storage** — Supabase, R2 and Telegram are design only; the config
-   keys are unused. The repo is linked to `spotilark-v1`, but no Supabase code
-   runs yet and the remote schema is uninspected.
-5. **Connect** — v1 pairs and remote-controls over plaintext LAN only. There is
-   no relay, encryption, handoff, CRDT sync or Send to PC download delegation.
-   QR pairing is LAN-only (it carries a LAN address and the short-lived code),
-   camera scanning is Android/iOS only, and the client keeps one saved host.
+4. **Backend/storage** — R2 and Telegram are still design only. Supabase is
+   linked and its schema has been inspected: 18 `public` tables with RLS,
+   `avatars` bucket, email auth only plus anonymous sign-ins now enabled. The
+   Connect relay migration is applied, but **no Flutter code talks to Supabase
+   yet**.
+5. **Connect** — v1 pairs and remote-controls over plaintext LAN only. The
+   relay *backend* exists and is verified, but the app has no relay transport,
+   no relay QR payload and no Settings surface for it; there is still no
+   encryption, handoff, CRDT sync or Send to PC download delegation. QR pairing
+   is LAN-only (it carries a LAN address and the short-lived code), camera
+   scanning is Android/iOS only, and the client keeps one saved host.
 6. **Data saver** — no audio-quality UI; 256 kbps unreachable.
 7. **Spotify** — mobile path absent; desktop path unverified and dependent on a
    non-stock yt-dlp for Spotify URLs.
@@ -691,8 +774,11 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
    when `yt_extractor` supports it.
 6. **Spotify mobile**: loginless scrape first; PKCE optional for private/Liked
    Songs; then playlist re-sync.
-7. **Connect hardening**: LAN encryption/pinned keys, Supabase relay, mDNS
-   discovery, multiple hosts.
+7. ~~**Connect relay backend**~~ — **shipped**: schema, RLS, private topic,
+   anonymous identity; verified end-to-end.
+8. **Connect relay client**: `supabase_flutter` (packages already in the pub
+   cache), LAN-first transport switch, relay QR payload (`?relay=…`), Settings
+   UI, then LAN encryption/pinned keys, mDNS discovery and multiple hosts.
 
 The order is intentional: Connect unlocks downloads, downloads unlock true
 offline, and the backend/storage layer is only useful once there is something to
