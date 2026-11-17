@@ -6,6 +6,8 @@ library;
 
 import 'dart:convert';
 
+import 'connect_relay_models.dart';
+
 /// What kind of device is on the other end.
 enum ConnectDeviceType {
   mobile,
@@ -47,20 +49,44 @@ class ConnectPairedDevice {
     required this.deviceName,
     required this.token,
     required this.pairedAt,
+    this.viaRelay = false,
   });
 
   final String deviceId;
   final String deviceName;
 
-  /// Bearer token. Stored as-is for v1; the transport is LAN/TCP.
+  /// LAN bearer token. Stored as-is for v1; the LAN transport is plaintext
+  /// WebSocket/TCP. Empty for a phone that has only ever paired over the relay.
   final String token;
   final DateTime pairedAt;
+
+  /// Whether this device joined through the account relay (possibly as well as
+  /// the LAN). Relay members carry no per-device secret: membership is checked
+  /// by the database.
+  final bool viaRelay;
+
+  ConnectPairedDevice copyWith({
+    String? deviceId,
+    String? deviceName,
+    String? token,
+    DateTime? pairedAt,
+    bool? viaRelay,
+  }) {
+    return ConnectPairedDevice(
+      deviceId: deviceId ?? this.deviceId,
+      deviceName: deviceName ?? this.deviceName,
+      token: token ?? this.token,
+      pairedAt: pairedAt ?? this.pairedAt,
+      viaRelay: viaRelay ?? this.viaRelay,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'deviceId': deviceId,
     'deviceName': deviceName,
     'token': token,
     'pairedAt': pairedAt.toIso8601String(),
+    'viaRelay': viaRelay,
   };
 
   factory ConnectPairedDevice.fromJson(Map<String, dynamic> json) {
@@ -71,6 +97,7 @@ class ConnectPairedDevice {
       pairedAt:
           DateTime.tryParse(json['pairedAt'] as String? ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
+      viaRelay: json['viaRelay'] as bool? ?? false,
     );
   }
 
@@ -80,10 +107,12 @@ class ConnectPairedDevice {
       other.deviceId == deviceId &&
       other.deviceName == deviceName &&
       other.token == token &&
-      other.pairedAt == pairedAt;
+      other.pairedAt == pairedAt &&
+      other.viaRelay == viaRelay;
 
   @override
-  int get hashCode => Object.hash(deviceId, deviceName, token, pairedAt);
+  int get hashCode =>
+      Object.hash(deviceId, deviceName, token, pairedAt, viaRelay);
 }
 
 /// The host this device is paired with, as stored on the client.
@@ -95,14 +124,28 @@ class ConnectClientPairing {
     required this.port,
     required this.token,
     required this.pairedAt,
+    this.relay,
+    this.accountId,
   });
 
   final String hostId;
   final String hostName;
   final String hostAddress;
   final int port;
+
+  /// LAN bearer token. Empty when this phone only ever paired over the relay.
   final String token;
   final DateTime pairedAt;
+
+  /// Relay channel to fall back to when the LAN address is unreachable.
+  final ConnectRelayChannel? relay;
+
+  /// Account that owns [relay], so a different account cannot silently reuse
+  /// the saved channel.
+  final String? accountId;
+
+  bool get hasLanToken => token.isNotEmpty;
+  bool get hasRelay => relay != null;
 
   ConnectClientPairing copyWith({
     String? hostId,
@@ -111,6 +154,8 @@ class ConnectClientPairing {
     int? port,
     String? token,
     DateTime? pairedAt,
+    ConnectRelayChannel? relay,
+    String? accountId,
   }) {
     return ConnectClientPairing(
       hostId: hostId ?? this.hostId,
@@ -119,6 +164,8 @@ class ConnectClientPairing {
       port: port ?? this.port,
       token: token ?? this.token,
       pairedAt: pairedAt ?? this.pairedAt,
+      relay: relay ?? this.relay,
+      accountId: accountId ?? this.accountId,
     );
   }
 
@@ -129,9 +176,12 @@ class ConnectClientPairing {
     'port': port,
     'token': token,
     'pairedAt': pairedAt.toIso8601String(),
+    if (relay != null) 'relay': relay!.toJson(),
+    if (accountId != null) 'accountId': accountId,
   };
 
   factory ConnectClientPairing.fromJson(Map<String, dynamic> json) {
+    final rawRelay = json['relay'];
     return ConnectClientPairing(
       hostId: json['hostId'] as String? ?? '',
       hostName: json['hostName'] as String? ?? 'PC',
@@ -141,6 +191,12 @@ class ConnectClientPairing {
       pairedAt:
           DateTime.tryParse(json['pairedAt'] as String? ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
+      relay: rawRelay is Map
+          ? ConnectRelayChannel.fromJson(rawRelay.cast<String, dynamic>())
+          : null,
+      accountId: (json['accountId'] as String?)?.isEmpty ?? true
+          ? null
+          : json['accountId'] as String,
     );
   }
 
@@ -152,11 +208,21 @@ class ConnectClientPairing {
       other.hostAddress == hostAddress &&
       other.port == port &&
       other.token == token &&
-      other.pairedAt == pairedAt;
+      other.pairedAt == pairedAt &&
+      other.relay == relay &&
+      other.accountId == accountId;
 
   @override
-  int get hashCode =>
-      Object.hash(hostId, hostName, hostAddress, port, token, pairedAt);
+  int get hashCode => Object.hash(
+    hostId,
+    hostName,
+    hostAddress,
+    port,
+    token,
+    pairedAt,
+    relay,
+    accountId,
+  );
 }
 
 /// What the host's player is doing. Sent in `welcome` and every `state`.

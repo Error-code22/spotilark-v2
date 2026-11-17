@@ -20,11 +20,14 @@ dependencies:
   # ── Environment variables ─────────────────────────────────────────────────
   flutter_dotenv: ^5.1.0
 
-  # ── Connect QR pairing (LAN only) ─────────────────────────────────────────
+  # ── Connect pairing + transport ───────────────────────────────────────────
   #    qr_flutter draws the host's QR card; mobile_scanner reads it on Android.
   #    mobile_scanner has no Windows plugin, so Windows keeps manual entry.
+  #    `supabase` is pure Dart: no native plugin, no extra Gradle surface. The
+  #    app uses it only for the Connect account layer and Realtime relay.
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.5.0
+  supabase: ^2.13.2
 
   # ── Navigation (PLAN.md §2.5): go_router, deep-linkable ─────────────────
   go_router: ^16.0.0

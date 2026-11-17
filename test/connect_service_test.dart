@@ -5,10 +5,14 @@ import 'dart:math';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase/supabase.dart';
 
+import 'package:spotilark/core/auth/account_gateway.dart';
+import 'package:spotilark/core/auth/account_providers.dart';
 import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/database_provider.dart';
 import 'package:spotilark/features/connect/data/connect_providers.dart';
+import 'package:spotilark/features/connect/data/connect_relay.dart';
 import 'package:spotilark/features/connect/data/connect_transport.dart';
 import 'package:spotilark/features/connect/data/fake_connect_transport.dart';
 import 'package:spotilark/features/connect/domain/connect_client_controller.dart';
@@ -16,6 +20,8 @@ import 'package:spotilark/features/connect/domain/connect_host_controller.dart';
 import 'package:spotilark/features/connect/domain/connect_models.dart';
 import 'package:spotilark/features/connect/domain/connect_playback_bridge.dart';
 import 'package:spotilark/features/connect/domain/connect_protocol.dart';
+import 'package:spotilark/features/connect/domain/connect_qr.dart';
+import 'package:spotilark/features/connect/domain/connect_relay_models.dart';
 
 void main() {
   group('ConnectHostController', () {
@@ -351,6 +357,75 @@ void main() {
       expect(rig.state.error, contains('Could not start Connect'));
       expect(rig.state.error, contains('port busy'));
     });
+
+    test('a trusted relay peer is welcomed without the LAN code', () async {
+      final rig = await _createRelayHostRig();
+      final peer = rig.transport.newTrustedPeer();
+      await pumpEventQueue();
+
+      peer.receive(
+        const ConnectHello(
+          deviceId: 'phone-relay',
+          deviceName: 'Pixel',
+          deviceType: ConnectDeviceType.mobile,
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(peer.messagesOfType<ConnectPairRequired>(), isEmpty);
+      expect(peer.messagesOfType<ConnectWelcome>(), hasLength(1));
+      expect(rig.state.connectedPeers, hasLength(1));
+      expect(rig.state.connectedPeers.single.authenticated, isTrue);
+    });
+
+    test(
+      'approving a pending relay phone clears the approval request',
+      () async {
+        final rig = await _createRelayHostRig();
+        expect(rig.state.relayPending.map((member) => member.deviceId), [
+          'phone-9',
+        ]);
+
+        await rig.controller.approveRelayDevice('phone-9');
+        await pumpEventQueue();
+
+        expect(rig.transport.approved, ['phone-9']);
+        expect(rig.state.relayPending, isEmpty);
+      },
+    );
+
+    test(
+      'relay state frames are throttled while commands force an immediate frame',
+      () async {
+        var now = DateTime(2026, 11, 16, 12);
+        final rig = await _createRelayHostRig(clock: () => now);
+        final peer = rig.transport.newTrustedPeer();
+        await pumpEventQueue();
+        peer.receive(
+          const ConnectHello(
+            deviceId: 'phone-relay',
+            deviceName: 'Pixel',
+            deviceType: ConnectDeviceType.mobile,
+          ),
+        );
+        await pumpEventQueue();
+
+        peer.receive(const ConnectCommand(action: ConnectCommandAction.play));
+        await pumpEventQueue();
+        expect(peer.messagesOfType<ConnectState>(), hasLength(1));
+
+        // A one-second host tick happens while the relay frame is still inside
+        // its four-second window.
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        await pumpEventQueue();
+        expect(peer.messagesOfType<ConnectState>(), hasLength(1));
+
+        now = now.add(const Duration(seconds: 5));
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        await pumpEventQueue();
+        expect(peer.messagesOfType<ConnectState>(), hasLength(2));
+      },
+    );
   });
 
   group('ConnectClientController', () {
@@ -544,6 +619,96 @@ void main() {
       await pumpEventQueue();
       expect(rig.state.error, contains('unpaired by the PC'));
     });
+
+    test(
+      'a relay-only QR waits for PC approval and then connects over the relay',
+      () async {
+        final rig = await _createRelayClientRig();
+        const token =
+            '0123456789abcdef0123456789abcdef'
+            '0123456789abcdef0123456789abcdef';
+        final payload = ConnectQrPayload(
+          host: '192.168.1.20',
+          port: 8787,
+          code: '654321',
+          relay: _TestRelayApi.channel,
+          relayToken: token,
+          hostId: 'host-1',
+        );
+
+        await rig.client.connectQr(payload);
+        await pumpEventQueue();
+
+        expect(rig.relay.redeemedTokens, [token]);
+        expect(rig.state.status, ConnectClientStatus.waitingForApproval);
+        expect(rig.state.isRelay, isTrue);
+        expect(rig.transports, isEmpty);
+
+        rig.relay.membership = connectRelayMemberActive;
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        await pumpEventQueue();
+
+        expect(rig.transports, hasLength(1));
+        final hello = rig.transport.messagesOfType<ConnectHello>().single;
+        expect(hello.token, isNull);
+
+        rig.transport.receive(
+          const ConnectWelcome(
+            hostId: 'host-1',
+            hostName: 'Studio PC',
+            capabilities: ConnectCapabilities.all,
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(rig.state.status, ConnectClientStatus.connected);
+        expect(rig.state.isRelay, isTrue);
+        expect(
+          rig.state.pairing?.relay?.channelId,
+          _TestRelayApi.channel.channelId,
+        );
+        expect(rig.state.pairing?.token, isEmpty);
+      },
+    );
+
+    test('signing out stops an active relay session', () async {
+      final rig = await _createRelayClientRig();
+      const token =
+          '0123456789abcdef0123456789abcdef'
+          '0123456789abcdef0123456789abcdef';
+      await rig.client.connectQr(
+        ConnectQrPayload(
+          host: '192.168.1.20',
+          port: 8787,
+          code: '654321',
+          relay: _TestRelayApi.channel,
+          relayToken: token,
+          hostId: 'host-1',
+        ),
+      );
+      await pumpEventQueue();
+
+      rig.relay.membership = connectRelayMemberActive;
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      await pumpEventQueue();
+      rig.transport.receive(
+        const ConnectWelcome(
+          hostId: 'host-1',
+          hostName: 'Studio PC',
+          capabilities: ConnectCapabilities.all,
+        ),
+      );
+      await pumpEventQueue();
+      expect(rig.state.status, ConnectClientStatus.connected);
+
+      await rig.account.signOut();
+      await pumpEventQueue();
+
+      expect(rig.transport.isClosed, isTrue);
+      expect(rig.state.status, ConnectClientStatus.error);
+      expect(rig.state.error, contains('Signed out'));
+      expect(rig.state.route, isNull);
+    });
   });
 
   group('Connect host and client together', () {
@@ -616,6 +781,362 @@ void main() {
       },
     );
   });
+}
+
+// ── Relay test rigs ─────────────────────────────────────────────────────────
+
+class _RelayHostRig {
+  _RelayHostRig(this.container, this.transport, this.bridge);
+
+  final ProviderContainer container;
+  final _RelayTestHostTransport transport;
+  final _FakeBridge bridge;
+
+  ConnectHostController get controller =>
+      container.read(connectHostProvider.notifier);
+  ConnectHostState get state => container.read(connectHostProvider);
+}
+
+Future<_RelayHostRig> _createRelayHostRig({DateTime Function()? clock}) async {
+  final db = AppDatabase.forTesting(NativeDatabase.memory());
+  addTearDown(db.close);
+  final transport = _RelayTestHostTransport();
+  final bridge = _FakeBridge();
+  final container = ProviderContainer(
+    overrides: [
+      databaseProvider.overrideWithValue(db),
+      connectHostTransportFactoryProvider.overrideWithValue(() => transport),
+      connectPlaybackBridgeProvider.overrideWithValue(bridge),
+      connectDeviceNameProvider.overrideWithValue('Test PC'),
+      connectClockProvider.overrideWithValue(
+        clock ?? () => DateTime(2026, 11, 16, 12),
+      ),
+      connectRandomProvider.overrideWithValue(Random(1)),
+    ],
+  );
+  addTearDown(container.dispose);
+  final rig = _RelayHostRig(container, transport, bridge);
+  await rig.controller.start();
+  return rig;
+}
+
+class _RelayTestHostTransport
+    implements ConnectHostTransport, ConnectRelayHostInfo {
+  static const channel = ConnectRelayChannel(
+    channelId: '33333333-3333-4333-8333-333333333333',
+    ownerId: 'account-1',
+    hostDeviceId: 'host-1',
+  );
+
+  final StreamController<ConnectPeer> _peers =
+      StreamController<ConnectPeer>.broadcast();
+  final StreamController<void> _changes = StreamController<void>.broadcast();
+  final List<ConnectRelayMember> _pending = <ConnectRelayMember>[
+    const ConnectRelayMember(
+      deviceId: 'phone-9',
+      displayName: 'Pixel 9',
+      platform: 'android',
+      status: connectRelayMemberPending,
+    ),
+  ];
+  final List<String> approved = <String>[];
+  final List<String> denied = <String>[];
+  final List<String> removed = <String>[];
+  final List<String> kicked = <String>[];
+  int _port = 0;
+  String _token = 'a' * 64;
+
+  @override
+  Stream<ConnectPeer> get peers => _peers.stream;
+
+  @override
+  int get port => _port;
+
+  @override
+  List<String> get addresses => const ['192.168.1.20'];
+
+  @override
+  Future<void> start({int port = 8787}) async {
+    _port = port;
+  }
+
+  @override
+  Future<void> stop() async {
+    if (!_peers.isClosed) await _peers.close();
+    if (!_changes.isClosed) await _changes.close();
+  }
+
+  @override
+  ConnectRelayChannel? get relayChannel => channel;
+
+  @override
+  String? get relayError => null;
+
+  @override
+  bool get relayStarting => false;
+
+  @override
+  String? get pairingToken => _token;
+
+  @override
+  List<ConnectRelayMember> get pendingMembers =>
+      List<ConnectRelayMember>.unmodifiable(_pending);
+
+  @override
+  Stream<void> get relayChanges => _changes.stream;
+
+  @override
+  Future<void> refreshPairingToken() async {
+    _token = _token == 'a' * 64 ? 'b' * 64 : 'a' * 64;
+    _changes.add(null);
+  }
+
+  @override
+  Future<void> approveMember(String deviceId) async {
+    approved.add(deviceId);
+    _pending.removeWhere((member) => member.deviceId == deviceId);
+    _changes.add(null);
+  }
+
+  @override
+  Future<void> denyMember(String deviceId) async {
+    denied.add(deviceId);
+    _pending.removeWhere((member) => member.deviceId == deviceId);
+    _changes.add(null);
+  }
+
+  @override
+  Future<void> kick(String deviceId) async {
+    kicked.add(deviceId);
+  }
+
+  @override
+  Future<void> removeMember(String deviceId) async {
+    removed.add(deviceId);
+    await kick(deviceId);
+  }
+
+  @override
+  Future<void> restartRelay() async {}
+
+  _TrustedTestPeer newTrustedPeer() {
+    final peer = _TrustedTestPeer();
+    _peers.add(peer);
+    return peer;
+  }
+}
+
+class _TrustedTestPeer implements ConnectTrustedPeer {
+  final StreamController<Map<String, dynamic>> _incoming =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final List<Map<String, dynamic>> sent = <Map<String, dynamic>>[];
+
+  @override
+  String get id => 'relay-peer-1';
+
+  @override
+  String get label => 'Pixel';
+
+  @override
+  String get trustedDeviceId => 'phone-relay';
+
+  @override
+  Stream<Map<String, dynamic>> get messages => _incoming.stream;
+
+  @override
+  void send(Map<String, dynamic> message) => sent.add(message);
+
+  @override
+  Future<void> close() async {
+    if (!_incoming.isClosed) await _incoming.close();
+  }
+
+  void receive(ConnectMessage message) {
+    if (!_incoming.isClosed) _incoming.add(message.toJson());
+  }
+
+  List<T> messagesOfType<T extends ConnectMessage>() {
+    return sent
+        .map(ConnectMessage.decode)
+        .whereType<T>()
+        .toList(growable: false);
+  }
+}
+
+class _RelayClientRig {
+  _RelayClientRig(this.container, this.transports, this.account, this.relay);
+
+  final ProviderContainer container;
+  final List<_TestClientTransport> transports;
+  final _TestAccountGateway account;
+  final _TestRelayApi relay;
+
+  ConnectClientController get client =>
+      container.read(connectClientProvider.notifier);
+  ConnectClientState get state => container.read(connectClientProvider);
+  _TestClientTransport get transport => transports.last;
+}
+
+Future<_RelayClientRig> _createRelayClientRig() async {
+  final db = AppDatabase.forTesting(NativeDatabase.memory());
+  addTearDown(db.close);
+  final account = _TestAccountGateway();
+  final relay = _TestRelayApi();
+  final transports = <_TestClientTransport>[];
+  final container = ProviderContainer(
+    overrides: [
+      databaseProvider.overrideWithValue(db),
+      accountGatewayProvider.overrideWithValue(account),
+      connectRelayProvider.overrideWithValue(relay),
+      connectLanProbeProvider.overrideWithValue((_, _) async => false),
+      connectRelayClientTransportFactoryProvider.overrideWithValue((_) {
+        final transport = _TestClientTransport();
+        transports.add(transport);
+        return transport;
+      }),
+      connectApprovalPollIntervalProvider.overrideWithValue(
+        const Duration(milliseconds: 10),
+      ),
+      connectApprovalTimeoutProvider.overrideWithValue(
+        const Duration(seconds: 5),
+      ),
+      connectDeviceNameProvider.overrideWithValue('Pixel'),
+      connectClockProvider.overrideWithValue(() => DateTime(2026, 11, 16, 12)),
+    ],
+  );
+  addTearDown(container.dispose);
+  container.read(connectClientProvider);
+  await pumpEventQueue();
+  return _RelayClientRig(container, transports, account, relay);
+}
+
+class _TestAccountGateway implements AccountGateway {
+  AccountUser? _user = const AccountUser(
+    id: 'account-1',
+    email: 'me@example.com',
+  );
+  final StreamController<AccountUser?> _changes =
+      StreamController<AccountUser?>.broadcast();
+
+  @override
+  bool get isConfigured => true;
+
+  @override
+  AccountUser? get currentUser => _user;
+
+  @override
+  Stream<AccountUser?> get changes => _changes.stream;
+
+  @override
+  Future<AccountUser?> restore() async => _user;
+
+  @override
+  Future<AccountUser> signIn({
+    required String email,
+    required String password,
+  }) async {
+    _user = AccountUser(id: 'account-1', email: email.trim());
+    _changes.add(_user);
+    return _user!;
+  }
+
+  @override
+  Future<AccountUser?> signUp({
+    required String email,
+    required String password,
+  }) => signIn(email: email, password: password);
+
+  @override
+  Future<void> signOut() async {
+    _user = null;
+    _changes.add(null);
+  }
+
+  @override
+  Future<SupabaseClient> client() async {
+    throw const AccountException('No Supabase client in this test.');
+  }
+
+  @override
+  void dispose() {
+    unawaited(_changes.close());
+  }
+}
+
+class _TestRelayApi implements ConnectRelayApi {
+  static const channel = ConnectRelayChannel(
+    channelId: '44444444-4444-4444-8444-444444444444',
+    ownerId: 'account-1',
+    hostDeviceId: 'host-1',
+  );
+
+  final List<String> redeemedTokens = <String>[];
+  String membership = connectRelayMemberPending;
+
+  @override
+  bool get isConfigured => true;
+
+  @override
+  Future<String> deviceId() async => 'phone-device';
+
+  @override
+  Future<ConnectRelayChannel> ensureHostChannel({
+    required String deviceId,
+    required String displayName,
+  }) async => channel;
+
+  @override
+  Future<String> createPairingToken(ConnectRelayChannel channel) async =>
+      'a' * 64;
+
+  @override
+  Future<ConnectRelayChannel> redeemPairing({
+    required String token,
+    required String deviceId,
+    required String displayName,
+  }) async {
+    redeemedTokens.add(token);
+    return channel;
+  }
+
+  @override
+  Future<String?> memberStatus(
+    ConnectRelayChannel channel,
+    String deviceId,
+  ) async => membership;
+
+  @override
+  Future<List<ConnectRelayMember>> listMembers(
+    ConnectRelayChannel channel,
+  ) async => const <ConnectRelayMember>[];
+
+  @override
+  Future<void> approveMember(
+    ConnectRelayChannel channel,
+    String deviceId,
+  ) async {
+    membership = connectRelayMemberActive;
+  }
+
+  @override
+  Future<void> denyMember(ConnectRelayChannel channel, String deviceId) async {
+    membership = connectRelayMemberBlocked;
+  }
+
+  @override
+  Future<void> removeMember(
+    ConnectRelayChannel channel,
+    String deviceId,
+  ) async {}
+
+  @override
+  Future<void> leaveChannel(
+    ConnectRelayChannel channel,
+    String deviceId,
+  ) async {}
+
+  @override
+  void dispose() {}
 }
 
 // ── Host test rig ───────────────────────────────────────────────────────────

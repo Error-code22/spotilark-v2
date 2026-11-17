@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/auth/account_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
 import '../data/connect_providers.dart';
@@ -21,6 +22,7 @@ import '../domain/connect_protocol.dart';
 import '../domain/connect_qr.dart';
 import 'connect_qr_image.dart';
 import 'connect_qr_scanner.dart';
+import 'connect_sign_in.dart';
 
 enum ConnectMode { auto, host, client }
 
@@ -48,6 +50,8 @@ class ConnectScreen extends ConsumerWidget {
         ),
         children: [
           _Intro(hostMode: hostMode),
+          const SizedBox(height: 16),
+          _AccountStrip(hostMode: hostMode),
           const SizedBox(height: 16),
           if (hostMode) const _HostPanel() else const _ClientPanel(),
           const SizedBox(height: 24),
@@ -80,8 +84,8 @@ class _Intro extends StatelessWidget {
           child: Text(
             hostMode
                 ? 'Control this PC from Spotilark on your phone. Scan the QR '
-                      'code, or type the code. Both devices must be on the '
-                      'same Wi-Fi network.'
+                      'code on the same Wi-Fi, or sign in to both devices to '
+                      'use the internet relay when you are away.'
                 : 'Use this phone as a remote for Spotilark on your computer, '
                       'or send a YouTube track there to play. Scan the QR code '
                       'on the PC, or enter its address.',
@@ -89,6 +93,130 @@ class _Intro extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+// ── Account ─────────────────────────────────────────────────────────────────
+
+/// Account strip shared by both panels.
+///
+/// LAN Connect never needs this. The relay does, so this is where the PC and
+/// the phone sign in to the same account before pairing remotely.
+class _AccountStrip extends ConsumerStatefulWidget {
+  const _AccountStrip({required this.hostMode});
+
+  final bool hostMode;
+
+  @override
+  ConsumerState<_AccountStrip> createState() => _AccountStripState();
+}
+
+class _AccountStripState extends ConsumerState<_AccountStrip> {
+  bool _formOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // The account layer does not auto-restore; do it once when Connect opens.
+    Future<void>.microtask(
+      () => ref.read(accountControllerProvider.notifier).restore(),
+    );
+  }
+
+  Future<void> _signIn(String email, String password) async {
+    await ref.read(accountControllerProvider.notifier).signIn(email, password);
+    await _afterAuth();
+  }
+
+  Future<void> _signUp(String email, String password) async {
+    await ref.read(accountControllerProvider.notifier).signUp(email, password);
+    await _afterAuth();
+  }
+
+  Future<void> _afterAuth() async {
+    if (!mounted) return;
+    final account = ref.read(accountControllerProvider);
+    if (!account.isSignedIn) return;
+    setState(() => _formOpen = false);
+    if (!widget.hostMode) {
+      await ref.read(connectClientProvider.notifier).resumeAfterSignIn();
+    }
+  }
+
+  Future<void> _signOut() async {
+    setState(() => _formOpen = false);
+    await ref.read(accountControllerProvider.notifier).signOut();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final account = ref.watch(accountControllerProvider);
+    final accent =
+        Theme.of(context).extension<SpotilarkPalette>()?.accent ??
+        SpotilarkPalette.defaultAccent;
+    final signedIn = account.isSignedIn;
+    final error = account.error;
+    final notice = error != null && error.startsWith('Check your email')
+        ? error
+        : null;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(
+            leading: Icon(
+              signedIn ? Icons.verified_user_outlined : Icons.person_outline,
+              color: accent,
+            ),
+            title: Text(
+              signedIn ? account.user!.email : 'Not signed in',
+              key: const ValueKey('connect-account-email'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              signedIn
+                  ? 'Remote Connect uses this account. Use the same account on '
+                        'the PC and phone.'
+                  : 'LAN Connect works without an account. Sign in for remote '
+                        'control over the internet.',
+            ),
+            trailing: account.busy
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : signedIn
+                ? TextButton(
+                    key: const ValueKey('connect-account-sign-out'),
+                    onPressed: _signOut,
+                    child: const Text('Sign out'),
+                  )
+                : TextButton(
+                    key: const ValueKey('connect-account-sign-in'),
+                    onPressed: () => setState(() => _formOpen = !_formOpen),
+                    child: Text(_formOpen ? 'Close' : 'Sign in'),
+                  ),
+          ),
+          if (!signedIn && _formOpen)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: ConnectSignInCard(
+                busy: account.busy,
+                error: notice == null ? error : null,
+                notice: notice,
+                initialEmail: account.user?.email ?? '',
+                onSignIn: _signIn,
+                onSignUp: _signUp,
+                onSkip: () => setState(() => _formOpen = false),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -115,6 +243,8 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
   Widget build(BuildContext context) {
     final state = ref.watch(connectHostProvider);
     final controller = ref.read(connectHostProvider.notifier);
+    final account = ref.watch(accountControllerProvider);
+    final accountConfigured = ref.watch(accountGatewayProvider) != null;
     final accent =
         Theme.of(context).extension<SpotilarkPalette>()?.accent ??
         SpotilarkPalette.defaultAccent;
@@ -146,6 +276,14 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
         ],
         if (state.isListening) ...[
           const SizedBox(height: 16),
+          _RelayCard(
+            state: state,
+            accountEmail: account.user?.email,
+            accountConfigured: accountConfigured,
+            onApprove: controller.approveRelayDevice,
+            onDeny: controller.denyRelayDevice,
+          ),
+          const SizedBox(height: 16),
           _SectionCard(
             title: 'Pairing code',
             trailing: IconButton(
@@ -165,13 +303,20 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
                         port: state.port,
                         code: state.pairingCode!,
                         expiresAt: state.pairingCodeExpiresAt,
+                        relay: state.relay,
+                        relayToken: state.relayToken,
+                        hostId: state.hostId,
                       ),
                     ),
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Scan this with Spotilark on your phone. The QR uses '
-                    '$qrHost:${state.port}.',
+                    state.hasRelay
+                        ? 'Scan this with Spotilark on your phone. It tries '
+                              '$qrHost:${state.port} on Wi-Fi first, then the '
+                              'remote relay. Approve the phone below.'
+                        : 'Scan this with Spotilark on your phone. The QR uses '
+                              '$qrHost:${state.port}.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 12),
@@ -334,6 +479,151 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
   }
 }
 
+class _RelayCard extends StatelessWidget {
+  const _RelayCard({
+    required this.state,
+    required this.accountEmail,
+    required this.accountConfigured,
+    required this.onApprove,
+    required this.onDeny,
+  });
+
+  final ConnectHostState state;
+  final String? accountEmail;
+  final bool accountConfigured;
+  final Future<void> Function(String deviceId) onApprove;
+  final Future<void> Function(String deviceId) onDeny;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final accent =
+        Theme.of(context).extension<SpotilarkPalette>()?.accent ??
+        SpotilarkPalette.defaultAccent;
+
+    final Widget body;
+    if (state.relayStarting) {
+      body = const Row(
+        children: [
+          SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          SizedBox(width: 12),
+          Expanded(child: Text('Enabling remote access… LAN is already up.')),
+        ],
+      );
+    } else if (state.relayError != null) {
+      // A signed-out PC reports "Sign in to use remote control." as the relay
+      // error. That is a prompt, not a failure: keep the account strip as the
+      // single place where the user signs in.
+      final needsSignIn =
+          accountEmail == null && state.relayError!.contains('Sign in');
+      body = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            needsSignIn ? Icons.person_outline : Icons.cloud_off_outlined,
+            color: needsSignIn ? accent : colors.error,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              needsSignIn
+                  ? 'Sign in above to let this PC reach your phone over the '
+                        'internet. LAN Connect works without an account.'
+                  : 'Remote access is unavailable: ${state.relayError}\n'
+                        'LAN Connect still works.',
+            ),
+          ),
+        ],
+      );
+    } else if (state.hasRelay) {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.cloud_done_outlined, color: accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  accountEmail == null
+                      ? 'Remote access is on.'
+                      : 'Remote access is on for $accountEmail.',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Phones can reach this PC over the internet when Wi-Fi is '
+            'unavailable. The QR token is short-lived and works once. Every '
+            'new phone needs your approval.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          if (state.relayPending.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Waiting for approval',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            for (final member in state.relayPending)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.smartphone, color: accent),
+                title: Text(
+                  member.displayName.trim().isEmpty
+                      ? member.deviceId
+                      : member.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  member.platform.isEmpty
+                      ? 'New phone'
+                      : 'New phone · ${member.platform}',
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(
+                      key: ValueKey('connect-relay-deny-${member.deviceId}'),
+                      onPressed: () => onDeny(member.deviceId),
+                      child: const Text('Deny'),
+                    ),
+                    const SizedBox(width: 4),
+                    FilledButton(
+                      key: ValueKey('connect-relay-allow-${member.deviceId}'),
+                      onPressed: () => onApprove(member.deviceId),
+                      child: const Text('Allow'),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ],
+      );
+    } else if (!accountConfigured) {
+      body = const Text(
+        'Remote access is not configured in this build. LAN Connect works '
+        'without an account.',
+      );
+    } else if (accountEmail == null) {
+      body = const Text(
+        'Sign in above to let this PC reach your phone over the internet. '
+        'LAN Connect works without an account.',
+      );
+    } else {
+      body = const Text('Remote access has not started yet.');
+    }
+
+    return _SectionCard(title: 'Remote access', child: body);
+  }
+}
+
 class _ExpiryText extends ConsumerStatefulWidget {
   const _ExpiryText({required this.expiresAt});
 
@@ -429,7 +719,7 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
       return;
     }
 
-    _host.text = payload.host;
+    if (payload.host.isNotEmpty) _host.text = payload.host;
     _port.text = '${payload.port}';
     _code.text = payload.code;
 
@@ -439,20 +729,45 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
       return;
     }
 
-    _snack(context, 'Connecting to ${payload.host}:${payload.port}…');
-    await ref
-        .read(connectClientProvider.notifier)
-        .connect(host: payload.host, port: payload.port, code: payload.code);
+    _snack(
+      context,
+      payload.relay != null
+          ? 'Pairing with ${payload.host}:${payload.port}, then the relay…'
+          : 'Connecting to ${payload.host}:${payload.port}…',
+    );
+    await ref.read(connectClientProvider.notifier).connectQr(payload);
+  }
+
+  Future<void> _signIn(String email, String password) async {
+    await ref.read(accountControllerProvider.notifier).signIn(email, password);
+    await _resumeAfterAuth();
+  }
+
+  Future<void> _signUp(String email, String password) async {
+    await ref.read(accountControllerProvider.notifier).signUp(email, password);
+    await _resumeAfterAuth();
+  }
+
+  Future<void> _resumeAfterAuth() async {
+    if (!mounted) return;
+    if (!ref.read(accountControllerProvider).isSignedIn) return;
+    await ref.read(connectClientProvider.notifier).resumeAfterSignIn();
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(connectClientProvider);
     final controller = ref.read(connectClientProvider.notifier);
+    final account = ref.watch(accountControllerProvider);
     final accent =
         Theme.of(context).extension<SpotilarkPalette>()?.accent ??
         SpotilarkPalette.defaultAccent;
     final canScanQr = ref.watch(connectQrScanSupportedProvider);
+    final accountError = account.error;
+    final accountNotice =
+        accountError != null && accountError.startsWith('Check your email')
+        ? accountError
+        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -466,6 +781,54 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
             state: state,
             onDisconnect: controller.disconnect,
             onUnpair: controller.unpair,
+          )
+        else if (state.needsSignIn)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${state.hostName ?? state.targetHost ?? 'Your PC'} is not '
+                'reachable on Wi-Fi. Sign in with the same account used on the '
+                'PC to use the internet relay.',
+              ),
+              const SizedBox(height: 12),
+              ConnectSignInCard(
+                busy: account.busy,
+                error: accountNotice == null ? accountError : null,
+                notice: accountNotice,
+                initialEmail: account.user?.email ?? '',
+                onSignIn: _signIn,
+                onSignUp: _signUp,
+                onSkip: controller.disconnect,
+              ),
+            ],
+          )
+        else if (state.isWaitingForApproval)
+          _SectionCard(
+            title: 'Waiting for approval',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Approve this phone on '
+                  '${state.hostName ?? state.targetHost ?? 'your PC'}. '
+                  'Remote control starts as soon as the PC allows it.',
+                ),
+                const SizedBox(height: 16),
+                const LinearProgressIndicator(),
+                const SizedBox(height: 8),
+                Text(
+                  'Keep the PC’s Connect screen open. The request expires if '
+                  'the PC does not answer.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: controller.disconnect,
+                  child: const Text('Cancel'),
+                ),
+              ],
+            ),
           )
         else if (state.isWaitingForCode)
           _SectionCard(
@@ -606,7 +969,8 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Saved: ${state.pairing!.hostName}',
+                          'Saved: ${state.pairing!.hostName}'
+                          '${state.pairing!.relay != null ? ' · remote' : ''}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall,
@@ -655,10 +1019,22 @@ class _ConnectedCard extends ConsumerWidget {
             leading: Icon(Icons.computer, color: accent, size: 32),
             title: Text(state.hostName ?? 'PC'),
             subtitle: Text(
-              'Connected · ${state.targetHost ?? state.pairing?.hostAddress ?? ''}'
-              ':${state.targetPort ?? state.pairing?.port ?? connectDefaultPort}',
+              state.isRelay
+                  ? 'Remote · connected through the internet'
+                  : 'Local · ${state.targetHost ?? state.pairing?.hostAddress ?? ''}'
+                        ':${state.targetPort ?? state.pairing?.port ?? connectDefaultPort}',
             ),
-            trailing: Icon(Icons.circle, color: accent, size: 12),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.circle, color: accent, size: 12),
+                const SizedBox(width: 6),
+                Text(
+                  state.isRelay ? 'Relay' : 'Local',
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 16),
@@ -887,11 +1263,11 @@ class _SecurityNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Text(
-      'Connect works only on your local network. v1 traffic is not encrypted '
-      '— use it on a trusted Wi-Fi. QR codes contain the same short-lived '
-      'pairing code and do not work over the internet. Codes expire after '
-      '${connectPairingCodeTtl.inMinutes} minutes and stop working after '
-      '$connectMaxPairingAttempts wrong attempts.',
+      'Connect prefers your local network, where traffic is not encrypted — '
+      'use LAN mode on a trusted Wi-Fi. Remote mode goes through Supabase and '
+      'requires the same account on both devices. The PC must approve every '
+      'phone, and QR codes carry a short-lived, single-use pairing token. '
+      'Access stops as soon as the PC unpairs the phone.',
       style: Theme.of(context).textTheme.bodySmall,
     );
   }

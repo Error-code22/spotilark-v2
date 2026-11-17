@@ -5,6 +5,11 @@
 /// fire-and-forget and the host's next `state` frame is applied only when its
 /// `stateSeq` is newer than the last one seen. That makes late/reordered ticks
 /// harmless.
+///
+/// Routing is LAN-first. A QR may carry a relay channel plus a short-lived,
+/// single-use pairing token; the phone probes LAN before falling back to the
+/// relay, and only the relay path needs an account. LAN-only pairings keep
+/// working signed out.
 library;
 
 import 'dart:async';
@@ -12,13 +17,29 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/auth/account_gateway.dart';
+import '../../../core/auth/account_providers.dart';
 import '../data/connect_providers.dart';
+import '../data/connect_relay.dart';
 import '../data/connect_store.dart';
 import '../data/connect_transport.dart';
 import 'connect_models.dart';
 import 'connect_protocol.dart';
+import 'connect_qr.dart';
+import 'connect_relay_models.dart';
 
-enum ConnectClientStatus { idle, connecting, waitingForCode, connected, error }
+/// How this phone is currently reaching the PC.
+enum ConnectClientRoute { local, relay }
+
+enum ConnectClientStatus {
+  idle,
+  connecting,
+  waitingForCode,
+  waitingForApproval,
+  needsSignIn,
+  connected,
+  error,
+}
 
 class ConnectClientState {
   const ConnectClientState({
@@ -32,6 +53,8 @@ class ConnectClientState {
     this.pairingCodeTtlSeconds = 300,
     this.targetHost,
     this.targetPort,
+    this.route,
+    this.relay,
   });
 
   final ConnectClientStatus status;
@@ -49,8 +72,20 @@ class ConnectClientState {
   final String? targetHost;
   final int? targetPort;
 
+  /// Transport chosen for the current connection attempt/session.
+  final ConnectClientRoute? route;
+
+  /// Relay channel used by the connection attempt/session. Null on a pure LAN
+  /// route; a LAN session may keep this set once the relay was redeemed so the
+  /// saved pairing can fall back to it later.
+  final ConnectRelayChannel? relay;
+
   bool get isConnected => status == ConnectClientStatus.connected;
   bool get isWaitingForCode => status == ConnectClientStatus.waitingForCode;
+  bool get isWaitingForApproval =>
+      status == ConnectClientStatus.waitingForApproval;
+  bool get needsSignIn => status == ConnectClientStatus.needsSignIn;
+  bool get isRelay => route == ConnectClientRoute.relay;
 
   bool get canPlayOnHost => _supports(ConnectCapabilities.playOnHost);
   bool get canResolve => _supports(ConnectCapabilities.resolveDelegate);
@@ -71,6 +106,10 @@ class ConnectClientState {
     int? pairingCodeTtlSeconds,
     String? targetHost,
     int? targetPort,
+    ConnectClientRoute? route,
+    bool clearRoute = false,
+    ConnectRelayChannel? relay,
+    bool clearRelay = false,
   }) {
     return ConnectClientState(
       status: status ?? this.status,
@@ -84,6 +123,8 @@ class ConnectClientState {
           pairingCodeTtlSeconds ?? this.pairingCodeTtlSeconds,
       targetHost: targetHost ?? this.targetHost,
       targetPort: targetPort ?? this.targetPort,
+      route: clearRoute ? null : route ?? this.route,
+      relay: clearRelay ? null : relay ?? this.relay,
     );
   }
 }
@@ -92,6 +133,7 @@ class ConnectClientController extends Notifier<ConnectClientState> {
   ConnectClientTransport? _transport;
   StreamSubscription<Map<String, dynamic>>? _messageSubscription;
   StreamSubscription<void>? _closedSubscription;
+  StreamSubscription<AccountUser?>? _accountSubscription;
   final Map<String, Completer<ConnectMediaResolution>> _pendingResolves =
       <String, Completer<ConnectMediaResolution>>{};
 
@@ -103,12 +145,44 @@ class ConnectClientController extends Notifier<ConnectClientState> {
   int _requestCounter = 0;
   int _connectionGeneration = 0;
 
+  /// PC id the QR/reconnect promised. A welcome from anyone else is rejected
+  /// instead of saving a pairing for the wrong machine.
+  String? _expectedHostId;
+
+  /// Relay channel that belongs to the pairing being established. Set after a
+  /// successful redeem, or from a saved pairing when joining over the relay.
+  ConnectRelayChannel? _pendingRelay;
+
+  /// In-flight LAN-side redeem, so a slow relay never delays the local pair.
+  Future<ConnectRelayChannel?>? _pendingRedeem;
+
+  /// QR payload kept while the user signs in. `resumeAfterSignIn` replays it.
+  ConnectQrPayload? _stashedQr;
+  bool _resuming = false;
+
+  Timer? _handshakeTimer;
+  Timer? _approvalPollTimer;
+  Timer? _approvalTimeoutTimer;
+  int _approvalGeneration = 0;
+  bool _approvalPollInFlight = false;
+
   /// Incoming frames are processed strictly in order: `paired` must land
   /// before `welcome`, even though both handlers await storage.
   Future<void> _frameQueue = Future<void>.value();
 
   @override
   ConnectClientState build() {
+    unawaited(_accountSubscription?.cancel());
+    _accountSubscription = null;
+
+    final gateway = ref.watch(accountGatewayProvider);
+    _accountSubscription = gateway?.changes.listen(
+      _onAccountChanged,
+      onError: (Object _) {
+        // The account layer reports expected failures through its own state.
+      },
+    );
+
     ref.onDispose(_disposeSync);
     // Reconnect once to the saved host after startup, without blocking the UI.
     // A failed attempt only updates state; playback stays fully local.
@@ -130,12 +204,7 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       clearError: true,
     );
     if (autoConnect) {
-      await _open(
-        pairing.hostAddress,
-        pairing.port,
-        token: pairing.token,
-        pairing: pairing,
-      );
+      await _connectPairing(pairing);
     }
   }
 
@@ -157,7 +226,8 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     if (pairing != null &&
         pairing.hostAddress == trimmedHost &&
         pairing.port == port) {
-      await _open(trimmedHost, port, token: pairing.token, pairing: pairing);
+      _stashedQr = null;
+      await _connectPairing(pairing);
       return;
     }
 
@@ -167,7 +237,7 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     );
   }
 
-  /// Starts a first-time pairing (or re-pairs a revoked phone).
+  /// Starts a first-time LAN pairing (or re-pairs a revoked phone).
   Future<void> pair({
     required String host,
     required int port,
@@ -183,8 +253,110 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       );
       return;
     }
+
+    _resetRemoteAttempt();
+    _stashedQr = null;
+    _expectedHostId = null;
     _pendingCode = trimmed;
-    await _open(host.trim(), port, token: null);
+    await _open(host.trim(), port, route: ConnectClientRoute.local);
+  }
+
+  /// Handles everything a scanned QR can mean: LAN-only pairing, LAN-first
+  /// pairing with a relay fallback, or a relay-only pairing that needs
+  /// sign-in and PC approval.
+  Future<void> connectQr(ConnectQrPayload payload) async {
+    if (!ref.mounted) return;
+
+    _stashedQr = null;
+    _resetRemoteAttempt();
+    if (payload.isExpired(ref.read(connectClockProvider)())) {
+      await _closeTransport();
+      if (!ref.mounted) return;
+      _fail('That QR code expired. Get a fresh code on the PC.');
+      return;
+    }
+
+    final host = payload.host.trim();
+    final port = payload.port;
+    final code = payload.code.trim();
+    final validCode =
+        code.length == connectPairingCodeLength && int.tryParse(code) != null;
+    final relay = payload.relay;
+    final relayToken = payload.relayToken;
+
+    // A QR for a different PC must not leave the old pairing visible while the
+    // new attempt runs. The stored pairing is only replaced on paired/welcome.
+    final saved = state.pairing;
+    if (saved != null &&
+        payload.hostId != null &&
+        payload.hostId!.isNotEmpty &&
+        saved.hostId.isNotEmpty &&
+        saved.hostId != payload.hostId) {
+      state = state.copyWith(clearPairing: true);
+    }
+
+    _targetHost = host;
+    _targetPort = port;
+    _expectedHostId = payload.hostId;
+
+    await _closeTransport();
+    if (!ref.mounted) return;
+
+    state = state.copyWith(
+      status: ConnectClientStatus.connecting,
+      clearError: true,
+      clearRoute: true,
+      clearRelay: true,
+      targetHost: host,
+      targetPort: port,
+    );
+
+    if (relay == null || relayToken == null) {
+      await _connectLanOnlyQr(payload, validCode: validCode);
+      return;
+    }
+
+    final lanCandidate = host.isNotEmpty && validCode;
+    final lanReachable = lanCandidate && await _probeLan(host, port);
+    if (!ref.mounted) return;
+
+    if (lanReachable) {
+      // Redeem in parallel: a slow or failed relay must never delay the LAN
+      // pairing, and a signed-out user still pairs locally.
+      if (_canUseRelay()) {
+        _pendingRedeem = _tryRedeem(payload);
+      }
+      _pendingCode = code;
+      final opened = await _open(host, port, route: ConnectClientRoute.local);
+      if (!ref.mounted) return;
+
+      final redeem = _pendingRedeem;
+      if (opened && redeem != null) {
+        unawaited(_attachRedeemedRelay(redeem, _connectionGeneration));
+      }
+      if (!opened && state.status == ConnectClientStatus.error) {
+        // The probe succeeded but the socket did not. Try the relay once.
+        // Reuse the redeem already in flight: the token is single-use.
+        final redeemed = redeem == null ? null : await redeem;
+        _pendingRedeem = null;
+        if (!ref.mounted) return;
+        if (redeemed == null) {
+          await _startRelayPairing(payload);
+        } else {
+          _pendingRelay = redeemed;
+          _beginApprovalPolling(
+            channel: redeemed,
+            pairing: null,
+            host: host,
+            port: port,
+            hostId: payload.hostId,
+          );
+        }
+      }
+      return;
+    }
+
+    await _startRelayPairing(payload);
   }
 
   /// Resubmits a code after the host rejected the previous one.
@@ -203,6 +375,8 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     await _sendPairRequest();
   }
 
+  /// Reconnects the saved pairing. Picks LAN when reachable, otherwise the
+  /// account relay; a relay-only pairing asks for sign-in instead of failing.
   Future<void> connectSaved() async {
     final pairing =
         state.pairing ??
@@ -216,28 +390,85 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       return;
     }
     if (!ref.mounted) return;
+    _stashedQr = null;
     state = state.copyWith(pairing: pairing, hostName: pairing.hostName);
-    await _open(
-      pairing.hostAddress,
-      pairing.port,
-      token: pairing.token,
-      pairing: pairing,
-    );
+    await _connectPairing(pairing);
+  }
+
+  /// Replays a QR stashed for sign-in, or reconnects the saved pairing. Safe to
+  /// call more than once; the screen and the account listener may both call it.
+  Future<void> resumeAfterSignIn() async {
+    if (!ref.mounted || _resuming) return;
+    if (_accountUser() == null) return;
+
+    final qr = _stashedQr;
+    final pairing = state.pairing;
+    final canResumeSaved = pairing != null && (pairing.relay?.isValid ?? false);
+    if (qr == null && !canResumeSaved) return;
+
+    _resuming = true;
+    try {
+      if (qr != null) {
+        _stashedQr = null;
+        await connectQr(qr);
+      } else {
+        await connectSaved();
+      }
+    } finally {
+      _resuming = false;
+    }
   }
 
   /// Closes the socket but keeps the pairing for a later reconnect.
+  ///
+  /// Cancelling an approval wait deletes the pending relay membership (best
+  /// effort); disconnecting a live session keeps it.
   Future<void> disconnect() async {
+    final wasWaiting = state.status == ConnectClientStatus.waitingForApproval;
+    final route = state.route;
+    final relay = state.relay ?? state.pairing?.relay;
+
+    _resetRemoteAttempt();
+    _stashedQr = null;
     _pendingCode = null;
-    state = state.copyWith(status: ConnectClientStatus.idle, clearError: true);
+    state = state.copyWith(
+      status: ConnectClientStatus.idle,
+      clearError: true,
+      clearRoute: true,
+      clearRelay: true,
+    );
     await _closeTransport();
+
+    if (wasWaiting && route == ConnectClientRoute.relay && relay != null) {
+      unawaited(_leaveRelayBestEffort(relay));
+    }
   }
 
-  /// Forgets the host and clears its token.
+  /// Forgets the host, its LAN token and (best effort) its relay membership.
   Future<void> unpair() async {
+    _resetRemoteAttempt();
+    _stashedQr = null;
     _pendingCode = null;
+
+    final saved =
+        state.pairing ??
+        await ref.read(connectStoreProvider).loadClientPairing();
+    final relay = state.relay ?? saved?.relay;
+    final account = _accountUser();
+
     await _closeTransport();
-    final store = ref.read(connectStoreProvider);
-    await store.clearClientPairing();
+    if (!ref.mounted) return;
+
+    if (relay != null &&
+        account != null &&
+        (saved == null ||
+            saved.accountId == null ||
+            saved.accountId == account.id)) {
+      await _leaveRelayBestEffort(relay);
+      if (!ref.mounted) return;
+    }
+
+    await ref.read(connectStoreProvider).clearClientPairing();
     _restored = true;
     if (!ref.mounted) return;
     state = const ConnectClientState();
@@ -364,29 +595,481 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     );
   }
 
+  // ── Route selection ─────────────────────────────────────────────────────
+
+  Future<void> _connectPairing(ConnectClientPairing pairing) async {
+    if (!ref.mounted) return;
+    _resetRemoteAttempt();
+
+    final relay = (pairing.relay?.isValid ?? false) ? pairing.relay : null;
+    final hasLan = pairing.hasLanToken && pairing.hostAddress.isNotEmpty;
+    final hasRelay = relay != null;
+
+    if (!hasLan && !hasRelay) {
+      _fail('This pairing can no longer connect. Pair again with your PC.');
+      return;
+    }
+
+    if (hasLan && hasRelay) {
+      final lanReachable = await _probeLan(pairing.hostAddress, pairing.port);
+      if (!ref.mounted) return;
+      if (lanReachable) {
+        final opened = await _open(
+          pairing.hostAddress,
+          pairing.port,
+          route: ConnectClientRoute.local,
+          token: pairing.token,
+          pairing: pairing,
+        );
+        if (!ref.mounted) return;
+        if (!opened) {
+          await _openRelayPairing(pairing, relay);
+        }
+        return;
+      }
+      await _openRelayPairing(pairing, relay);
+      if (ref.mounted && state.status == ConnectClientStatus.error) {
+        // One last local attempt (the probe can be a false negative); never
+        // loop back to the relay.
+        await _open(
+          pairing.hostAddress,
+          pairing.port,
+          route: ConnectClientRoute.local,
+          token: pairing.token,
+          pairing: pairing,
+        );
+      }
+      return;
+    }
+
+    if (hasLan) {
+      await _open(
+        pairing.hostAddress,
+        pairing.port,
+        route: ConnectClientRoute.local,
+        token: pairing.token,
+        pairing: pairing,
+      );
+      return;
+    }
+
+    await _openRelayPairing(pairing, relay);
+  }
+
+  Future<void> _connectLanOnlyQr(
+    ConnectQrPayload payload, {
+    required bool validCode,
+  }) async {
+    final host = payload.host.trim();
+    final port = payload.port;
+
+    if (validCode) {
+      _pendingCode = payload.code.trim();
+      await _open(host, port, route: ConnectClientRoute.local);
+      return;
+    }
+
+    final pairing = state.pairing;
+    if (pairing != null &&
+        pairing.hostAddress == host &&
+        pairing.port == port &&
+        pairing.hasLanToken) {
+      await _open(
+        host,
+        port,
+        route: ConnectClientRoute.local,
+        token: pairing.token,
+        pairing: pairing,
+      );
+      return;
+    }
+
+    _fail('Enter the $connectPairingCodeLength-digit code shown on your PC.');
+  }
+
+  Future<void> _startRelayPairing(ConnectQrPayload payload) async {
+    final channel = payload.relay;
+    final token = payload.relayToken;
+    if (channel == null || token == null) {
+      _fail('This QR code is incomplete. Scan a fresh QR code on the PC.');
+      return;
+    }
+
+    final gateway = ref.read(accountGatewayProvider);
+    final relayApi = ref.read(connectRelayProvider);
+    if (gateway == null || relayApi == null) {
+      _fail('Remote Connect is not configured in this build.');
+      return;
+    }
+
+    if (gateway.currentUser == null) {
+      // The screen shows its sign-in card and calls resumeAfterSignIn().
+      _stashedQr = payload;
+      _expectedHostId = payload.hostId;
+      state = state.copyWith(
+        status: ConnectClientStatus.needsSignIn,
+        clearError: true,
+        clearRoute: true,
+        clearRelay: true,
+        targetHost: payload.host,
+        targetPort: payload.port,
+      );
+      return;
+    }
+    final account = gateway.currentUser;
+    if (account == null) return;
+    final accountId = account.id;
+
+    state = state.copyWith(
+      status: ConnectClientStatus.connecting,
+      clearError: true,
+      clearRoute: true,
+      clearRelay: true,
+      targetHost: payload.host,
+      targetPort: payload.port,
+    );
+
+    try {
+      final redeemed = await _redeem(payload);
+      if (!ref.mounted) return;
+      final ownerId = redeemed.ownerId;
+      if (ownerId != null && ownerId != accountId) {
+        throw const ConnectRelayException(
+          'This PC is paired to a different Spotilark account. Sign in with '
+          'that account to use remote control.',
+        );
+      }
+      _pendingRelay = redeemed;
+      _beginApprovalPolling(
+        channel: redeemed,
+        pairing: null,
+        host: payload.host,
+        port: payload.port,
+        hostId: payload.hostId,
+      );
+    } on ConnectRelayException catch (error) {
+      _fail(error.message);
+    } on AccountException catch (error) {
+      _fail(error.message);
+    } catch (_) {
+      _fail(
+        'Could not join the relay. Check the internet connection and try '
+        'again.',
+      );
+    }
+  }
+
+  Future<ConnectRelayChannel> _redeem(ConnectQrPayload payload) async {
+    final relay = ref.read(connectRelayProvider);
+    final qrChannel = payload.relay;
+    final token = payload.relayToken;
+    if (relay == null) {
+      throw const ConnectRelayException(
+        'Remote Connect is not configured in this build.',
+      );
+    }
+    if (qrChannel == null ||
+        token == null ||
+        !qrChannel.isValid ||
+        !connectRelayPairingTokenPattern.hasMatch(token)) {
+      throw const ConnectRelayException(
+        'This QR code is incomplete. Scan a fresh QR code on the PC.',
+      );
+    }
+
+    final identity = await _identity();
+    final redeemed = await relay.redeemPairing(
+      token: token,
+      deviceId: identity.deviceId,
+      displayName: identity.deviceName,
+    );
+    if (!redeemed.isValid || redeemed.channelId != qrChannel.channelId) {
+      throw const ConnectRelayException(
+        'The relay channel did not match this QR code.',
+      );
+    }
+    return redeemed;
+  }
+
+  /// LAN-side redeem: failures never affect the local pairing.
+  Future<ConnectRelayChannel?> _tryRedeem(ConnectQrPayload payload) async {
+    try {
+      return await _redeem(payload);
+    } on ConnectRelayException {
+      return null;
+    } on AccountException {
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _attachRedeemedRelay(
+    Future<ConnectRelayChannel?> redeem,
+    int generation,
+  ) async {
+    ConnectRelayChannel? channel;
+    try {
+      channel = await redeem;
+    } catch (_) {
+      channel = null;
+    }
+    if (identical(_pendingRedeem, redeem)) _pendingRedeem = null;
+    if (!ref.mounted ||
+        channel == null ||
+        generation != _connectionGeneration) {
+      return;
+    }
+
+    _pendingRelay = channel;
+    final pairing = state.pairing;
+    if (pairing != null &&
+        (pairing.relay?.channelId != channel.channelId ||
+            pairing.accountId == null)) {
+      final updated = pairing.copyWith(
+        relay: channel,
+        accountId: _accountUser()?.id,
+      );
+      await ref.read(connectStoreProvider).saveClientPairing(updated);
+      if (!ref.mounted || generation != _connectionGeneration) return;
+      // A welcome may have replaced the pairing while the save was in flight;
+      // never overwrite that newer state with the pre-save snapshot.
+      if (identical(state.pairing, pairing)) {
+        state = state.copyWith(pairing: updated, relay: channel);
+        return;
+      }
+    }
+    state = state.copyWith(relay: channel);
+  }
+
+  Future<void> _openRelayPairing(
+    ConnectClientPairing pairing,
+    ConnectRelayChannel? channel,
+  ) async {
+    final relay = channel ?? pairing.relay;
+    if (relay == null || !relay.isValid) {
+      _fail('This pairing has no remote channel. Pair again with your PC.');
+      return;
+    }
+
+    final gateway = ref.read(accountGatewayProvider);
+    final relayApi = ref.read(connectRelayProvider);
+    if (gateway == null || relayApi == null) {
+      _fail('Remote Connect is not configured in this build.');
+      return;
+    }
+
+    final account = gateway.currentUser;
+    if (account == null) {
+      _pendingRelay = null;
+      state = state.copyWith(
+        status: ConnectClientStatus.needsSignIn,
+        clearError: true,
+        pairing: pairing,
+        hostName: pairing.hostName,
+        clearRoute: true,
+        clearRelay: true,
+      );
+      return;
+    }
+
+    final ownerId = relay.ownerId;
+    if ((pairing.accountId != null && pairing.accountId != account.id) ||
+        (ownerId != null && ownerId != account.id)) {
+      _fail(
+        'This PC is paired to a different Spotilark account. Sign in with '
+        'that account to use remote control.',
+      );
+      return;
+    }
+
+    _pendingRelay = relay;
+    _expectedHostId = pairing.hostId.isEmpty ? null : pairing.hostId;
+
+    String? membership;
+    try {
+      final deviceId = await ref.read(connectStoreProvider).deviceId();
+      if (!ref.mounted) return;
+      membership = await relayApi.memberStatus(relay, deviceId);
+    } on ConnectRelayException catch (error) {
+      _fail(error.message);
+      return;
+    } on AccountException catch (error) {
+      _fail(error.message);
+      return;
+    } catch (_) {
+      _fail('Could not reach the relay. Check the internet connection.');
+      return;
+    }
+    if (!ref.mounted) return;
+
+    if (membership == connectRelayMemberActive) {
+      await _openRelay(
+        relay,
+        pairing: pairing,
+        host: pairing.hostAddress,
+        port: pairing.port,
+      );
+      return;
+    }
+    if (membership == connectRelayMemberPending) {
+      _beginApprovalPolling(
+        channel: relay,
+        pairing: pairing,
+        host: pairing.hostAddress,
+        port: pairing.port,
+        hostId: pairing.hostId.isEmpty ? null : pairing.hostId,
+      );
+      return;
+    }
+    if (membership == connectRelayMemberBlocked) {
+      _fail('The PC denied this phone.');
+      return;
+    }
+    _fail(
+      'This phone is no longer paired with ${pairing.hostName}. Scan a fresh '
+      'QR code on the PC.',
+    );
+  }
+
+  Future<bool> _openRelay(
+    ConnectRelayChannel channel, {
+    ConnectClientPairing? pairing,
+    String? host,
+    int? port,
+  }) {
+    final targetHost = host ?? _targetHost ?? pairing?.hostAddress ?? '';
+    final targetPort = port ?? _targetPort;
+    return _open(
+      targetHost,
+      targetPort,
+      route: ConnectClientRoute.relay,
+      pairing: pairing,
+      relay: channel,
+      expectedHostId: pairing?.hostId,
+    );
+  }
+
+  // ── Approval polling ────────────────────────────────────────────────────
+
+  void _beginApprovalPolling({
+    required ConnectRelayChannel channel,
+    required ConnectClientPairing? pairing,
+    String? host,
+    int? port,
+    String? hostId,
+  }) {
+    _cancelApprovalPolling();
+    _cancelHandshakeTimer();
+
+    _pendingRelay = channel;
+    _expectedHostId = hostId;
+    if (host != null) _targetHost = host;
+    if (port != null) _targetPort = port;
+
+    state = state.copyWith(
+      status: ConnectClientStatus.waitingForApproval,
+      clearError: true,
+      pairing: pairing,
+      hostName: pairing?.hostName ?? state.hostName,
+      route: ConnectClientRoute.relay,
+      relay: channel,
+      targetHost: host ?? state.targetHost,
+      targetPort: port ?? state.targetPort,
+    );
+
+    final generation = _approvalGeneration;
+    _approvalPollTimer = Timer.periodic(
+      ref.read(connectApprovalPollIntervalProvider),
+      (_) => unawaited(_pollApproval(generation, channel)),
+    );
+    _approvalTimeoutTimer = Timer(ref.read(connectApprovalTimeoutProvider), () {
+      if (!ref.mounted || generation != _approvalGeneration) return;
+      _cancelApprovalPolling();
+      _fail(
+        'The PC did not approve this phone in time. Scan a fresh QR code on '
+        'the PC.',
+      );
+    });
+  }
+
+  Future<void> _pollApproval(
+    int generation,
+    ConnectRelayChannel channel,
+  ) async {
+    if (!ref.mounted || generation != _approvalGeneration) return;
+    if (_approvalPollInFlight) return;
+    _approvalPollInFlight = true;
+
+    try {
+      final relay = ref.read(connectRelayProvider);
+      if (relay == null) {
+        if (generation != _approvalGeneration) return;
+        _fail('Remote Connect is not configured in this build.');
+        return;
+      }
+
+      final deviceId = await ref.read(connectStoreProvider).deviceId();
+      if (!ref.mounted || generation != _approvalGeneration) return;
+      final membership = await relay.memberStatus(channel, deviceId);
+      if (!ref.mounted || generation != _approvalGeneration) return;
+
+      if (membership == connectRelayMemberActive) {
+        final pairing = state.pairing;
+        final host = _targetHost;
+        final port = _targetPort;
+        _cancelApprovalPolling();
+        await _openRelay(channel, pairing: pairing, host: host, port: port);
+      } else if (membership == connectRelayMemberBlocked) {
+        _fail('The PC denied this phone.');
+      } else if (membership != connectRelayMemberPending) {
+        _fail(
+          'This phone is no longer on the PC\'s remote list. Scan a fresh QR '
+          'code on the PC.',
+        );
+      }
+    } catch (_) {
+      // A transient network failure keeps the wait alive; the approval
+      // timeout ends it with an explanation.
+    } finally {
+      _approvalPollInFlight = false;
+    }
+  }
+
+  void _cancelApprovalPolling() {
+    _approvalPollTimer?.cancel();
+    _approvalTimeoutTimer?.cancel();
+    _approvalPollTimer = null;
+    _approvalTimeoutTimer = null;
+    _approvalGeneration++;
+    _approvalPollInFlight = false;
+  }
+
   // ── Connection ──────────────────────────────────────────────────────────
 
-  Future<void> _open(
+  Future<bool> _open(
     String host,
     int port, {
+    required ConnectClientRoute route,
     String? token,
     ConnectClientPairing? pairing,
+    ConnectRelayChannel? relay,
+    String? expectedHostId,
   }) async {
-    if (host.isEmpty) {
-      state = state.copyWith(
-        status: ConnectClientStatus.error,
-        error: 'Enter the PC address shown on the Connect screen.',
-      );
-      return;
+    if (route == ConnectClientRoute.local && host.isEmpty) {
+      _fail('Enter the PC address shown on the Connect screen.');
+      return false;
     }
     if (port < 1 || port > 65535) {
-      state = state.copyWith(
-        status: ConnectClientStatus.error,
-        error: 'The port must be between 1 and 65535.',
-      );
-      return;
+      _fail('The port must be between 1 and 65535.');
+      return false;
+    }
+    if (route == ConnectClientRoute.relay && relay == null) {
+      _fail('This pairing has no remote channel. Pair again with your PC.');
+      return false;
     }
 
+    _cancelHandshakeTimer();
     await _closeTransport();
     // A token reconnect never carries a pairing code. A first-time pairing
     // sets _pendingCode before opening and must survive the transport swap.
@@ -395,7 +1078,26 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     _targetHost = host;
     _targetPort = port;
 
-    final transport = ref.read(connectClientTransportFactoryProvider)();
+    if (expectedHostId != null) {
+      _expectedHostId = expectedHostId.isEmpty ? null : expectedHostId;
+    } else if (pairing != null) {
+      _expectedHostId = pairing.hostId.isEmpty ? null : pairing.hostId;
+    }
+
+    ConnectClientTransport transport;
+    try {
+      transport = route == ConnectClientRoute.relay
+          ? ref.read(connectRelayClientTransportFactoryProvider)(relay!)
+          : ref.read(connectClientTransportFactoryProvider)();
+    } catch (error) {
+      _fail(
+        route == ConnectClientRoute.relay
+            ? _relayUnreachableMessage(host)
+            : _connectionError(error, host, port),
+      );
+      return false;
+    }
+
     _transport = transport;
     final generation = ++_connectionGeneration;
     _messageSubscription = transport.messages.listen((frame) {
@@ -417,36 +1119,44 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       hostName: pairing?.hostName ?? state.hostName,
       targetHost: host,
       targetPort: port,
+      route: route,
+      relay: relay,
+      clearRelay: relay == null,
     );
 
     try {
       await transport.connect(host, port);
       if (!ref.mounted) {
         await transport.close();
-        return;
+        return false;
       }
       final identity = await _identity();
       if (!ref.mounted || _transport != transport) {
         await transport.close();
-        return;
+        return false;
       }
       transport.send(
         ConnectHello(
           deviceId: identity.deviceId,
           deviceName: identity.deviceName,
           deviceType: identity.deviceType,
-          token: token,
+          // LAN keeps its bearer token; relay membership is the credential.
+          token: route == ConnectClientRoute.relay ? null : token,
           capabilities: ConnectCapabilities.all,
         ).toJson(),
       );
+      _startHandshakeTimer(transport, route, host, port);
+      return true;
     } catch (error) {
-      if (!ref.mounted) return;
+      if (!ref.mounted) return false;
       await _closeTransport();
-      if (!ref.mounted) return;
-      state = state.copyWith(
-        status: ConnectClientStatus.error,
-        error: _connectionError(error, host, port),
+      if (!ref.mounted) return false;
+      _fail(
+        route == ConnectClientRoute.relay
+            ? _relayUnreachableMessage(host)
+            : _connectionError(error, host, port),
       );
+      return false;
     }
   }
 
@@ -480,6 +1190,57 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       deviceName: ref.read(connectDeviceNameProvider),
       deviceType: ConnectDeviceType.mobile,
     );
+  }
+
+  AccountUser? _accountUser() {
+    try {
+      return ref.read(accountGatewayProvider)?.currentUser;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool _canUseRelay() =>
+      _accountUser() != null && ref.read(connectRelayProvider) != null;
+
+  Future<bool> _probeLan(String host, int port) async {
+    if (host.isEmpty || port < 1 || port > 65535) return false;
+    try {
+      return await ref.read(connectLanProbeProvider)(host, port);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ── Account changes ─────────────────────────────────────────────────────
+
+  void _onAccountChanged(AccountUser? user) {
+    if (!ref.mounted) return;
+
+    if (user == null) {
+      _stashedQr = null;
+      final wasRemote =
+          state.route == ConnectClientRoute.relay ||
+          state.status == ConnectClientStatus.waitingForApproval;
+      if (!wasRemote) return;
+
+      _cancelApprovalPolling();
+      _cancelHandshakeTimer();
+      _pendingRelay = null;
+      _pendingRedeem = null;
+      unawaited(_closeTransport());
+      state = state.copyWith(
+        status: ConnectClientStatus.error,
+        error: 'Signed out — remote control stopped.',
+        clearRoute: true,
+        clearRelay: true,
+      );
+      return;
+    }
+
+    if (state.status == ConnectClientStatus.needsSignIn) {
+      unawaited(Future<void>.microtask(resumeAfterSignIn));
+    }
   }
 
   // ── Incoming frames ─────────────────────────────────────────────────────
@@ -518,6 +1279,19 @@ class ConnectClientController extends Notifier<ConnectClientState> {
 
   Future<void> _onPairRequired(ConnectPairRequired request) async {
     if (state.isConnected) return;
+    _cancelHandshakeTimer();
+
+    if (state.isRelay) {
+      // A trusted relay peer never needs the LAN code. This means the PC
+      // revoked or never approved the membership.
+      const message =
+          'The PC did not approve this phone. Scan a fresh QR code on the PC.';
+      _cancelApprovalPolling();
+      await _closeTransport();
+      if (!ref.mounted) return;
+      _fail(message);
+      return;
+    }
 
     final message = switch (request.reason) {
       'invalidCode' =>
@@ -543,9 +1317,19 @@ class ConnectClientController extends Notifier<ConnectClientState> {
   }
 
   Future<void> _onPaired(ConnectPaired paired) async {
-    final host = _targetHost;
+    final expected = _expectedHostId;
+    if (expected != null && expected.isNotEmpty && paired.hostId != expected) {
+      const message =
+          'This QR code belongs to a different PC. Scan the QR code shown on '
+          'the PC you want to control.';
+      await _closeTransport();
+      if (!ref.mounted) return;
+      _fail(message);
+      return;
+    }
+
+    final host = _targetHost ?? state.pairing?.hostAddress ?? '';
     final port = _targetPort;
-    if (host == null) return;
 
     final pairing = ConnectClientPairing(
       hostId: paired.hostId,
@@ -554,6 +1338,8 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       port: port,
       token: paired.token,
       pairedAt: ref.read(connectClockProvider)(),
+      relay: _pendingRelay,
+      accountId: _accountUser()?.id,
     );
     await ref.read(connectStoreProvider).saveClientPairing(pairing);
     if (!ref.mounted || _transport == null) return;
@@ -566,6 +1352,20 @@ class ConnectClientController extends Notifier<ConnectClientState> {
   }
 
   Future<void> _onWelcome(ConnectWelcome welcome, ConnectStore store) async {
+    _cancelHandshakeTimer();
+
+    final expected = _expectedHostId;
+    if (expected != null && expected.isNotEmpty && welcome.hostId != expected) {
+      const message =
+          'This QR code belongs to a different PC. Scan the QR code shown on '
+          'the PC you want to control.';
+      await _closeTransport();
+      if (!ref.mounted) return;
+      _fail(message);
+      return;
+    }
+    _expectedHostId = null;
+
     _lastStateSeq = -1;
     state = state.copyWith(
       status: ConnectClientStatus.connected,
@@ -575,18 +1375,46 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       clearError: true,
     );
 
+    final relay = _pendingRelay ?? state.relay;
+    final accountId = _accountUser()?.id;
     final pairing = state.pairing;
-    if (pairing != null &&
-        (pairing.hostName != welcome.hostName ||
-            pairing.hostId != welcome.hostId)) {
-      final updated = pairing.copyWith(
-        hostName: welcome.hostName,
+
+    final differentHost =
+        pairing != null &&
+        state.isRelay &&
+        relay != null &&
+        pairing.hostId != welcome.hostId;
+
+    if (pairing == null || differentHost) {
+      // First welcome over a relay-only pairing: there is no LAN token or
+      // address to preserve, so save what the QR and welcome told us.
+      if (relay == null || !relay.isValid) return;
+      final created = ConnectClientPairing(
         hostId: welcome.hostId,
+        hostName: welcome.hostName,
+        hostAddress: _targetHost ?? '',
+        port: _targetPort,
+        token: '',
+        pairedAt: ref.read(connectClockProvider)(),
+        relay: relay,
+        accountId: accountId,
       );
-      if (_transport == null) return;
-      state = state.copyWith(pairing: updated);
-      await store.saveClientPairing(updated);
+      await store.saveClientPairing(created);
+      if (!ref.mounted || _transport == null) return;
+      state = state.copyWith(pairing: created, relay: relay);
+      return;
     }
+
+    final updated = pairing.copyWith(
+      hostName: welcome.hostName,
+      hostId: welcome.hostId,
+      relay: relay,
+      accountId: pairing.accountId ?? accountId,
+    );
+    if (updated == pairing) return;
+    if (_transport == null) return;
+    state = state.copyWith(pairing: updated, relay: relay);
+    await store.saveClientPairing(updated);
   }
 
   void _onState(ConnectState message) {
@@ -621,6 +1449,10 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     }
 
     if (error.code == 'unpaired') {
+      _cancelApprovalPolling();
+      _cancelHandshakeTimer();
+      _pendingRelay = null;
+      _pendingRedeem = null;
       await ref.read(connectStoreProvider).clearClientPairing();
       if (!ref.mounted) return;
       // Mark the attempt inactive before the host closes the socket, so the
@@ -631,6 +1463,8 @@ class ConnectClientController extends Notifier<ConnectClientState> {
         clearPairing: true,
         status: ConnectClientStatus.error,
         error: error.message,
+        clearRoute: true,
+        clearRelay: true,
       );
       return;
     }
@@ -640,15 +1474,54 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     }
   }
 
+  // ── Timers and teardown ─────────────────────────────────────────────────
+
+  void _startHandshakeTimer(
+    ConnectClientTransport transport,
+    ConnectClientRoute route,
+    String host,
+    int port,
+  ) {
+    _cancelHandshakeTimer();
+    _handshakeTimer = Timer(ref.read(connectHandshakeTimeoutProvider), () {
+      _handshakeTimer = null;
+      if (!ref.mounted || _transport != transport) return;
+      unawaited(_handshakeTimedOut(route, host, port));
+    });
+  }
+
+  Future<void> _handshakeTimedOut(
+    ConnectClientRoute route,
+    String host,
+    int port,
+  ) async {
+    await _closeTransport();
+    if (!ref.mounted) return;
+    _fail(
+      route == ConnectClientRoute.relay
+          ? _relayUnreachableMessage()
+          : _localUnreachableMessage(host, port),
+    );
+  }
+
+  void _cancelHandshakeTimer() {
+    _handshakeTimer?.cancel();
+    _handshakeTimer = null;
+  }
+
   void _handleClosed() {
     if (!ref.mounted) return;
     if (_transport == null) return;
     _connectionGeneration++;
+    _cancelHandshakeTimer();
 
     final wasActive =
         state.status == ConnectClientStatus.connecting ||
         state.status == ConnectClientStatus.connected ||
         state.status == ConnectClientStatus.waitingForCode;
+    final wasConnected = state.status == ConnectClientStatus.connected;
+    final wasRelay = state.isRelay;
+    final hostName = state.hostName;
 
     unawaited(_messageSubscription?.cancel());
     unawaited(_closedSubscription?.cancel());
@@ -667,11 +1540,20 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     _pendingResolves.clear();
 
     if (!wasActive) return;
-    final wasConnected = state.status == ConnectClientStatus.connected;
+    if (wasRelay) {
+      state = state.copyWith(
+        status: ConnectClientStatus.error,
+        error: wasConnected
+            ? 'Remote connection to ${hostName ?? 'the PC'} was lost.'
+            : _relayUnreachableMessage(hostName),
+      );
+      return;
+    }
+
     state = state.copyWith(
       status: ConnectClientStatus.error,
       error: wasConnected
-          ? 'Connection to ${state.hostName ?? 'the PC'} was lost.'
+          ? 'Connection to ${hostName ?? 'the PC'} was lost.'
           : 'Could not reach ${_targetHost ?? 'the PC'}. Check the IP, the '
                 'port and that Connect is on.',
     );
@@ -679,6 +1561,7 @@ class ConnectClientController extends Notifier<ConnectClientState> {
 
   Future<void> _closeTransport() async {
     _connectionGeneration++;
+    _cancelHandshakeTimer();
     final messages = _messageSubscription;
     final closed = _closedSubscription;
     _messageSubscription = null;
@@ -696,6 +1579,10 @@ class ConnectClientController extends Notifier<ConnectClientState> {
   }
 
   void _disposeSync() {
+    _cancelApprovalPolling();
+    _cancelHandshakeTimer();
+    unawaited(_accountSubscription?.cancel());
+    _accountSubscription = null;
     unawaited(_messageSubscription?.cancel());
     unawaited(_closedSubscription?.cancel());
     _messageSubscription = null;
@@ -711,6 +1598,55 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       }
     }
     _pendingResolves.clear();
+  }
+
+  /// Cancels every transient remote attempt without touching the saved pairing.
+  void _resetRemoteAttempt() {
+    _cancelApprovalPolling();
+    _cancelHandshakeTimer();
+    _pendingCode = null;
+    _pendingRelay = null;
+    _pendingRedeem = null;
+    _expectedHostId = null;
+  }
+
+  Future<void> _leaveRelayBestEffort(ConnectRelayChannel channel) async {
+    try {
+      final relay = ref.read(connectRelayProvider);
+      if (relay == null) return;
+      final deviceId = await ref.read(connectStoreProvider).deviceId();
+      await relay.leaveChannel(channel, deviceId);
+    } catch (_) {
+      // Best effort: local state is cleared regardless.
+    }
+  }
+
+  void _fail(String message) {
+    if (!ref.mounted) return;
+    _cancelApprovalPolling();
+    state = state.copyWith(
+      status: ConnectClientStatus.error,
+      error: message,
+      clearRoute: true,
+      clearRelay: true,
+    );
+  }
+
+  String _relayUnreachableMessage([String? fallbackHost]) {
+    final hostName = state.hostName?.trim() ?? '';
+    final host = fallbackHost?.trim() ?? '';
+    final name = hostName.isNotEmpty
+        ? hostName
+        : host.isNotEmpty
+        ? host
+        : 'the PC';
+    return 'Could not reach $name over the relay. Check the internet '
+        'connection.';
+  }
+
+  static String _localUnreachableMessage(String host, int port) {
+    return 'Could not reach $host:$port. Check the IP, the port and that '
+        'Connect is on.';
   }
 
   static String _connectionError(Object error, String host, int port) {

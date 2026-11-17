@@ -10,17 +10,21 @@ import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/auth/account_providers.dart';
 import '../../../core/db/app_settings_store.dart';
 import '../../../core/db/database_provider.dart';
 import '../../playback/data/playback_providers.dart';
 import '../../streaming/streaming_providers.dart';
+import '../data/connect_relay.dart';
 import '../data/connect_store.dart';
 import '../data/connect_transport.dart';
 import '../data/lan_connect_transport.dart';
 import '../data/playback_handler_connect_bridge.dart';
+import '../data/relay_connect_transport.dart';
 import '../domain/connect_client_controller.dart';
 import '../domain/connect_host_controller.dart';
 import '../domain/connect_playback_bridge.dart';
+import '../domain/connect_relay_models.dart';
 
 /// Injectable clock for code expiry and protocol request ids. Tests move it
 /// forward instead of sleeping.
@@ -46,14 +50,100 @@ final connectStoreProvider = Provider<ConnectStore>((ref) {
   return ConnectStore(AppSettingsStore(ref.watch(databaseProvider)));
 });
 
+/// The relay backend, or null when this build has no Supabase config.
+///
+/// The account layer owns the Supabase client and session. Creating this
+/// provider is free; the relay only opens the network when a transport calls
+/// it. Tests that do not override the account layer get null.
+final connectRelayProvider = Provider<ConnectRelayApi?>((ref) {
+  final account = ref.watch(accountGatewayProvider);
+  if (account == null) return null;
+
+  final relay = ConnectRelay(
+    account: account,
+    store: ref.watch(connectStoreProvider),
+    platform: Platform.operatingSystem,
+  );
+  ref.onDispose(relay.dispose);
+  return relay;
+});
+
+/// How long the client waits for a `paired`/`welcome` after sending hello.
+final connectHandshakeTimeoutProvider = Provider<Duration>((ref) {
+  return const Duration(seconds: 15);
+});
+
+/// Poll cadence while a phone is waiting for the PC to approve it.
+final connectApprovalPollIntervalProvider = Provider<Duration>((ref) {
+  return const Duration(seconds: 2);
+});
+
+/// How long a pairing request may wait for approval before giving up.
+final connectApprovalTimeoutProvider = Provider<Duration>((ref) {
+  return connectRelayPairingTtl;
+});
+
+/// Cheap TCP check before choosing LAN over the relay. A private address on a
+/// foreign network either fails immediately or at the 2 s timeout; the phone
+/// then joins the relay instead. Tests override this to force either route.
+final connectLanProbeProvider = Provider<ConnectLanProbe>((ref) {
+  return probeConnectLan;
+});
+
+Future<bool> probeConnectLan(String host, int port) async {
+  if (host.isEmpty || port < 1 || port > 65535) return false;
+  try {
+    final socket = await Socket.connect(
+      host,
+      port,
+      timeout: const Duration(seconds: 2),
+    );
+    socket.destroy();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 final connectHostTransportFactoryProvider =
     Provider<ConnectHostTransportFactory>((ref) {
-      return LanConnectHostTransport.new;
+      final relay = ref.watch(connectRelayProvider);
+      if (relay == null) return LanConnectHostTransport.new;
+
+      final deviceName = ref.watch(connectDeviceNameProvider);
+      return () => CompositeConnectHostTransport(
+        lan: LanConnectHostTransport(),
+        createRelay: () => RelayConnectHostTransport(
+          relay: relay,
+          deviceName: deviceName,
+          platform: Platform.operatingSystem,
+        ),
+      );
     });
 
 final connectClientTransportFactoryProvider =
     Provider<ConnectClientTransportFactory>((ref) {
       return LanConnectClientTransport.new;
+    });
+
+/// Builds the phone-side relay transport. Kept separate from the LAN factory
+/// so existing fakes never need to know about relay channels.
+final connectRelayClientTransportFactoryProvider =
+    Provider<ConnectRelayClientTransportFactory>((ref) {
+      final relay = ref.watch(connectRelayProvider);
+      final deviceName = ref.watch(connectDeviceNameProvider);
+      return (channel) {
+        if (relay == null) {
+          throw const ConnectRelayException(
+            'Remote Connect is not configured in this build.',
+          );
+        }
+        return RelayConnectClientTransport(
+          relay: relay,
+          channel: channel,
+          deviceName: deviceName,
+        );
+      };
     });
 
 final connectPlaybackBridgeProvider = Provider<ConnectPlaybackBridge>((ref) {

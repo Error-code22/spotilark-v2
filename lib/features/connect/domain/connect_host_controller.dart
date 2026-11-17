@@ -1,5 +1,5 @@
-/// Desktop-side Connect host: LAN listener, pairing, authentication and
-/// remote command execution.
+/// Desktop-side Connect host: LAN listener and account relay, pairing,
+/// authentication and remote command execution.
 ///
 /// The controller is a Riverpod [Notifier] (never a static singleton), and it
 /// only talks to playback through [ConnectPlaybackBridge]. Every socket event
@@ -12,26 +12,41 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/auth/account_gateway.dart';
+import '../../../core/auth/account_providers.dart';
 import '../data/connect_providers.dart';
 import '../data/connect_store.dart';
 import '../data/connect_transport.dart';
 import 'connect_models.dart';
 import 'connect_playback_bridge.dart';
 import 'connect_protocol.dart';
+import 'connect_relay_models.dart';
 
-/// How often the host pushes a playback snapshot to authenticated peers.
+/// How often the host pushes a playback snapshot to authenticated LAN peers.
 const Duration connectStateTick = Duration(seconds: 1);
+
+/// Relay messages are the free-tier scarce resource, so remote phones get at
+/// most one state frame per interval. Commands force an immediate frame.
+const Duration connectRelayStateInterval = Duration(seconds: 4);
 
 enum ConnectHostStatus { stopped, starting, listening, error }
 
 /// One socket session. A peer stays unauthenticated until a valid token or a
-/// successful pairing promotes it.
+/// successful pairing promotes it. Relay peers arrive already authenticated.
 class _HostSession {
   _HostSession({required this.peer});
 
   final ConnectPeer peer;
   StreamSubscription<Map<String, dynamic>>? subscription;
   bool authenticated = false;
+
+  /// True when relay membership already proved this device, so the LAN
+  /// token/code handshake is skipped.
+  bool relay = false;
+
+  /// Last state frame sent to this session, for the relay throttle.
+  DateTime? lastStateSentAt;
+
   String? deviceId;
   String? deviceName;
 }
@@ -66,6 +81,7 @@ class ConnectHostState {
   const ConnectHostState({
     this.status = ConnectHostStatus.stopped,
     this.error,
+    this.hostId = '',
     this.port = connectDefaultPort,
     this.addresses = const <String>[],
     this.pairingCode,
@@ -74,10 +90,19 @@ class ConnectHostState {
     this.pairedDevices = const <ConnectPairedDevice>[],
     this.peers = const <ConnectHostPeer>[],
     this.playback = ConnectPlaybackSnapshot.idle,
+    this.relay,
+    this.relayToken,
+    this.relayError,
+    this.relayStarting = false,
+    this.relayPending = const <ConnectRelayMember>[],
   });
 
   final ConnectHostStatus status;
   final String? error;
+
+  /// Stable Connect device id of this PC, embedded in the QR so the phone can
+  /// verify it reached the right machine.
+  final String hostId;
   final int port;
   final List<String> addresses;
   final String? pairingCode;
@@ -87,8 +112,25 @@ class ConnectHostState {
   final List<ConnectHostPeer> peers;
   final ConnectPlaybackSnapshot playback;
 
+  /// Relay channel the PC is reachable on, when its relay is running.
+  final ConnectRelayChannel? relay;
+
+  /// Short-lived, single-use token for the relay QR. Null until the relay is
+  /// ready.
+  final String? relayToken;
+
+  /// Why the relay could not start. LAN control is unaffected.
+  final String? relayError;
+
+  /// True while the relay is being established in the background.
+  final bool relayStarting;
+
+  /// Phones that redeemed the current token and wait for PC approval.
+  final List<ConnectRelayMember> relayPending;
+
   bool get isListening => status == ConnectHostStatus.listening;
   bool get isStarting => status == ConnectHostStatus.starting;
+  bool get hasRelay => relay != null;
 
   List<ConnectHostPeer> get connectedPeers =>
       peers.where((peer) => peer.authenticated).toList(growable: false);
@@ -97,6 +139,7 @@ class ConnectHostState {
     ConnectHostStatus? status,
     String? error,
     bool clearError = false,
+    String? hostId,
     int? port,
     List<String>? addresses,
     String? pairingCode,
@@ -105,10 +148,20 @@ class ConnectHostState {
     List<ConnectPairedDevice>? pairedDevices,
     List<ConnectHostPeer>? peers,
     ConnectPlaybackSnapshot? playback,
+    ConnectRelayChannel? relay,
+    bool clearRelay = false,
+    String? relayToken,
+    bool clearRelayToken = false,
+    String? relayError,
+    bool clearRelayError = false,
+    bool? relayStarting,
+    List<ConnectRelayMember>? relayPending,
+    bool clearRelayPending = false,
   }) {
     return ConnectHostState(
       status: status ?? this.status,
       error: clearError ? null : error ?? this.error,
+      hostId: hostId ?? this.hostId,
       port: port ?? this.port,
       addresses: addresses ?? this.addresses,
       pairingCode: pairingCode ?? this.pairingCode,
@@ -117,6 +170,13 @@ class ConnectHostState {
       pairedDevices: pairedDevices ?? this.pairedDevices,
       peers: peers ?? this.peers,
       playback: playback ?? this.playback,
+      relay: clearRelay ? null : relay ?? this.relay,
+      relayToken: clearRelayToken ? null : relayToken ?? this.relayToken,
+      relayError: clearRelayError ? null : relayError ?? this.relayError,
+      relayStarting: relayStarting ?? this.relayStarting,
+      relayPending: clearRelayPending
+          ? const <ConnectRelayMember>[]
+          : relayPending ?? this.relayPending,
     );
   }
 }
@@ -126,17 +186,21 @@ class ConnectHostController extends Notifier<ConnectHostState> {
 
   ConnectHostTransport? _transport;
   StreamSubscription<ConnectPeer>? _peerSubscription;
+  StreamSubscription<void>? _relaySubscription;
+  StreamSubscription<AccountUser?>? _accountSubscription;
   Timer? _ticker;
 
   String? _code;
   DateTime? _codeExpiresAt;
   int _failedAttempts = 0;
   int _stateSeq = 0;
+  int _pairedReloadGeneration = 0;
   String _hostId = '';
 
   @override
   ConnectHostState build() {
     ref.onDispose(_disposeSync);
+    _subscribeAccountChanges();
     return const ConnectHostState();
   }
 
@@ -145,6 +209,11 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     _ticker = null;
     unawaited(_peerSubscription?.cancel());
     _peerSubscription = null;
+    unawaited(_relaySubscription?.cancel());
+    _relaySubscription = null;
+    unawaited(_accountSubscription?.cancel());
+    _accountSubscription = null;
+    _pairedReloadGeneration++;
     final transport = _transport;
     _transport = null;
     if (transport != null) unawaited(transport.stop());
@@ -155,19 +224,76 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     _sessions.clear();
   }
 
-  /// Binds the LAN listener and starts showing a pairing code.
+  /// Watches account sign-in/out so the relay can restart without touching the
+  /// LAN listener. The subscription is re-created after a stop.
+  void _subscribeAccountChanges() {
+    if (_accountSubscription != null) return;
+    _accountSubscription = ref
+        .read(accountGatewayProvider)
+        ?.changes
+        .listen(
+          (_) => _onAccountChanged(),
+          onError: (Object _) {
+            // Sign-in and token failures surface in the account UI. The host
+            // keeps listening, and the next successful change restarts relay.
+          },
+        );
+  }
+
+  void _onAccountChanged() {
+    if (!ref.mounted || !state.isListening) return;
+    final relay = _relayInfo;
+    if (relay == null) return;
+    unawaited(_restartRelay(relay));
+  }
+
+  Future<void> _restartRelay(ConnectRelayHostInfo relay) async {
+    try {
+      await relay.restartRelay();
+    } catch (error) {
+      if (!ref.mounted || !state.isListening || !identical(_relayInfo, relay)) {
+        return;
+      }
+      // Refresh the starting/pending fields first, then keep the failure in
+      // the relay slot rather than the host-wide error.
+      _syncRelay();
+      state = state.copyWith(relayError: _relayMessage(error));
+      return;
+    }
+    if (!ref.mounted || !state.isListening || !identical(_relayInfo, relay)) {
+      return;
+    }
+    _syncRelay();
+    unawaited(_reloadPairedDevices());
+  }
+
+  ConnectRelayHostInfo? get _relayInfo {
+    final transport = _transport;
+    return transport is ConnectRelayHostInfo
+        ? transport as ConnectRelayHostInfo
+        : null;
+  }
+
+  /// Binds the LAN listener, starts the relay when the transport offers one,
+  /// and shows a pairing code.
   Future<void> start() async {
     if (state.status == ConnectHostStatus.starting ||
         state.status == ConnectHostStatus.listening) {
       return;
     }
 
+    _subscribeAccountChanges();
     final store = ref.read(connectStoreProvider);
     final transport = ref.read(connectHostTransportFactoryProvider)();
     var port = state.port;
     state = state.copyWith(
       status: ConnectHostStatus.starting,
       clearError: true,
+      clearRelay: true,
+      clearRelayToken: true,
+      clearRelayError: true,
+      clearRelayPending: true,
+      relayStarting: false,
     );
 
     try {
@@ -182,6 +308,19 @@ class ConnectHostController extends Notifier<ConnectHostState> {
 
       _transport = transport;
       _hostId = hostId;
+      final relay = transport is ConnectRelayHostInfo
+          ? transport as ConnectRelayHostInfo
+          : null;
+      if (relay != null) {
+        _relaySubscription = relay.relayChanges.listen(
+          (_) => _onRelayChanged(),
+          onError: (Object _) {
+            // Mirror whatever error the transport now reports; LAN stays up.
+            _onRelayChanged();
+          },
+          onDone: _onRelayChanged,
+        );
+      }
       _peerSubscription = transport.peers.listen(
         _onPeer,
         onError: (Object _) {
@@ -194,6 +333,7 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       _ticker = Timer.periodic(connectStateTick, (_) => _onTick());
       state = ConnectHostState(
         status: ConnectHostStatus.listening,
+        hostId: hostId,
         port: transport.port,
         addresses: List<String>.unmodifiable(transport.addresses),
         pairingCode: _code,
@@ -201,8 +341,29 @@ class ConnectHostController extends Notifier<ConnectHostState> {
         attemptsRemaining: connectMaxPairingAttempts,
         pairedDevices: List<ConnectPairedDevice>.unmodifiable(devices),
         playback: _snapshot(),
+        relay: relay?.relayChannel,
+        relayToken: relay?.pairingToken,
+        relayError: relay?.relayError,
+        relayStarting: relay?.relayStarting ?? false,
+        relayPending: List<ConnectRelayMember>.unmodifiable(
+          relay?.pendingMembers ?? const <ConnectRelayMember>[],
+        ),
       );
+      if (relay != null) {
+        // The relay may have written `viaRelay` rows while starting, after the
+        // pre-start device read above.
+        unawaited(_reloadPairedDevices());
+      }
     } catch (error) {
+      _ticker?.cancel();
+      _ticker = null;
+      final peerSubscription = _peerSubscription;
+      _peerSubscription = null;
+      unawaited(peerSubscription?.cancel());
+      final relaySubscription = _relaySubscription;
+      _relaySubscription = null;
+      unawaited(relaySubscription?.cancel());
+      _transport = null;
       await transport.stop();
       if (!ref.mounted) return;
       state = state.copyWith(
@@ -217,6 +378,11 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     _ticker?.cancel();
     _ticker = null;
 
+    // Detach first so queued relay/account callbacks cannot restart the relay
+    // or repopulate relay state while the transport is shutting down.
+    final transport = _transport;
+    _transport = null;
+
     final subscription = _peerSubscription;
     _peerSubscription = null;
     // Cancel is synchronous for broadcast streams; don't make stop() depend on
@@ -224,8 +390,14 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     // which left the switch visually stuck on "listening".
     unawaited(subscription?.cancel() ?? Future<void>.value());
 
-    final transport = _transport;
-    _transport = null;
+    final relaySubscription = _relaySubscription;
+    _relaySubscription = null;
+    unawaited(relaySubscription?.cancel() ?? Future<void>.value());
+
+    final accountSubscription = _accountSubscription;
+    _accountSubscription = null;
+    unawaited(accountSubscription?.cancel() ?? Future<void>.value());
+
     final sessions = _sessions.values.toList(growable: false);
     _sessions.clear();
     for (final session in sessions) {
@@ -239,8 +411,11 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     _failedAttempts = 0;
     _stateSeq = 0;
     if (!ref.mounted) return;
+    // A fresh state clears relay channel/token/error/pending but keeps the
+    // host id and paired devices for the next start.
     state = ConnectHostState(
       status: ConnectHostStatus.stopped,
+      hostId: state.hostId,
       port: state.port,
       pairedDevices: state.pairedDevices,
     );
@@ -272,17 +447,80 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     );
   }
 
-  /// Burns the current pairing code early; the host UI shows the new one.
+  /// Burns the current pairing code and the relay QR token; the host UI shows
+  /// the new values. The relay token arrives asynchronously via relayChanges.
   void refreshPairingCode() {
     _rotateCode();
     if (!ref.mounted) return;
     state = state.copyWith(clearError: true);
   }
 
-  /// Revokes one phone's token and drops any live session it holds.
+  /// Approves a pending relay phone, then refreshes the approved-device list.
+  Future<void> approveRelayDevice(String deviceId) =>
+      _reviewRelayDevice(deviceId, approve: true);
+
+  /// Denies a pending relay phone. It needs a fresh QR and approval to return.
+  Future<void> denyRelayDevice(String deviceId) =>
+      _reviewRelayDevice(deviceId, approve: false);
+
+  Future<void> _reviewRelayDevice(
+    String deviceId, {
+    required bool approve,
+  }) async {
+    final relay = _relayInfo;
+    if (relay == null) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        relayError: 'Remote access is not available on this host.',
+      );
+      return;
+    }
+
+    try {
+      if (approve) {
+        await relay.approveMember(deviceId);
+      } else {
+        await relay.denyMember(deviceId);
+      }
+    } catch (error) {
+      // Approval failures belong to the relay card, not the whole host. A
+      // call that finishes after stop must not repopulate the relay slot.
+      if (!ref.mounted || !identical(_relayInfo, relay)) return;
+      _syncRelay();
+      state = state.copyWith(relayError: _relayMessage(error));
+      return;
+    }
+
+    await _reloadPairedDevices();
+    _syncRelay();
+  }
+
+  /// Revokes one phone's LAN token and relay membership, and drops any live
+  /// session it holds.
   Future<void> unpairDevice(String deviceId) async {
     final store = ref.read(connectStoreProvider);
+
+    // Best effort: kick the relay peer and delete its membership first, so a
+    // cached relay session cannot keep sending. A network failure must not
+    // leave the phone paired locally.
+    String? relayFailure;
+    final relay = _relayInfo;
+    if (relay != null) {
+      try {
+        await relay.removeMember(deviceId);
+      } catch (error) {
+        relayFailure = _relayMessage(error);
+      }
+      if (relayFailure != null && !identical(_relayInfo, relay)) {
+        // The host stopped while the call was in flight; the fresh stop state
+        // must not inherit a stale relay error.
+        relayFailure = null;
+      }
+    }
+
     await store.removePairedDevice(deviceId);
+    // Invalidate reloads that may have read the list before the removal.
+    _pairedReloadGeneration++;
     final devices = await store.loadPairedDevices();
 
     final doomed = _sessions.values
@@ -306,7 +544,13 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       pairedDevices: List<ConnectPairedDevice>.unmodifiable(devices),
       peers: _peerList(),
       clearError: true,
+      relayError: relayFailure,
+      clearRelayError: relayFailure == null,
     );
+    if (relayFailure == null) {
+      // A successful membership delete also refreshes the pending list.
+      _syncRelay();
+    }
   }
 
   // ── Pairing ─────────────────────────────────────────────────────────────
@@ -321,6 +565,63 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       pairingCodeExpiresAt: _codeExpiresAt,
       attemptsRemaining: connectMaxPairingAttempts,
     );
+    // The QR carries both the LAN code and the relay token, so a new code also
+    // mints a new single-use relay token. The token arrives via relayChanges.
+    final relay = _relayInfo;
+    if (relay != null) unawaited(_refreshRelayToken(relay));
+  }
+
+  Future<void> _refreshRelayToken(ConnectRelayHostInfo relay) async {
+    try {
+      await relay.refreshPairingToken();
+    } catch (error) {
+      if (!ref.mounted || !identical(_relayInfo, relay)) return;
+      _syncRelay();
+      state = state.copyWith(relayError: _relayMessage(error));
+      return;
+    }
+    _syncRelay();
+  }
+
+  void _onRelayChanged() {
+    if (!ref.mounted) return;
+    _syncRelay();
+    // The relay transport also writes `viaRelay` rows for approved phones.
+    unawaited(_reloadPairedDevices());
+  }
+
+  /// Mirrors the transport's relay status into the host UI.
+  void _syncRelay() {
+    if (!ref.mounted) return;
+    final relay = _relayInfo;
+    if (relay == null) return;
+
+    final channel = relay.relayChannel;
+    final token = relay.pairingToken;
+    final error = relay.relayError;
+    state = state.copyWith(
+      relay: channel,
+      clearRelay: channel == null,
+      relayToken: token,
+      clearRelayToken: token == null,
+      relayError: error,
+      clearRelayError: error == null,
+      relayStarting: relay.relayStarting,
+      relayPending: List<ConnectRelayMember>.unmodifiable(relay.pendingMembers),
+    );
+  }
+
+  Future<void> _reloadPairedDevices() async {
+    final generation = ++_pairedReloadGeneration;
+    try {
+      final devices = await ref.read(connectStoreProvider).loadPairedDevices();
+      if (!ref.mounted || generation != _pairedReloadGeneration) return;
+      state = state.copyWith(
+        pairedDevices: List<ConnectPairedDevice>.unmodifiable(devices),
+      );
+    } catch (_) {
+      // A storage hiccup must not take a live session down.
+    }
   }
 
   int _codeSecondsLeft() {
@@ -355,7 +656,18 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       unawaited(_closeQuietly(peer));
       return;
     }
+    final trusted = peer is ConnectTrustedPeer ? peer : null;
     final session = _HostSession(peer: peer);
+    if (trusted != null) {
+      // Relay membership already proved this device. A LAN token/code would be
+      // a downgrade, so the session starts authenticated.
+      session.authenticated = true;
+      session.relay = true;
+      session.deviceId = trusted.trustedDeviceId;
+      session.deviceName = peer.label.isEmpty
+          ? trusted.trustedDeviceId
+          : peer.label;
+    }
     _sessions[peer.id] = session;
     session.subscription = peer.messages.listen(
       (frame) => unawaited(_onFrame(session, frame)),
@@ -364,6 +676,11 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       cancelOnError: true,
     );
     _publishPeers();
+    if (trusted != null) {
+      // The relay transport writes the paired-device row before exposing a
+      // trusted peer, so approved phones appear without waiting for a tick.
+      unawaited(_reloadPairedDevices());
+    }
   }
 
   void _dropSession(_HostSession session) {
@@ -429,6 +746,18 @@ class ConnectHostController extends Notifier<ConnectHostState> {
   }
 
   Future<void> _onHello(_HostSession session, ConnectHello hello) async {
+    if (session.relay) {
+      // The relay already authenticated this phone. Neither a missing token
+      // nor a stale one may trigger the LAN code handshake.
+      session.authenticated = true;
+      if ((session.deviceName ?? '').isEmpty && hello.deviceName.isNotEmpty) {
+        session.deviceName = hello.deviceName;
+      }
+      _publishPeers();
+      _sendWelcome(session);
+      return;
+    }
+
     if (hello.token != null) {
       final devices = await ref.read(connectStoreProvider).loadPairedDevices();
       if (!ref.mounted || !_sessions.containsKey(session.peer.id)) return;
@@ -492,6 +821,8 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       pairedAt: _now(),
     );
     await store.addPairedDevice(device);
+    // Invalidate reloads that may have read the list before the new pairing.
+    _pairedReloadGeneration++;
     if (!ref.mounted || !_sessions.containsKey(session.peer.id)) return;
 
     session.authenticated = true;
@@ -538,7 +869,7 @@ class ConnectHostController extends Notifier<ConnectHostState> {
         ConnectError(code: 'commandFailed', message: _message(error)),
       );
     }
-    _broadcastState();
+    _broadcastState(force: true);
   }
 
   Future<void> _onPlayOnline(
@@ -553,7 +884,7 @@ class ConnectHostController extends Notifier<ConnectHostState> {
         ConnectError(code: 'playOnlineFailed', message: _message(error)),
       );
     }
-    _broadcastState();
+    _broadcastState(force: true);
   }
 
   Future<void> _onResolve(_HostSession session, ConnectResolve request) async {
@@ -592,14 +923,33 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     }
   }
 
-  void _broadcastState() {
+  void _broadcastState({bool force = false}) {
     if (!ref.mounted) return;
     final snapshot = _snapshot();
-    _stateSeq++;
-    final message = ConnectState(stateSeq: _stateSeq, playback: snapshot);
+    final now = _now();
+    final recipients = <_HostSession>[];
     for (final session in _sessions.values.toList(growable: false)) {
-      if (session.authenticated) _send(session, message);
+      if (!session.authenticated) continue;
+      if (session.relay && !force) {
+        final last = session.lastStateSentAt;
+        if (last != null && now.difference(last) < connectRelayStateInterval) {
+          continue;
+        }
+      }
+      recipients.add(session);
     }
+
+    if (recipients.isNotEmpty) {
+      _stateSeq++;
+      final message = ConnectState(stateSeq: _stateSeq, playback: snapshot);
+      for (final session in recipients) {
+        session.lastStateSentAt = now;
+        _send(session, message);
+      }
+    }
+
+    // The local snapshot always reflects the player, even when every relay
+    // peer is throttled on this tick.
     if (state.playback != snapshot) {
       state = state.copyWith(playback: snapshot);
     }
@@ -660,6 +1010,15 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     return switch (error) {
       final ConnectProtocolException protocol => protocol.message,
       _ => '$error',
+    };
+  }
+
+  /// Relay failures are shown next to the relay card, so account errors keep
+  /// their friendly text instead of leaking the exception type.
+  static String _relayMessage(Object error) {
+    return switch (error) {
+      final AccountException account => account.message,
+      _ => _message(error),
     };
   }
 }

@@ -1,8 +1,10 @@
 # Hybrid model — local files, online YouTube, and the cloud/Connect layer
 
-_Status: 2026-11-16. Hybrid search through `d14e6bc`; video resume-refresh
+_Status: 2026-11-17. Hybrid search through `d14e6bc`; video resume-refresh
 added the same day, followed by Connect v1 (LAN pairing, remote control and
-desktop resolve delegation) and LAN QR pairing._
+desktop resolve delegation), LAN QR pairing, and the account-based Supabase
+relay (same account on both devices, PC approval per phone, LAN-first
+routing)._
 _This is the canonical description of how the offline library, YouTube streaming, and
 the planned online layer fit together. It reconciles three sources: the predecessor
 docs, the 2026-11-13 online design chat, and the shipped v2 code._
@@ -41,7 +43,7 @@ This file replaces those seven docs with one record that separates *decided*,
 | **Stream URL** | A signed `googlevideo.com` URL, valid roughly 6 hours |
 | **Cache** | The in-memory extraction cache. **Not** a download and not offline playback |
 | **Download** | A permanent audio/video file on disk; plays with no network |
-| **Connect** | The LAN pairing layer for remote control and delegating work to a PC; v1 (pair + QR + remote + resolve) is shipped |
+| **Connect** | The remote-control layer for remote control and delegating work to a PC; LAN (account-free) and the account-based Supabase relay are shipped |
 | **Send to PC** | A Connect action. It is not a playlist-import feature |
 | **R2** | Planned Cloudflare blob storage for downloaded files and covers |
 | **Telegram** | Planned backup copy of downloaded files, not a streaming CDN |
@@ -359,10 +361,12 @@ Storage rules from the chat:
 - Cover art should be resized before upload (WebP, ~300×300) to keep objects
   small.
 
-Status: **not built.** `lib/config/app_config.dart` contains unused Supabase,
-Render, Cloudflare, Telegram and Cloudinary keys (including a dead
-`https://spotilark-api.onrender.com` default). There is no Supabase package in
-`pubspec.yaml` and no upload/sync code.
+Status: **not built.** `lib/config/app_config.dart` contains unused Render,
+Cloudflare, Telegram and Cloudinary keys (including a dead
+`https://spotilark-api.onrender.com` default). There is no upload/sync code.
+The Supabase key pair is no longer unused: the pure-Dart `supabase` package is
+in `pubspec.yaml` and backs the Connect account + relay slice (§8.3.1); no
+other feature uses it yet.
 
 Project wiring (2026-11-16): the repo now has `supabase/config.toml` and is
 **linked to `spotilark-v1`** (`zmvnvhbbejmsiglcueim`, eu-west-1). The `.env`
@@ -384,8 +388,9 @@ Project audit (2026-11-17, via Management API SQL):
   `realtime.topic()` exists. The `supabase_realtime` publication was empty.
 - Storage: one public `avatars` bucket. Auth: 6 email users, 21 sessions, 0
   anonymous; email sign-up with autoconfirm.
-- **Anonymous sign-ins are now enabled** (`external_anonymous_users_enabled`),
-  and the Connect relay migration is applied and recorded (see §8.3.1).
+- **Anonymous sign-ins are disabled** (`external_anonymous_users_enabled =
+  false`), email sign-up stays autoconfirmed, and the account-based Connect
+  relay migrations are applied and recorded (see §8.3.1).
 - `presence_enabled` is `false` on the project's Realtime config; do not build
   presence-based presence detection.
 
@@ -411,37 +416,42 @@ sheet has no "Send to PC" item yet.
 
 ### 8.3 Connect
 
-Connect is the LAN pairing layer. It is **not** a playlist-import feature and
-must not leak into the offline path. v1 is **shipped**; the larger goals below
-remain future slices.
+Connect is the remote-control layer. It is **not** a playlist-import feature and
+must not leak into the offline path. It has two transports over one protocol:
+**LAN** (shipped, account-free) and **Relay** (shipped 2026-11-17, account
+required). The larger goals below remain future slices.
 
-Shipped v1 (phone ↔ desktop, same network):
+Shipped LAN (phone ↔ desktop, same network):
 
 - **Roles.** The desktop hosts; Android is the client. The mode is chosen from
   the platform, so the phone never opens a listener and the PC never tries to
   dial out.
 - **Transport.** `ws://<host>:8787/connect`, configurable port, manual IP entry.
-  The host binds IPv4 and shows every LAN address. There is no mDNS discovery
-  and no internet relay.
+  The host binds IPv4 and shows every LAN address. There is no mDNS discovery.
+  The relay is a second transport with the same JSON protocol; see §8.3.1.
 - **Pairing.** One host-wide six-digit code, single-use, valid for 5 minutes,
   five wrong attempts maximum. Success, expiry or attempt exhaustion rotates the
   code immediately. The phone stores a 256-bit bearer token (base64url); the PC
   stores the token per device and compares codes/tokens in constant time.
   Revoking a phone drops its live session and invalidates the token.
-- **QR pairing (LAN only).** The host renders a QR code next to the pairing
-  digits, encoding `spotilark://connect?v=1&host=<lan-ip>&port=<port>&code=…&exp=…`.
-  The Android client scans it with `mobile_scanner`, validates the payload in
-  pure Dart (`connect_qr.dart`) and pairs without typing; manual IP + code
-  stays as the fallback. The QR carries the same short-lived code, so it is
-  **not** an internet pairing mechanism, and camera scanning is Android/iOS
-  only (`mobile_scanner` has no Windows plugin).
+- **QR pairing (LAN + optional relay).** The host renders a QR code next to the
+  pairing digits, encoding
+  `spotilark://connect?v=1&host=<lan-ip>&port=<port>&code=…&exp=…&hid=<host-id>`
+  and, when the relay is running, `relay=<channel-uuid>` and
+  `rtoken=<64 lowercase hex>`. The relay token is minted by the database,
+  lives 10 minutes, works once and is never a long-lived secret; rotating the
+  LAN code rotates the relay token too. The Android client scans it with
+  `mobile_scanner`, validates the payload in pure Dart (`connect_qr.dart`) and
+  pairs without typing; manual IP + code stays as the fallback. Camera
+  scanning is Android/iOS only (`mobile_scanner` has no Windows plugin).
 - **Protocol.** A JSON envelope `{v:1, type, payload}`. The client sends `hello`
   first; the host answers `pairRequired`, `paired` or `welcome`. Commands are
   `play`, `pause`, `seek`, `next`, `previous`; `playOnline` carries the YouTube
   id plus a metadata hint so the PC does not re-search. State snapshots use a
   monotonically increasing `stateSeq`, pushed after every command and on a 1 s
-  tick while an authenticated phone is connected. Clients ignore stale
-  sequences.
+  tick while an authenticated LAN phone is connected. Relay phones are
+  throttled to one frame per 4 s; every command still forces an immediate
+  frame. Clients ignore stale sequences.
 - **Remote control UI.** Connect has its own Settings screen. The phone shows
   the host's now-playing item, a seek bar, transport buttons and the host name;
   the PC shows the code, addresses, live peers and paired phones.
@@ -456,7 +466,33 @@ Shipped v1 (phone ↔ desktop, same network):
   asynchronous, a slow extraction cannot block local playback, and fakes drive
   the tests without opening ports.
 
-Guardrails (all upheld in v1):
+Shipped relay (phone ↔ desktop, different networks, 2026-11-17):
+
+- **Accounts.** Remote Connect needs an email/password account on both sides.
+  The account layer is pure Dart on the `supabase` package (no
+  `supabase_flutter`, no native plugin) and lives in `lib/core/auth/`. LAN
+  Connect and the offline v1 library stay account-free and fully functional
+  while signed out.
+- **Same account in v1.** The PC owns the relay channel; the phone must use
+  the same account. A different account cannot redeem the pairing token and
+  cannot join the channel. Cross-account invites are a later slice.
+- **PC approval.** The QR token redeems into a `pending` membership. The PC
+  shows the phone in a "Waiting for approval" list with **Allow**/**Deny**;
+  only `active` members may subscribe to the private topic or send frames.
+  The host polls pending members every 2 s and the phone polls its approval
+  state every 2 s. Every new phone needs an explicit PC approval, and a new
+  sign-in session needs a fresh QR plus a new approval.
+- **Routing.** LAN is preferred; the relay is the fallback when the LAN
+  address is unreachable or the LAN socket fails. The connected card shows
+  **Local** or **Relay** so the user always knows which path is live. Signing
+  out stops remote control but leaves the LAN listener untouched.
+- **Relay transport.** Supabase Realtime private Broadcast on the topic
+  `connect:<channel-uuid>`, carrying the same Connect frames as JSON. The
+  relay API is an injectable interface (`ConnectRelayApi`) so controllers and
+  tests never touch Supabase directly, and the relay never blocks local
+  playback or the LAN listener.
+
+Guardrails (all upheld):
 
 - Controllers are providers, never static singletons.
 - Transports are interfaces with in-memory fakes.
@@ -468,8 +504,8 @@ Remaining limitations (v1):
 
 - **LAN traffic is plaintext.** The bearer token and playback state cross the
   wire unencrypted. Use trusted Wi-Fi only. Noise/QUIC-style encryption and
-  pinned keys are **not built**. The Supabase Realtime relay backend now exists
-  (below), but the app does not speak it yet.
+  pinned keys are **not built**. The relay path is encrypted by TLS, but it
+  is still the same account-only trust model.
 - **No handoff or CRDT queue sync.** v1 is remote control plus resolve
   delegation. Moving playback position between devices and collaborative queues
   are later.
@@ -477,7 +513,8 @@ Remaining limitations (v1):
   so "Send to PC" downloads are **not built**.
 - **No discovery, one host.** QR pairing removed the typing, but there is still
   no mDNS/device discovery and the client keeps one saved host at a time. The
-  QR embeds a LAN address, so it cannot pair over the internet.
+  QR embeds a LAN address as the preferred route; the relay channel id is the
+  fallback for when that address is unreachable.
 - **Host keeps listening until disabled.** Leaving the Connect screen does not
   stop the listener; the toggle (or quitting the app) does. A Windows firewall
   prompt may be required on first use.
@@ -485,6 +522,10 @@ Remaining limitations (v1):
 Shape (do not port the old Provider/God object):
 
 ```
+lib/core/auth/
+  account_gateway.dart               account interface + user model
+  supabase_account_gateway.dart      pure-Dart Supabase email/password auth
+  account_providers.dart             Riverpod account state
 lib/features/connect/
   domain/
     connect_models.dart           snapshots, pairings, constants
@@ -492,77 +533,101 @@ lib/features/connect/
     connect_host_controller.dart  pairing, auth, commands, broadcasts
     connect_client_controller.dart pair/reconnect, ordered frames, resolve
     connect_playback_bridge.dart  playback seam
+    connect_relay_models.dart     channel/member/pairing models
     playback_handoff.dart         later
     crdt_queue_sync.dart          later
   data/
     connect_store.dart            settings/token persistence
     connect_transport.dart        transport interfaces
     lan_connect_transport.dart    dart:io WebSocket
+    relay_connect_transport.dart  Supabase Realtime client/host transports
+    connect_relay.dart            ConnectRelayApi + RPC-backed service
     fake_connect_transport.dart   in-memory test network
     connect_providers.dart        Riverpod wiring
     playback_handler_connect_bridge.dart
   presentation/
     connect_screen.dart           host + client panels
+    connect_sign_in.dart          reusable email/password sign-in card
 ```
 
-Status: **v1 shipped.** Tests: `connect_protocol_test.dart` (9),
-`connect_store_test.dart` (8), `connect_transport_test.dart` (10),
-`connect_service_test.dart` (24), `connect_qr_test.dart` (9),
-`connect_screen_test.dart` (7). Relay backend verified by a throwaway
-`realtime_client` probe, not by app tests (no app client yet).
+Status: **LAN v1 + account relay shipped** (on-device QR scan and the final
+device round-trip still need a manual restart of the two `flutter run`
+instances). Tests: `account_gateway_test.dart` (15), `connect_qr_test.dart`
+(17), `connect_store_test.dart` (16), `connect_sign_in_test.dart` (9),
+`connect_service_test.dart` (29), `connect_screen_test.dart` (9); the whole
+suite is 368 passing tests. The relay database was verified separately through
+the Management API with role simulation (see §8.3.1).
 
-#### 8.3.1 Relay backend (database applied 2026-11-17; app client not built)
+#### 8.3.1 Relay backend + client (database applied 2026-11-17)
 
 The remote-control path for phone and PC on **different networks**. No inbound
 ports and no self-hosted relay: both sides talk to Supabase Realtime.
 
-- **Schema** (`supabase/migrations/20261116121500_connect_relay.sql`, applied to
-  `spotilark-v1` and recorded in `supabase_migrations.schema_migrations`):
-  - `connect_relay_channels` — one row per PC host: owner, 256-bit `secret`,
-    label, `revoked_at`.
-  - `connect_relay_members` — host + paired phones, keyed by
-    `(channel_id, device_id)`, with `role`, name, platform, `last_seen_at`.
-  - `connect_relay_commands` — durable phone→host command queue (`frame` jsonb,
-    `consumed_at`).
-  - `connect_relay_state` — latest playback snapshot, host→phones.
-  - RPCs `connect_relay_create_channel(secret, device, name, platform)` and
-    `connect_relay_join_channel(…)` (SECURITY DEFINER, secret ≥ 43 chars, caps
-    5 channels/user and 10 members/channel).
-  - Helpers `connect_relay_is_member(uuid)` and
-    `connect_relay_topic_allowed(text)` back the RLS policies without recursion.
-- **Security model.** The channel secret is a capability handed over by QR; it
-  is the *key*, never the authorisation. Every read/write is gated by channel
-  membership through RLS. The Realtime topic is `connect:<channel_id>` (private
-  Broadcast). `realtime.messages` gets `relay topic read` (SELECT) and
-  `relay topic send` (INSERT) policies that call
-  `connect_relay_topic_allowed(realtime.topic())`; non-`connect:` topics are
-  refused. `connect_relay_commands`, `connect_relay_state` and
-  `connect_relay_members` are in the `supabase_realtime` publication for
-  Postgres Changes.
-- **Identity.** Remote pairing does not need an account: anonymous sign-ins are
-  enabled on the project, so each device gets a throwaway `authenticated`
-  session (`is_anonymous=true`) before joining. Do not share an email account
-  between PC and phone for this.
-- **Verified 2026-11-17** with the official `realtime_client` 2.9.0:
-  - member and host both subscribe to the private topic; a non-member gets
-    `Unauthorized: You do not have permissions to read from this Channel topic`;
-  - Broadcast host←phone delivered;
-  - Postgres Changes INSERT on `connect_relay_commands` delivered with the row;
-  - REST broadcast (`POST /realtime/v1/api/broadcast`) from a member is
-    delivered, from a non-member returns 202 but is **dropped**;
-  - direct SQL with `SET ROLE authenticated` + JWT claims: member INSERT and
-    SELECT allowed, non-member INSERT raises `42501`, non-member SELECT sees 0
-    rows, foreign topics are refused;
-  - owner delete cascades members/commands/state; all test rows and throwaway
-    users removed.
-- **Caveats.** `presence_enabled` is `false` on this project, so the relay must
-  not depend on Presence (broadcast + Postgres Changes only). `realtime.messages`
-  is range-partitioned by day; if the project is idle across a date boundary the
-  first join can fail with `MissingPartition` until the Realtime service creates
-  the new partition (observed once, self-healed on the next connect). LAN
-  remains the preferred transport; the relay is the fallback. The Flutter
-  transport, QR payload extension and Settings UI for the relay are **not
-  built**.
+- **Schema.** Three migrations are applied to `spotilark-v1` and recorded in
+  `supabase_migrations.schema_migrations`:
+  - `20261116121500_connect_relay.sql` — the original tables and RLS skeleton
+    (channels, members, commands, state, private-topic policies). It still
+    carries the legacy `connect_relay_commands`/`connect_relay_state` tables;
+    the shipped transport uses Broadcast frames, not those queues.
+  - `20261117120000_connect_accounts.sql` — account-owned channels and
+    approval: the `secret` column is dropped, `connect_relay_channels` gains
+    `host_device_id` (one live channel per owner + PC device), members gain
+    `status` (`pending`/`active`/`blocked`), `email` and `approved_at`, and
+    `connect_relay_pairings` stores only SHA-256 hashes of 10-minute,
+    single-use tokens.
+  - `20261117130000_connect_session_binding.sql` — members gain `session_id`
+    and the topic/member helpers require an `active` row for the **current**
+    auth session, so a new sign-in session needs a fresh QR and a new PC
+    approval.
+  - RPCs (all `SECURITY DEFINER`, `search_path = public, pg_temp`):
+    `connect_relay_create_channel`, `connect_relay_ensure_host_member`,
+    `connect_relay_create_pairing`, `connect_relay_redeem_pairing`,
+    `connect_relay_approve_member`; helpers `connect_relay_is_member(uuid)`
+    and `connect_relay_topic_allowed(text)` back the RLS policies without
+    recursion.
+- **Security model.** There is no long-lived channel secret any more. The QR
+  carries a channel uuid plus a short-lived, single-use pairing token that is
+  redeemed into a `pending` membership; only the PC can approve it, and only
+  `active` members of the same account and auth session pass
+  `connect_relay_topic_allowed`. The Realtime topic is `connect:<channel_id>`
+  (private Broadcast); `realtime.messages` keeps the `relay topic read` /
+  `relay topic send` policies, and non-`connect:` topics are refused.
+- **Identity.** Remote Connect requires a real email/password account on both
+  sides. Anonymous sign-ins are **disabled** on the project
+  (`external_anonymous_users_enabled = false`); the six existing email users
+  were preserved. LAN Connect and the offline v1 library never touch auth.
+- **App client.** `lib/core/auth/` (pure-Dart Supabase auth),
+  `lib/features/connect/data/connect_relay.dart` (the `ConnectRelayApi`
+  facade over the RPCs) and `lib/features/connect/data/relay_connect_transport.dart`
+  (client + host Realtime transports and the composite LAN+relay host) are
+  shipped. The host polls memberships every 2 s, the phone polls approval
+  every 2 s, and relay state frames are throttled to one per 4 s while
+  commands force an immediate frame.
+- **Verified 2026-11-17.** The original Relay backend was verified with the
+  official `realtime_client` 2.9.0 (member/non-member subscribe, broadcast
+  delivery, Postgres Changes, RLS with `SET ROLE authenticated` + JWT
+  claims). The account model was then verified through the Management API
+  with role simulation: **19/19** checks passed for v2 (create channel, redeem
+  → pending, approve → active, different account refused, used/expired token
+  refused, deny → blocked, owner-only RPCs, limits, anon access denied) and
+  **18/18** for v3 (session binding: pending phone is refused while the host
+  session passes, approval activates only the current session, a new session
+  must be re-approved). All test rows were removed; six email users remain and
+  anonymous sign-ins stay disabled.
+- **Caveats.**
+  - `presence_enabled` is `false` on this project, so the relay must not
+    depend on Presence (Broadcast only).
+  - `realtime.messages` is range-partitioned by day; if the project is idle
+    across a date boundary the first join can fail with `MissingPartition`
+    until the Realtime service creates the new partition (observed once,
+    self-healed on the next connect).
+  - The helpers require the `session_id` JWT claim. If a token has no
+    `session_id`, relay access fails closed.
+  - Owner RPCs stay account-scoped, so a modified client running under the
+    same account is not a hard boundary against the owner; the app enforces
+    the per-phone approval and the session binding, and invites are a later
+    slice.
+  - LAN remains the preferred transport; the relay is the fallback.
 
 ### 8.4 Playlist import
 
@@ -655,7 +720,7 @@ the chat as evidence that they are part of the hybrid layer.
 | Spotify audio decryption / DRM bypass | **Rejected** | Not needed; playback is YouTube-based |
 | 256 kbps for now | **Deferred** | `yt_extractor` 0.1.0 cannot pass cookies/PO tokens |
 | Video-only playback | **Rejected as UX** | Prefer muxed; silent video is a bug, not a mode |
-| LAN encryption (Noise) / internet relay for Connect v1 | **Deferred** | v1 is trusted-LAN plaintext; add hardening before using untrusted networks |
+| LAN encryption (Noise) for Connect | **Deferred** | LAN stays trusted-Wi-Fi plaintext; the relay path is account-gated and TLS-protected |
 | Seven separate design docs | **Not written** | This file replaces them with a status-aware record |
 
 Cleanup pending: remove or clearly mark the unused cloud keys in
@@ -690,13 +755,14 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
 | Audio data-saver UI | **Not built** | enum exists; no settings surface |
 | True 256 kbps | **Deferred** | `yt_extractor` 0.1.0 |
 | Downloads / offline saves | **Not built** | no download feature |
-| Supabase + R2 + Telegram storage | **Partial** — schema inspected, relay migration applied | `supabase/migrations/20261116121500_connect_relay.sql`; R2/Telegram not built |
+| Supabase + R2 + Telegram storage | **Partial** — schema inspected, relay migrations applied | `supabase/migrations/20261117120000_connect_accounts.sql`, `20261117130000_connect_session_binding.sql`; R2/Telegram not built |
 | Connect pairing + LAN remote control | **Shipped** | `connect_host_controller.dart`, `connect_client_controller.dart`, `connect_screen.dart` |
-| Connect QR pairing (LAN only) | **Shipped** | `connect_qr.dart`, `connect_qr_image.dart`, `connect_qr_scanner.dart` |
+| Connect QR pairing (LAN + relay fields) | **Shipped** | `connect_qr.dart`, `connect_qr_image.dart`, `connect_qr_scanner.dart` |
 | Play on PC (remote play) | **Shipped** | `online_track_action_sheet.dart`, `playback_handler_connect_bridge.dart` |
 | Connect resolve delegation | **Shipped** (protocol only) | `connect_protocol.dart`, `PlaybackHandlerConnectBridge.resolve` |
-| Connect relay backend (DB, RLS, Realtime) | **Shipped** (backend only) | migration above; verified with `realtime_client` 2.9.0 |
-| Connect relay client / QR relay pairing | **Not built** | next Connect slice |
+| Connect account layer (email/password, pure Dart) | **Shipped** | `lib/core/auth/*`, `test/account_gateway_test.dart` |
+| Connect relay backend (DB, RLS, Realtime) | **Shipped** | account + session-binding migrations; verified with role simulation |
+| Connect relay client / QR relay pairing / PC approval | **Shipped** (code) — device round-trip pending | `connect_relay.dart`, `relay_connect_transport.dart`, `connect_screen.dart` |
 | Send to PC downloads / handoff / CRDT | **Not built** | later Connect slices |
 | Playback handoff / CRDT / Last.fm / car / cast | **Not built** | chat wishlist |
 | Wi-Fi-only / offline-mode constraints | **Not built** | planned in §5 |
@@ -716,17 +782,23 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
   YouTube lyrics, and `h:mm:ss` labels.
 - Audio and video stream refresh on stale resume; video quality switches
   preserve play/pause.
-- Connect v1 over trusted Wi-Fi: pair an Android phone with the desktop by
+- Connect over trusted Wi-Fi: pair an Android phone with the desktop by
   scanning the QR code on the Connect screen (or typing the address and the
   six-digit code), control play/pause/seek/next/previous, and send a YouTube
   item to play on the PC. The protocol also delegates desktop yt-dlp resolves.
+  Remote Connect over the internet uses the same QR: sign in with the same
+  email account on both devices, approve the phone on the PC, and the client
+  falls back to the Supabase relay when the LAN address is unreachable. The
+  connected card shows **Local** or **Relay**.
 - Spotify playlist import on desktop as an experimental yt-dlp + YouTube-match
   path; expect `Unsupported URL` on a stock yt-dlp.
 - The offline v1 library, local playback, EQ, settings, local playlists, local
   video and cached lyrics continue to work with no network.
 - Behind the app: the `spotilark-v1` Supabase project holds the Connect relay
-  schema (channels, members, commands, state, RLS, private topic policies) and
-  anonymous sign-ins are enabled. Nothing in the Flutter app calls it yet.
+  schema (account-owned channels, pending/active/blocked members, hashed
+  single-use pairing tokens, RLS, private topic policies). The Flutter app
+  talks to it through the pure-Dart `supabase` package; anonymous sign-ins are
+  disabled.
 
 ---
 
@@ -738,15 +810,18 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
 3. **Wi-Fi-only / offline mode** — absent.
 4. **Backend/storage** — R2 and Telegram are still design only. Supabase is
    linked and its schema has been inspected: 18 `public` tables with RLS,
-   `avatars` bucket, email auth only plus anonymous sign-ins now enabled. The
-   Connect relay migration is applied, but **no Flutter code talks to Supabase
-   yet**.
-5. **Connect** — v1 pairs and remote-controls over plaintext LAN only. The
-   relay *backend* exists and is verified, but the app has no relay transport,
-   no relay QR payload and no Settings surface for it; there is still no
-   encryption, handoff, CRDT sync or Send to PC download delegation. QR pairing
-   is LAN-only (it carries a LAN address and the short-lived code), camera
-   scanning is Android/iOS only, and the client keeps one saved host.
+   `avatars` bucket, email auth only (anonymous sign-ins disabled). The
+   Connect relay account + session-binding migrations are applied, and the
+   Flutter app now talks to Supabase for **Connect only**; the rest of the app
+   is still local-first.
+5. **Connect** — LAN pairing and remote control are shipped; the account relay
+   (same account on both devices, PC approval per phone, LAN-first routing) is
+   shipped in code but still needs an on-device round trip: restart the Windows
+   and Android `flutter run` instances and verify the QR scan, sign-in,
+   approval and remote control. There is still no LAN encryption, no
+   cross-account invites, no handoff, no CRDT sync and no Send to PC download
+   delegation. Camera scanning is Android/iOS only, and the client keeps one
+   saved host.
 6. **Data saver** — no audio-quality UI; 256 kbps unreachable.
 7. **Spotify** — mobile path absent; desktop path unverified and dependent on a
    non-stock yt-dlp for Spotify URLs.
@@ -763,22 +838,26 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
 ## 13. Next order
 
 1. ~~**Connect v1**~~ — **shipped**: pairing, LAN remote control, Play on PC and
-   desktop resolve delegation. Device-test it on Windows + Android next.
-2. **Send to PC / downloads**: `downloadRequest` + progress/complete over
+   desktop resolve delegation.
+2. ~~**Connect relay backend**~~ — **shipped**: account-owned channels,
+   hashed single-use pairing tokens, pending/active/blocked memberships, PC
+   approval, session-bound topic policies; verified with role simulation.
+3. ~~**Connect relay client**~~ — **shipped in code**: pure-Dart Supabase auth,
+   relay QR fields, LAN-first routing with a relay fallback, per-phone PC
+   approval, Local/Relay UI. **Next:** device-test it (restart both
+   `flutter run` instances, scan, sign in, approve, control).
+4. **Send to PC / downloads**: `downloadRequest` + progress/complete over
    Connect; desktop yt-dlp into app storage; store `localPath`; prefer local
    bytes over a stream; downloaded badge. Then handoff and CRDT queue sync.
-3. **Backend/storage**: Supabase metadata, R2 presigned URLs, Telegram backup,
+5. **Backend/storage**: Supabase metadata, R2 presigned URLs, Telegram backup,
    SHA-256 dedup, offline sync queue.
-4. **Constraints**: Wi-Fi-only and offline mode; downloaded items stay playable.
-5. **Data saver + 256 kbps**: settings UI, bitrate ceiling, cookie/PO-token path
+6. **Constraints**: Wi-Fi-only and offline mode; downloaded items stay playable.
+7. **Data saver + 256 kbps**: settings UI, bitrate ceiling, cookie/PO-token path
    when `yt_extractor` supports it.
-6. **Spotify mobile**: loginless scrape first; PKCE optional for private/Liked
+8. **Spotify mobile**: loginless scrape first; PKCE optional for private/Liked
    Songs; then playlist re-sync.
-7. ~~**Connect relay backend**~~ — **shipped**: schema, RLS, private topic,
-   anonymous identity; verified end-to-end.
-8. **Connect relay client**: `supabase_flutter` (packages already in the pub
-   cache), LAN-first transport switch, relay QR payload (`?relay=…`), Settings
-   UI, then LAN encryption/pinned keys, mDNS discovery and multiple hosts.
+9. **Connect hardening**: LAN encryption/pinned keys, cross-account invites,
+   mDNS discovery and multiple hosts.
 
 The order is intentional: Connect unlocks downloads, downloads unlock true
 offline, and the backend/storage layer is only useful once there is something to

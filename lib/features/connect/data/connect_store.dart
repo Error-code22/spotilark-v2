@@ -10,6 +10,7 @@ import 'dart:math';
 
 import '../../../core/db/app_settings_store.dart';
 import '../domain/connect_models.dart';
+import '../domain/connect_relay_models.dart';
 
 class ConnectStore {
   const ConnectStore(this._settings);
@@ -20,6 +21,7 @@ class ConnectStore {
   static const _devicesKey = 'connect.host.devices';
   static const _deviceIdKey = 'connect.device.id';
   static const _portKey = 'connect.host.port';
+  static const _relayHostKey = 'connect.relay.host';
 
   Future<ConnectClientPairing?> loadClientPairing() async {
     final raw = await _settings.get(_clientKey);
@@ -30,6 +32,9 @@ class ConnectStore {
       final pairing = ConnectClientPairing.fromJson(
         decoded.cast<String, dynamic>(),
       );
+      // A relay-only pairing has no LAN token and may have no LAN address.
+      // A LAN pairing still needs both.
+      if (pairing.relay?.isValid ?? false) return pairing;
       return pairing.token.isEmpty || pairing.hostAddress.isEmpty
           ? null
           : pairing;
@@ -94,6 +99,29 @@ class ConnectStore {
   Future<void> saveHostPort(int port) {
     return _settings.set(_portKey, '$port');
   }
+
+  /// The PC's relay channel. Reused across restarts so remote pairings keep
+  /// working; replaced only when the old channel is gone from the project.
+  Future<ConnectRelayChannel?> loadRelayHostChannel() async {
+    final raw = await _settings.get(_relayHostKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final channel = ConnectRelayChannel.fromJson(
+        decoded.cast<String, dynamic>(),
+      );
+      return channel.isValid ? channel : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveRelayHostChannel(ConnectRelayChannel channel) {
+    return _settings.set(_relayHostKey, jsonEncode(channel.toJson()));
+  }
+
+  Future<void> clearRelayHostChannel() => _settings.delete(_relayHostKey);
 }
 
 /// 256 bits of randomness, base64url. Used for device ids and bearer tokens.

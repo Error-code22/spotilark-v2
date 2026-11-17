@@ -1,10 +1,17 @@
-/// LAN QR pairing payload for Connect.
+/// QR pairing payload for Connect.
 ///
 /// A QR code only removes typing. The phone still dials the host's LAN
 /// WebSocket endpoint, and the host still enforces the single-use pairing code
-/// and its five-minute lifetime. Keep this file pure Dart so payload tests
-/// never need Flutter, a camera or a socket.
+/// and its five-minute lifetime. When the host's relay is running, the same QR
+/// also carries the relay channel id and a short-lived, single-use pairing
+/// token. The phone redeems that token for a pending relay membership; the PC
+/// still has to approve the phone before it can subscribe.
+///
+/// Keep this file pure Dart so payload tests never need Flutter, a camera or a
+/// socket.
 library;
+
+import 'connect_relay_models.dart';
 
 /// URI scheme and authority used by host-generated pairing QR codes.
 const String connectQrScheme = 'spotilark';
@@ -25,6 +32,9 @@ class ConnectQrPayload {
     required this.port,
     required this.code,
     this.expiresAt,
+    this.relay,
+    this.relayToken,
+    this.hostId,
   });
 
   /// LAN address the phone should dial. IPv4 or a hostname; the v1 transport
@@ -41,6 +51,18 @@ class ConnectQrPayload {
   /// the host always includes it.
   final DateTime? expiresAt;
 
+  /// Relay channel the phone may join when the LAN address is unreachable.
+  /// Null when the host has no relay (offline config, relay start failed).
+  final ConnectRelayChannel? relay;
+
+  /// Short-lived, single-use token the phone redeems for a pending relay
+  /// membership. Null exactly when [relay] is null.
+  final String? relayToken;
+
+  /// The PC's stable Connect device id, so the phone can reject a QR that
+  /// reaches a different machine at the same address.
+  final String? hostId;
+
   /// Encodes this payload for a QR image.
   String encode() {
     final uri = Uri(
@@ -53,6 +75,9 @@ class ConnectQrPayload {
         'code': code,
         if (expiresAt != null)
           'exp': '${expiresAt!.toUtc().millisecondsSinceEpoch ~/ 1000}',
+        if (hostId != null && hostId!.isNotEmpty) 'hid': hostId!,
+        if (relay != null && relayToken != null) 'relay': relay!.channelId,
+        if (relay != null && relayToken != null) 'rtoken': relayToken!,
       },
     );
     return uri.toString();
@@ -79,6 +104,10 @@ class ConnectQrPayload {
     final params = uri.queryParameters;
     if (params['v'] != '$connectQrVersion') return null;
 
+    // The old anonymous-flow QR carried the channel secret. It is not a
+    // downgrade path: reject it instead of quietly pairing over LAN only.
+    if (params.containsKey('rsecret')) return null;
+
     final host = params['host']?.trim() ?? '';
     if (!_isValidHost(host)) return null;
 
@@ -99,11 +128,33 @@ class ConnectQrPayload {
       );
     }
 
+    // Relay fields are optional and must arrive together. A malformed relay
+    // block rejects the payload instead of silently downgrading to LAN only:
+    // the phone would otherwise pair locally and lose remote access without
+    // being told.
+    final rawRelay = params['relay'];
+    final rawRelayToken = params['rtoken'];
+    ConnectRelayChannel? relay;
+    if (rawRelay != null || rawRelayToken != null) {
+      if (rawRelay == null || rawRelayToken == null) return null;
+      if (!connectRelayUuidPattern.hasMatch(rawRelay)) return null;
+      if (!connectRelayPairingTokenPattern.hasMatch(rawRelayToken)) return null;
+      relay = ConnectRelayChannel(channelId: rawRelay);
+    }
+
+    final rawHostId = params['hid'];
+    if (rawHostId != null && !connectRelayDeviceIdPattern.hasMatch(rawHostId)) {
+      return null;
+    }
+
     return ConnectQrPayload(
       host: host,
       port: port,
       code: code,
       expiresAt: expiresAt,
+      relay: relay,
+      relayToken: rawRelayToken,
+      hostId: rawHostId,
     );
   }
 
