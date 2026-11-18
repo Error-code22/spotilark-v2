@@ -44,8 +44,9 @@ the first build as a test, not a release.
 - **No user data in `{app}`.** The library database, settings, album art and
   downloads live in the app-data folder, so uninstalling leaves them intact.
   Delete that folder to get a clean slate.
-- **No licence page.** There is no `LICENSE` file in the repo yet; add one
-  before distributing, then set `LicenseFile=` in the `.iss`.
+- **No bundled media or codecs.** Spotilark itself is GPLv3 (see `LICENSE`);
+  the setup shows that licence once and requires accepting it. yt-dlp is
+  fetched separately and keeps its own license.
 
 ## Signing
 

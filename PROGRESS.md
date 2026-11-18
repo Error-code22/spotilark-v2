@@ -2212,3 +2212,30 @@ seed, otherwise the "No matches" state would not settle.
 
 **Next:** desktop polish (media keys/SMTC, tray), then publish hygiene
 (LICENSE, platform matrix, iOS port note).
+
+## Session 36 — publish hygiene (GPLv3, platforms, iOS note)
+
+**Decision.** GPLv3 for the whole repo. Not a preference: the Android build
+links NewPipe Extractor (GPLv3), so any distributed APK must be
+GPLv3-compatible. A permissive core would just create two stories about one
+binary. `LICENSE` is the verbatim FSF text.
+
+**What landed.**
+- `LICENSE` — GNU GPL v3.0, verbatim.
+- `README.md` — License section explaining the choice and why; `yt-dlp` called
+  out as a separate program (Unlicense) that is fetched, never bundled.
+- `docs/PLATFORMS.md` — status per platform, what the Linux runner would need,
+  why iOS is a community port (no side-loading without an Apple account, no
+  shared music folder, a third extractor), and desktop dependency table.
+- `installer/spotilark.iss` — `LicenseFile=..\LICENSE`, so setup shows and
+  requires accepting the licence; `installer/README.md` updated to match.
+
+**Network note.** No new packages were added: pub.dev is unreachable from this
+machine, so desktop polish that needs `tray_manager` / `window_manager` /
+`audio_service_win` (media keys/SMTC, tray icon) waits for connectivity.
+
+**Checks:** no Dart code changed. The `.iss` is still uncompiled (no Inno Setup
+here), so the licence page is verified by inspection only.
+
+**Next:** desktop polish when packages are reachable, or the no-dependency
+v1.1 extras (M3U import, duplicate finder).

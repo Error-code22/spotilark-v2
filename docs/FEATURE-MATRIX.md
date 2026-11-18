@@ -164,7 +164,7 @@ recommendation engine: it is **the search a person would run**.
 | 2 | **Installer + first-run tools** | 🟡 scripts written; needs Inno Setup + a Release build to verify |
 | 3 | **Discovery-lite** | ✅ shipped — "More from <artist>" is an uploader search, no profile |
 | 4 | **Desktop polish** | Media keys/SMTC, tray, drag-and-drop folders |
-| 5 | **Publish hygiene** | LICENSE (GPLv3 vs permissive core), platform matrix, iOS port note |
+| 5 | **Publish hygiene** | ✅ GPLv3 `LICENSE`, `docs/PLATFORMS.md`, installer licence page |
 | 6 | **v1.1 extras** | AI lyrics sync (BYOK), M3U import, duplicates |
 
 ## Maintenance rule

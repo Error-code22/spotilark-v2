@@ -491,9 +491,10 @@ exist.
 **License guardrail:** Flick is MIT and may be adapted with its notice. Finamp is
 MPL-2.0 and only relevant later. GPL/AGPL code (Auxio, Gramophone, RetroMusic,
 OuterTune, ArchiveTune, Musify) and proprietary/no-license code (Namida,
-PixelPlayer, Looper, Harmonoid, echo) are **patterns/UX references only**. The
-repo currently has no LICENSE file, so decide the project license before any
-direct code reuse.
+PixelPlayer, Looper, Harmonoid, echo) were treated as **patterns/UX references
+only**. The repo is now GPLv3 (see `LICENSE`) because the Android build links
+NewPipe Extractor; GPL-compatible code may be adapted with attribution, AGPL
+code still may not be mixed in.
 
 **Order:** M10a -> M10b -> M10c -> M10d. Record a baseline on the real device
 first (library size, scan time, cold start, first tap, scroll jank, memory) so

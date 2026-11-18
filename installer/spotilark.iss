@@ -35,6 +35,8 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 OutputDir=..\build\installer
 OutputBaseFilename=Spotilark-{#MyAppVersion}-setup
 SetupIconFile=..\windows\runner\resources\app_icon.ico
+; The GPLv3 text is shown once and must be accepted before files are written.
+LicenseFile=..\LICENSE
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

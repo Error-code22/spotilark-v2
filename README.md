@@ -45,7 +45,9 @@ and [`PLAN.md`](PLAN.md) for the locked foundation decisions and the milestone r
 | EQ | Android `audiofx` via Kotlin platform channel |
 | Backend | Supabase + Railway — *v2, kept as-is* |
 
-**Platforms:** Android (primary) → Windows/Linux → Web (both engines already support it).
+**Platforms:** Android (primary) → Windows (target) → Linux (code-ready, no runner) → Web (both
+engines already support it). iOS is a community port only — details in
+[`docs/PLATFORMS.md`](docs/PLATFORMS.md).
 
 **Architecture rules** (full list in [`PLAN.md`](PLAN.md) §3):
 one audio engine only · no file over 400 lines · every list is a builder · screens never touch the
@@ -63,7 +65,7 @@ long-form resume (narrations/podcasts) · YouTube streaming (NewPipe on Android,
 no re-encoding. Downloads live in app data, never in your music folders.
 
 **v2 — connected:** cloud sync · auth · uploads · Connect protocol · social
-**v3 — extras:** audio editor · iOS · Web · waveform scrubber · M3U export
+**v3 — extras:** audio editor · iOS (community port) · Web · waveform scrubber · M3U export
 
 ---
 
@@ -135,3 +137,20 @@ Progress is logged append-only in [`PROGRESS.md`](PROGRESS.md) — entries are a
 Built from a full reverse-engineering teardown of Lark Player v2026.10.5, whose screen spec,
 decoded player animation graph, palette system and assets are used as the design source of truth.
 The predecessor project (`spotilark-app`) is kept separately as a feature-memory reference.
+
+## License
+
+Spotilark is free software under the **GNU General Public License v3.0** — see
+[`LICENSE`](LICENSE). You can use it, study it, change it and share it; if you
+distribute a modified version, it stays under the same license.
+
+Why GPLv3 and not something more permissive: the Android build links
+[NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor), which is
+GPLv3. Any APK that includes it must be GPLv3-compatible, so the whole app is
+GPLv3 rather than mixing licenses.
+
+`yt-dlp` is **not** part of this work. It is a separate program, fetched from
+its own release when the user asks for it, and carries its own license
+(Unlicense). Nothing from yt-dlp is bundled or redistributed here.
+
+Platform targets and what a port needs: [`docs/PLATFORMS.md`](docs/PLATFORMS.md).
