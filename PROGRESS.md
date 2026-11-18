@@ -2044,3 +2044,52 @@ cases and the 22 `desktop_library_test` wiring cases.
 **Next:** run `flutter run -d windows`, confirm the scan finds the music, that
 `file://` playback works, that covers show up, and that the Music-folders sheet
 adds and removes a folder.
+
+## Session 32 — desktop toolchain, single instance, library hardening
+
+**Decision.** yt-dlp is not bundled and not assumed: the desktop build *finds*
+it, and can *fetch* it. Resolution is synchronous and filesystem-only so cold
+start stays process-free; the version probe runs only in the Tools screen.
+
+**What landed.**
+- `yt_dlp_binary.dart` — `YtDlpBinaryLocator`, precedence: explicit override →
+  `SPOTILARK_YTDLP` → app-data `tools/` (the copy the app downloads) → a copy
+  bundled next to the exe → `PATH`. Case-insensitive env lookup, quoted paths,
+  `~` expansion, and a `probeYtDlpVersion` helper that reports "unknown" rather
+  than throwing.
+- `yt_dlp_downloader.dart` — fetches `yt-dlp.exe` / `yt-dlp_linux` /
+  `yt-dlp_macos` from the official `latest` release, verifies SHA-256 against
+  `SHA2-256SUMS` **before** writing, stages to `.download` and renames into
+  place. Refuses a release with no checksum entry.
+- `streaming_providers.dart` — `ytDlpBinaryProvider` resolves the path once and
+  feeds all four yt-dlp constructors; `main.dart` uses the same path for the
+  handler's URL-refresh resolver, so a downloaded copy is actually the one used.
+- Settings → **Tools → YouTube engine**: path, source, version, Download /
+  Update, Check again, and a typed-path override stored in
+  `app_settings` (`settings.tools.ytDlpPath`).
+- `SingleInstanceGuard` — exclusive `RandomAccessFile.lock` on
+  `<app data>/spotilark.lock`, taken before the database opens; a second launch
+  exits instead of opening the same SQLite file twice.
+- `AlbumArtCache.prune()` — 256 MiB budget, 8 MiB write threshold, oldest-first
+  eviction. Cover art can no longer grow without bound.
+- Scanner fallback to sidecar covers (`cover.jpg`, `folder.jpg`, `front.jpg`,
+  `album.jpg`, plus png/webp) when a track carries no embedded artwork, 8 MiB
+  cap, case-insensitive.
+- `tool/rtss-exclude.ps1` + `tool/fix-afterburner-overlay.bat` — per-app RTSS
+  exclusion so MSI Afterburner's OSD stops drawing over the app.
+
+**Learned.**
+- An exclusively locked file cannot be read on Windows, even by the process
+  holding the lock (errno 33). The PID-marker idea was therefore dropped: the
+  OS lock is the source of truth, and the file stays empty.
+- `sha256` came from `package:crypto`, already transitive via drift; declaring
+  it direct resolved `--offline` with no network.
+- The manager's `--version` probe must not live on the startup path; `Process.run`
+  is ~100–300 ms and the app promises "open → music is there".
+
+**Checks:** `flutter analyze` — 0 errors, 0 warnings. Full `flutter test`:
+476/476 (442 baseline + 34 new: locator precedence, downloader checksum/HTTP
+paths, single-instance locking, art-cache eviction, sidecar-cover fallback).
+
+**Next:** `flutter run -d windows` for the desktop library + Tools screen, then
+the installer slice (yt-dlp seed download, RTSS opt-in checkbox, in-app hint).

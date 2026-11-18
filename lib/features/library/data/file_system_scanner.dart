@@ -7,6 +7,7 @@
 library;
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
@@ -49,6 +50,27 @@ const _videoExtensions = {
   'm2ts',
   '3gp',
 };
+
+/// Cover image file names looked for next to the tracks, in preference order.
+///
+/// Most local libraries never embed art and instead ship one image per album
+/// folder, under one of these conventional names.
+const _sidecarCoverNames = [
+  'cover.jpg',
+  'folder.jpg',
+  'front.jpg',
+  'album.jpg',
+  'cover.png',
+  'folder.png',
+  'cover.webp',
+  'folder.webp',
+];
+
+/// Largest sidecar cover read into memory (8 MiB).
+///
+/// The whole file is handed to the cache, so an accidentally huge image
+/// (a scan, a poster) is skipped instead of being loaded.
+const _maxSidecarCoverBytes = 8 * 1024 * 1024;
 
 /// Walks one or more folders and returns the media rows.
 class FileSystemLibraryScanner implements LibraryScanner {
@@ -131,6 +153,21 @@ class FileSystemLibraryScanner implements LibraryScanner {
                         art,
                         mimeType: meta?.artworkMimeType,
                       );
+                    } else {
+                      // No embedded cover: many libraries only ship a
+                      // `folder.jpg` next to the tracks, so use that before
+                      // giving up on this album.
+                      final folderPath = row.folderPath;
+                      final sidecar = folderPath == null
+                          ? null
+                          : await _readFolderCover(folderPath);
+                      if (sidecar != null) {
+                        await cache.write(
+                          albumId,
+                          sidecar.bytes,
+                          mimeType: sidecar.mimeType,
+                        );
+                      }
                     }
                   }
                 }
@@ -428,4 +465,54 @@ class _MediaFile {
   _MediaFile(this.file, this.dir);
   final File file;
   final String dir;
+}
+
+/// Reads a `cover.jpg`-style image sitting in [folderPath], if any.
+///
+/// The directory is listed once and the names are matched case-insensitively:
+/// Windows and most NAS shares hand back whatever case was used on disk
+/// (`Cover.JPG`), while the candidates are written in lowercase. Any IO error
+/// is a miss — artwork is never a reason to fail a scan.
+Future<({Uint8List bytes, String mimeType})?> _readFolderCover(
+  String folderPath,
+) async {
+  final Map<String, File> byName;
+  try {
+    byName = {
+      for (final entry in await Directory(folderPath).list().toList())
+        if (entry is File) p.basename(entry.path).toLowerCase(): entry,
+    };
+  } catch (_) {
+    return null;
+  }
+
+  for (final name in _sidecarCoverNames) {
+    final file = byName[name];
+    if (file == null) continue;
+    final mimeType = _coverMimeType(name);
+    if (mimeType == null) continue;
+    try {
+      // Check the size first: reading a pathological file would otherwise
+      // pull it all into memory before the cap could reject it.
+      final length = await file.length();
+      if (length <= 0 || length > _maxSidecarCoverBytes) continue;
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty) continue;
+      return (bytes: bytes, mimeType: mimeType);
+    } catch (_) {
+      // One unreadable image must not hide the next candidate.
+      continue;
+    }
+  }
+  return null;
+}
+
+/// MIME type of a cover image from its file extension.
+String? _coverMimeType(String fileName) {
+  return switch (p.extension(fileName).toLowerCase()) {
+    '.jpg' || '.jpeg' => 'image/jpeg',
+    '.png' => 'image/png',
+    '.webp' => 'image/webp',
+    _ => null,
+  };
 }

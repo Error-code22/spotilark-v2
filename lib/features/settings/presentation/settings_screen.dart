@@ -17,6 +17,7 @@ import '../../library/data/library_scanner.dart';
 import '../../library/data/scan_roots.dart';
 import '../../lyrics/lyrics_providers.dart';
 import '../../playback/data/playback_providers.dart';
+import '../../streaming/streaming_providers.dart';
 import '../data/backup_providers.dart';
 import '../data/backup_service.dart';
 import '../data/settings_providers.dart';
@@ -42,6 +43,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final hiddenFiles = ref.watch(hiddenFileCountProvider).value ?? 0;
     final minScan = ref.watch(scanMinDurationProvider);
     final onlineLyrics = ref.watch(lyricsOnlineProvider);
+    final ytDlp = ref.watch(ytDlpBinaryProvider);
     final palette = Theme.of(context).extension<SpotilarkPalette>();
 
     return Scaffold(
@@ -189,6 +191,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const _SectionHeader('Playback'),
           const _PreventStopTile(),
           const _NotificationTile(),
+          // Desktop only: Android reads YouTube through NewPipe, in-process.
+          if (Platform.isWindows || Platform.isLinux) ...[
+            const Divider(),
+            const _SectionHeader('Tools'),
+            ListTile(
+              leading: Icon(Icons.terminal_outlined, color: palette?.accent),
+              title: const Text('YouTube engine'),
+              subtitle: Text(
+                ytDlp == null
+                    ? 'yt-dlp not found — search and YouTube are off'
+                    : 'yt-dlp · ${ytDlp.source.label}',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/settings/ytdlp'),
+            ),
+          ],
           const Divider(),
           const _SectionHeader('Connect'),
           ListTile(

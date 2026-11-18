@@ -18,6 +18,7 @@ import '../../features/settings/presentation/hidden_files_screen.dart';
 import '../../features/settings/presentation/listening_stats_screen.dart';
 import '../../features/settings/presentation/removed_songs_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
+import '../../features/settings/presentation/ytdlp_screen.dart';
 import '../../features/settings/presentation/theme_screen.dart';
 import '../../features/streaming/presentation/stream_test_screen.dart';
 import '../../features/video/presentation/video_player_screen.dart';
@@ -183,6 +184,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: 'stats',
             name: 'settings-stats',
             builder: (_, _) => const ListeningStatsScreen(),
+          ),
+          // Desktop tool management (yt-dlp). Android never shows it.
+          GoRoute(
+            path: 'ytdlp',
+            name: 'settings-ytdlp',
+            builder: (_, _) => const YtDlpScreen(),
           ),
           if (kDebugMode)
             GoRoute(

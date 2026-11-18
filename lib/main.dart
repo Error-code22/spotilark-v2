@@ -5,10 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import 'core/audio/audio_handler.dart';
 import 'core/db/app_database.dart';
 import 'core/db/database_provider.dart';
+import 'core/platform/single_instance.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
@@ -19,8 +22,12 @@ import 'features/playback/data/playback_providers.dart';
 import 'features/settings/data/settings_providers.dart';
 import 'features/streaming/stream_models.dart';
 import 'features/streaming/stream_resolver.dart';
+import 'features/streaming/yt_dlp_binary.dart';
 import 'features/streaming/yt_dlp_media_extractor.dart';
 import 'features/streaming/yt_extractor_media_extractor.dart';
+
+/// Holds the process-wide instance lock for as long as the app runs.
+SingleInstanceGuard? _instanceGuard;
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -46,15 +53,41 @@ Future<void> main(List<String> args) async {
     JustAudioMediaKit.ensureInitialized();
   }
 
+  final appData = await getApplicationSupportDirectory();
+
+  // Two copies of the app would open the same drift SQLite file twice and
+  // fight over its lock, so hold an exclusive OS lock before touching the DB.
+  // The lock lives in app data, next to the album-art cache.
+  try {
+    _instanceGuard = await SingleInstanceGuard.acquire(
+      File(p.join(appData.path, 'spotilark.lock')),
+    );
+  } on AlreadyRunningException {
+    // Nothing to focus without native window plumbing; leaving the running
+    // copy alone is better than a second database writer.
+    debugPrint('Spotilark is already running; leaving it alone.');
+    exit(0);
+  }
+  // Keep the guard reachable: its finalizer closes the lock file if the
+  // object is collected, which would silently release the instance lock.
+  assert(_instanceGuard != null);
+
   // One DB instance, created before the handler so play counting (M4) can
   // land in drift without the audio layer knowing about the database.
   final db = createDatabase();
 
   // Stream resolver for refreshing expired signed URLs on resume. Android
-  // uses NewPipe through yt_extractor; desktop uses system yt-dlp.
+  // uses NewPipe through yt_extractor; desktop uses yt-dlp, preferring the
+  // copy the Tools screen downloaded over whatever happens to be on PATH.
+  final ytDlp = Platform.isAndroid
+      ? null
+      : YtDlpBinaryLocator(
+          appDataDirectory: appData.path,
+          applicationDirectory: File(Platform.resolvedExecutable).parent.path,
+        ).locate();
   final extractor = Platform.isAndroid
       ? YtExtractorMediaExtractor()
-      : YtDlpMediaExtractor();
+      : YtDlpMediaExtractor(binary: ytDlp?.path);
   final resolver = StreamResolver(extractor);
 
   // Boot the media session before the first frame so the notification and

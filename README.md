@@ -91,6 +91,21 @@ Progress is logged append-only in [`PROGRESS.md`](PROGRESS.md) — entries are a
 
 ---
 
+## Troubleshooting
+
+- **MSI Afterburner draws FPS/GPU stats over Spotilark.** Afterburner's OSD is
+  rendered by RivaTuner Statistics Server, which hooks the Direct3D 11 swapchain
+  Flutter renders through. Run `tool\fix-afterburner-overlay.bat` to add a
+  per-app RTSS exclusion ("application detection level: None"). Games keep their
+  overlay; nothing global is changed.
+- **Search or YouTube playback says yt-dlp could not be started.** Open
+  Settings → Tools → YouTube engine and press **Download yt-dlp**. The binary
+  lands in the app-data `tools` folder (`SPOTILARK_YTDLP` and `PATH` still
+  work as fallbacks). "Unable to extract" after a YouTube change is the same
+  fix: update there instead of reinstalling the app.
+- **Second launch does nothing.** That is the single-instance lock: two copies
+  would open the same SQLite database. Only one runs at a time.
+
 ## Provenance
 
 Built from a full reverse-engineering teardown of Lark Player v2026.10.5, whose screen spec,

@@ -38,6 +38,12 @@ dependencies:
   #    chain testable without a live network (MockClient in plain tests).
   http: ^1.6.0
 
+  # ── Desktop tool download (yt-dlp) ───────────────────────────────────────
+  #    SHA-256 of the downloaded binary is checked against the checksum file
+  #    shipped in the same release. Already in the graph transitively (drift),
+  #    declared direct because yt_dlp_downloader.dart imports it.
+  crypto: ^3.0.7
+
   # ── Local database (PLAN.md §2.2): SQLite via drift — the source of truth
   drift: ^2.30.0
   drift_flutter: ^0.2.7
