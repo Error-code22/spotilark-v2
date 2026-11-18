@@ -2093,3 +2093,61 @@ paths, single-instance locking, art-cache eviction, sidecar-cover fallback).
 
 **Next:** `flutter run -d windows` for the desktop library + Tools screen, then
 the installer slice (yt-dlp seed download, RTSS opt-in checkbox, in-app hint).
+
+## Session 33 — the download slice (3-in-1, third loop)
+
+**Decision.** "Save for offline" is the missing core loop, and it ships without
+ffmpeg: `yt-dlp -f bestaudio[ext=m4a]/bestaudio/best` writes the audio stream
+as-is. Conversion, muxing and tag embedding are what need an encoder, and none
+of them are required to play the file back.
+
+**What landed.**
+- `features/downloads/data/download_models.dart` — `DownloadedTrack`,
+  `DownloadRequest`, `DownloadJob` (stage/progress/message), immutable
+  `DownloadState` with `trackFor`/`jobFor`/`activeJobs`/`totalBytes`.
+- `download_repository.dart` — owns `<app support>/downloads`: `index.json`
+  (atomic temp+rename, corrupt/missing reads as empty, vanished files pruned),
+  `findAudioFile` (id prefix, ignores `.part`/`.ytdl`, keeps the largest,
+  deletes stale partials), `deleteFiles`/`deleteFile`.
+- `download_process.dart` — `DownloadProcess` interface over a real
+  `Process.start`, stdout line stream + collected stderr. Injectable starter
+  means the queue is testable without yt-dlp.
+- `download_engine.dart` — serialised queue: one process at a time, `--newline`
+  progress parsing throttled to 250 ms, cancel kills and cleans partials,
+  failure deletes everything unindexed, success adopts the file into the index.
+- `download_providers.dart` — `DownloadManager` (Notifier over the engine,
+  app-data resolved lazily) + `downloadsSupportedProvider` (desktop only).
+- `download_playback.dart` — `downloadedMediaItem` keeps `youtube:<id>` and puts
+  the `file://` URI in `extras['streamUrl']`, plus `downloadPath` so the URL
+  refresher never re-resolves a saved track.
+- UI: action-sheet Download / Cancel / Delete, an offline badge on search rows,
+  Settings → **Offline → Downloads** with queue progress, sizes, play and delete.
+- `online_playback.dart` / `playlist_playback.dart` check the index before
+  resolving, so downloaded rows play instantly and offline (solo and playlist).
+- `formatBytes` in `core/utils/format.dart` (binary units, one decimal < 10).
+
+**Honest limits.** Android is desktop-only for downloads: `yt_extractor`
+exposes search + stream info but no download API, so the action is absent there
+and the Downloads screen says why. Format choice is deliberately absent — best
+audio is the only sane default without ffmpeg. Pause/resume is absent; cancel
+and retry is what the UI offers.
+
+**Learned.**
+- `downloadsSupportedProvider` must not watch `ytDlpBinaryProvider`: that opens
+  the settings database (and starts drift's timer) just to render a menu row.
+  Platform-only gating, with the missing binary reported when the job starts.
+- A finished yt-dlp run leaves `.part` files behind; `findAudioFile` deletes
+  them so nothing can mistake a partial for a copy.
+- Job indices are not stable (`enqueue` inserts at the head), so progress lines
+  are matched by video id, never by list position.
+
+**Checks:** `flutter analyze` — 0 errors, 0 warnings. Full `flutter test`:
+503/503 (476 baseline + 27 new: engine success/failure/cancel/queue-order,
+repository index/purning, playback metadata, `formatBytes`).
+
+**Watch on device:** confirm a long download does not flash a console window on
+Windows (Dart's `Process.start` may spawn one for yt-dlp.exe); if it does, the
+fix is a Windows side creation flag, not a queue change.
+
+**Next:** installer slice (yt-dlp seed, RTSS checkbox, in-app hint), then
+discovery-lite and desktop polish.

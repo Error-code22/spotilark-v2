@@ -13,6 +13,7 @@ import '../../library/presentation/tabs/songs_tab.dart';
 import '../../library/presentation/widgets/online_track_action_sheet.dart';
 import '../../library/presentation/widgets/song_tile.dart';
 import '../../library/presentation/widgets/track_action_sheet.dart';
+import '../../downloads/data/download_providers.dart';
 import '../../playback/data/playback_providers.dart';
 import '../../streaming/media_availability.dart';
 import '../../streaming/online_playback.dart';
@@ -455,6 +456,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   Widget _buildOnlineSection() {
+    final downloads = ref.watch(downloadManagerProvider);
     return _online.when(
       loading: () => const SliverFillRemaining(
         hasScrollBody: false,
@@ -499,6 +501,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             final track = results[index];
             return _OnlineTrackTile(
               track: track,
+              downloaded: downloads.trackFor(track.videoId) != null,
               busy: _busyVideoId == track.videoId,
               onPlay: () => unawaited(_playOnline(track)),
               onPlayVideo: () => context.push(
@@ -556,6 +559,7 @@ class _OnlineStatusIndicator extends ConsumerWidget {
 class _OnlineTrackTile extends StatelessWidget {
   const _OnlineTrackTile({
     required this.track,
+    required this.downloaded,
     required this.busy,
     required this.onPlay,
     required this.onPlayVideo,
@@ -563,6 +567,7 @@ class _OnlineTrackTile extends StatelessWidget {
   });
 
   final OnlineTrack track;
+  final bool downloaded;
   final bool busy;
   final VoidCallback onPlay;
   final VoidCallback onPlayVideo;
@@ -609,17 +614,36 @@ class _OnlineTrackTile extends StatelessWidget {
         style: const TextStyle(fontWeight: FontWeight.w600),
       ),
       subtitle: subtitle.isEmpty ? null : Text(subtitle),
-      trailing: busy
-          ? const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (downloaded)
+            Tooltip(
+              message: 'Available offline',
+              child: Icon(
+                Icons.offline_pin,
+                size: 18,
+                color: accent,
+                semanticLabel: 'Available offline',
+              ),
+            ),
+          if (busy)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12),
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
             )
-          : IconButton(
+          else
+            IconButton(
               tooltip: 'More',
               icon: const Icon(Icons.more_vert),
               onPressed: onMore,
             ),
+        ],
+      ),
       onTap: busy
           ? null
           : () => _showPlayFormatPopup(context, onPlay, onPlayVideo),

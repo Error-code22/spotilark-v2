@@ -14,7 +14,8 @@ String formatDuration(Duration duration) {
 }
 
 /// Convenience overload for millisecond sources (drift's `durationMs`).
-String formatDurationMs(int millis) => formatDuration(Duration(milliseconds: millis));
+String formatDurationMs(int millis) =>
+    formatDuration(Duration(milliseconds: millis));
 
 /// Transport-clock variant: `0:00` at the start.
 ///
@@ -50,4 +51,23 @@ String formatTotalDurationMs(int millis) {
   final hours = minutes ~/ 60;
   final rest = minutes % 60;
   return rest == 0 ? '$hours h' : '$hours h $rest min';
+}
+
+/// Human byte size for summaries: `940 B`, `3.4 MB`, `1.2 GB`.
+///
+/// Binary units (1024) because that is what Explorer and Android's file
+/// manager report, so the number a user sees here matches the one they see
+/// elsewhere. One decimal for values under 10, none above, so the column of
+/// sizes stays short.
+String formatBytes(int bytes) {
+  if (bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  var value = bytes.toDouble();
+  var unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  final digits = unit == 0 || value >= 10 ? 0 : 1;
+  return '${value.toStringAsFixed(digits)} ${units[unit]}';
 }

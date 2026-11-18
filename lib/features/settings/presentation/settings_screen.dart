@@ -12,6 +12,9 @@ import 'package:go_router/go_router.dart';
 import '../../../core/platform/system_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../../core/utils/format.dart';
+import '../../downloads/data/download_models.dart';
+import '../../downloads/data/download_providers.dart';
 import '../../library/data/library_providers.dart';
 import '../../library/data/library_scanner.dart';
 import '../../library/data/scan_roots.dart';
@@ -43,6 +46,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final hiddenFiles = ref.watch(hiddenFileCountProvider).value ?? 0;
     final minScan = ref.watch(scanMinDurationProvider);
     final onlineLyrics = ref.watch(lyricsOnlineProvider);
+    final downloads = ref.watch(downloadManagerProvider);
     final ytDlp = ref.watch(ytDlpBinaryProvider);
     final palette = Theme.of(context).extension<SpotilarkPalette>();
 
@@ -149,6 +153,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             subtitle: const Text('Playtime, plays and most-played songs'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push('/settings/stats'),
+          ),
+          const Divider(),
+          const _SectionHeader('Offline'),
+          ListTile(
+            leading: Icon(Icons.download_done_outlined, color: accent.color),
+            title: const Text('Downloads'),
+            subtitle: Text(_downloadsLabel(downloads)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/downloads'),
           ),
           const Divider(),
           const _SectionHeader('Backup & restore'),
@@ -403,6 +416,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (seconds < 60) return '$seconds seconds';
     final minutes = seconds ~/ 60;
     return minutes == 1 ? '1 minute' : '$minutes minutes';
+  }
+
+  /// One-line summary of the offline copies.
+  static String _downloadsLabel(DownloadState state) {
+    final active = state.activeJobs.length;
+    final saved = state.tracks.length;
+    if (active > 0) {
+      return active == 1
+          ? 'Downloading 1 track…'
+          : 'Downloading $active tracks…';
+    }
+    if (saved == 0) return 'Nothing saved for offline';
+    return '$saved ${saved == 1 ? 'track' : 'tracks'} · '
+        '${formatBytes(state.totalBytes)}';
   }
 }
 

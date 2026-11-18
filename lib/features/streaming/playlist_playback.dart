@@ -15,6 +15,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/audio/audio_handler.dart';
 import '../../core/db/app_database.dart';
 import '../../core/platform/system_providers.dart';
+import '../downloads/data/download_models.dart';
+import '../downloads/data/download_providers.dart';
 import '../playback/data/playback_notice.dart';
 import '../playback/data/playback_providers.dart';
 import 'online_playback.dart';
@@ -56,6 +58,7 @@ Future<void> playPlaylistEntries(
   final resolver = ref.read(streamResolverProvider);
   final session = ref.read(queueSessionProvider.notifier);
   final notice = ref.read(playbackNoticeProvider.notifier);
+  final downloads = ref.read(downloadManagerProvider);
   final token = session.begin();
 
   MediaItem? first;
@@ -67,7 +70,7 @@ Future<void> playPlaylistEntries(
   for (var i = 0; i < playable.length; i++) {
     if (!session.isCurrent(token)) return;
     try {
-      first = await _mediaItemFor(resolver, playable[i]);
+      first = await _mediaItemFor(resolver, playable[i], downloads);
       firstIndex = i;
       break;
     } on StreamResolutionException catch (error) {
@@ -100,6 +103,7 @@ Future<void> playPlaylistEntries(
       resolver: resolver,
       session: session,
       notice: notice,
+      downloads: downloads,
       token: token,
       entries: playable,
       firstIndex: firstIndex,
@@ -112,6 +116,7 @@ Future<void> _appendRemaining({
   required StreamResolver resolver,
   required QueueSessionController session,
   required PlaybackNoticeController notice,
+  required DownloadState downloads,
   required int token,
   required List<PlaylistEntry> entries,
   required int firstIndex,
@@ -124,7 +129,7 @@ Future<void> _appendRemaining({
 
     final MediaItem item;
     try {
-      item = await _mediaItemFor(resolver, entries[i]);
+      item = await _mediaItemFor(resolver, entries[i], downloads);
     } catch (_) {
       // One unavailable video must not stop the playlist. Tell the shell so
       // the user knows a row was skipped rather than silently vanishing.
@@ -168,6 +173,7 @@ Future<void> _waitForRoom(
 Future<MediaItem> _mediaItemFor(
   StreamResolver resolver,
   PlaylistEntry entry,
+  DownloadState downloads,
 ) async {
   final track = entry.track;
   if (track != null) return mediaItemForTrack(track);
@@ -187,5 +193,6 @@ Future<MediaItem> _mediaItemFor(
       duration: Duration(milliseconds: entry.displayDurationMs),
       thumbnailUrl: entry.thumbnailUrl,
     ),
+    downloaded: downloads.trackFor(videoId),
   );
 }

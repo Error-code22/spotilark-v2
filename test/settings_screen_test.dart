@@ -255,6 +255,10 @@ void main() {
   testWidgets('lyrics online switch toggles and persists', (tester) async {
     await pumpSettings(tester);
     await tester.scrollUntilVisible(find.text('Search lyrics online'), 300);
+    // The settings list grew (Offline section), so the row can stop half
+    // scrolled at the bottom edge; make sure the tap lands on it.
+    await tester.ensureVisible(find.text('Search lyrics online'));
+    await tester.pumpAndSettle();
 
     expect(find.text('Search lyrics online'), findsOneWidget);
     expect(

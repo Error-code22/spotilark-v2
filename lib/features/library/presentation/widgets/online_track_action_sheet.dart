@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/format.dart';
 import '../../../connect/data/connect_providers.dart';
+import '../../../downloads/data/download_models.dart';
+import '../../../downloads/data/download_providers.dart';
 import '../../../streaming/online_search.dart';
 import '../../../streaming/stream_models.dart';
 import '../../data/library_providers.dart';
@@ -86,6 +88,12 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
     final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
     final connect = ref.watch(connectClientProvider);
     final canPlayOnPc = connect.isConnected && connect.canPlayOnHost;
+    final downloads = ref.watch(downloadManagerProvider);
+    final downloaded = downloads.trackFor(videoId);
+    final activeJob = downloads.jobFor(videoId);
+    final canDownload = ref.watch(downloadsSupportedProvider);
+    // Capture the notifier before closing: the sheet's ref dies with the sheet.
+    final downloadManager = ref.read(downloadManagerProvider.notifier);
     final subtitle = [
       if (uploader.isNotEmpty) uploader,
       if (duration > Duration.zero) formatDuration(duration),
@@ -143,6 +151,58 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
                 );
               },
             ),
+            // Offline copy. Desktop-only while NewPipe has no download API.
+            if (downloaded != null)
+              _Action(
+                icon: Icons.delete_outline,
+                label: 'Delete download',
+                destructive: true,
+                onTap: () async {
+                  close();
+                  await downloadManager.remove(videoId);
+                  if (hostContext.mounted) {
+                    _snack(hostContext, 'Download deleted');
+                  }
+                },
+              )
+            else if (activeJob != null)
+              _Action(
+                icon: Icons.close,
+                label: activeJob.stage == DownloadStage.running
+                    ? 'Cancel download '
+                          '(${(activeJob.progress * 100).round()}%)'
+                    : 'Remove from download queue',
+                onTap: () {
+                  close();
+                  downloadManager.cancel(videoId);
+                },
+              )
+            else if (canDownload)
+              _Action(
+                icon: Icons.download_outlined,
+                label: 'Download for offline',
+                onTap: () async {
+                  close();
+                  try {
+                    await downloadManager.download(
+                      DownloadRequest(
+                        videoId: videoId,
+                        title: title,
+                        uploader: uploader,
+                        duration: duration,
+                        thumbnailUrl: thumbnailUrl,
+                      ),
+                    );
+                    if (hostContext.mounted) {
+                      _snack(hostContext, 'Downloading for offline');
+                    }
+                  } catch (_) {
+                    if (hostContext.mounted) {
+                      _snack(hostContext, 'Could not queue the download.');
+                    }
+                  }
+                },
+              ),
             _Action(
               icon: Icons.link,
               label: 'Copy link',

@@ -57,9 +57,12 @@ DB or network directly · accent colour is a runtime value, never a literal.
 
 **v1 — offline core:** library scan · 6-tab library · playback + queue · minibar ⇄ full player ·
 playlists · synced lyrics · **wired EQ** · video · search · settings · sleep timer · multi-select ·
-long-form resume (narrations/podcasts)
+long-form resume (narrations/podcasts) · YouTube streaming (NewPipe on Android, yt-dlp on desktop)
 
-**v2 — connected:** cloud sync · auth · uploads · YouTube · Connect protocol · social
+**v1 desktop — save for offline:** one audio-only file per track, saved as-is by yt-dlp — no ffmpeg,
+no re-encoding. Downloads live in app data, never in your music folders.
+
+**v2 — connected:** cloud sync · auth · uploads · Connect protocol · social
 **v3 — extras:** audio editor · iOS · Web · waveform scrubber · M3U export
 
 ---
@@ -105,6 +108,14 @@ Progress is logged append-only in [`PROGRESS.md`](PROGRESS.md) — entries are a
   fix: update there instead of reinstalling the app.
 - **Second launch does nothing.** That is the single-instance lock: two copies
   would open the same SQLite database. Only one runs at a time.
+- **A download fails with "yt-dlp exited with code …" or "yt-dlp was not
+  found".** Open Settings → Tools → YouTube engine: an old binary is the usual
+  cause ("unable to extract"), and Update fixes it. Downloads are desktop-only
+  because Android's NewPipe backend has no download API in this build.
+- **Where are downloads stored?** In the app-data folder next to the album-art
+  cache (`…/Spotilark/downloads/`), one audio file plus `index.json`. Deleting
+  that folder only removes offline copies; playlists and the library are
+  untouched.
 
 ## Provenance
 

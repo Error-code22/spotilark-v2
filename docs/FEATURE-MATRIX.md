@@ -57,7 +57,7 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · 🚫 deliberately not taki
 | Playlist import — YouTube + Spotify | ✅ | `yt_dlp_online_playlist.dart`, `spotify_playlist.dart` |
 | Device handoff (phone remote → desktop plays) | ✅ | `features/connect` (LAN + Supabase relay) |
 | Synced lyrics (LRC, tap-to-seek) + online lookup | ✅ | `features/lyrics` |
-| **Save YouTube audio for offline** | ❌ | seam declared in `media_availability.dart` |
+| **Save YouTube audio for offline** | ✅ | `features/downloads` (desktop) |
 | Discovery / recommendations / "made for you" | ❌ | — |
 | Radio / autoplay continuation | ❌ | — |
 | Crossfade, gapless, ReplayGain | ❌ | `just_audio` supports some; no UI |
@@ -69,13 +69,15 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · 🚫 deliberately not taki
 |---|---|---|
 | Resolve a URL to playable audio | ✅ | `stream_resolver.dart` |
 | Paste URL / import playlist | ✅ | search screen import sheet |
-| **Download audio-only stream** | ❌ | planned; see below |
-| Download queue + progress + pause/resume | ❌ | — |
-| Format / quality choice for downloads | ❌ | — |
-| "Available offline" state on rows | ❌ | needs `MediaSourceKind.downloaded` |
-| Manage downloaded storage / delete | ❌ | — |
-| Save video files | ❌ | — |
+| **Download audio-only stream** | ✅ | `download_engine.dart` — `bestaudio`, no ffmpeg |
+| Download queue + progress | ✅ | serial queue, `--newline` progress, cancel |
+| Pause/resume an in-flight download | ❌ | yt-dlp restarts; cancel + retry is the honest UI |
+| Format / quality choice for downloads | 🚫 | best audio is the only sane default without ffmpeg |
+| "Available offline" state on rows | ✅ | search row badge, `MediaSourceKind.downloaded` |
+| Manage downloaded storage / delete | ✅ | `downloads_screen.dart` (size, delete, play) |
+| Save video files | ❌ | needs muxing + ffmpeg; audio only today |
 | Browser-embedded link capture | 🚫 | Android share-target is the honest version; no creepy capture |
+| Android downloads (NewPipe) | ❌ | `yt_extractor` exposes no download API |
 
 ### Platform integrity
 
@@ -114,24 +116,26 @@ These are **decisions**, not backlog. Re-opening one needs a reason better than
 ## The download slice — the one that matters
 
 This is the biggest real gap and the only place where "SnapTube parity" is
-literal.
+literal. **Shipped in Session 33** (desktop).
 
 **Key design fact:** yt-dlp can save the audio-only stream as-is — `.m4a` or
-`.opus` bytes, no re-encode. **ffmpeg is not required.** Conversion and
+`.webm` bytes, no re-encode. **ffmpeg is not required.** Conversion and
 tag-embedding would need it; playback does not. So the feature ships without a
 70 MB encoder in the installer.
 
-Shape:
+Shape (as built):
 
-- `MediaSourceKind` gains `downloaded` (the seam is already written for it in
-  `media_availability.dart`).
-- Downloads land in app data (`<app support>/downloads/<videoId>.<ext>`), never
-  in the user's music folders — same rule as the art cache.
-- One queue, serialised. Each job is one `yt-dlp` process with a saved format
-  selection, progress parsed from `--newline` output.
-- A row is playable offline when `downloaded` exists; resolution falls back to
-  the network only when it doesn't.
+- `MediaSourceKind` gained `downloaded`; the id stays `youtube:<id>` and the
+  file URI rides in `extras['streamUrl']`, so the player needs no new path.
+- Downloads land in `<app support>/downloads/<videoId>.<ext>`, never in the
+  user's music folders. Metadata is a small `index.json` (no drift migration).
+- One queue, serialised. Each job is one `yt-dlp` process:
+  `-f bestaudio[ext=m4a]/bestaudio/best --newline`, progress parsed per line.
+- `findAudioFile` ignores `.part`/`.ytdl`, deletes stale partials, and adopts
+  the finished file; a killed download never becomes playable.
 - Deleting a download leaves the library row intact (it becomes online-only).
+- Android has no download API in `yt_extractor`, so the action is desktop-only
+  and the Downloads screen says why.
 
 Acceptance criteria:
 
@@ -144,8 +148,8 @@ Acceptance criteria:
 
 | # | Slice | Why now |
 |---|---|---|
-| 1 | **Downloads** (above) | The only missing core loop; makes "3-in-1" true |
-| 2 | **Installer + first-run tools** | Nothing can ship without it; yt-dlp seed + RTSS checkbox |
+| 1 | **Downloads** (above) | ✅ shipped — the missing core loop |
+| 2 | **Installer + first-run tools** | Next: nothing can ship without it; yt-dlp seed + RTSS checkbox |
 | 3 | **Discovery-lite** | "More from this artist", related search — cheap, no profile |
 | 4 | **Desktop polish** | Media keys/SMTC, tray, drag-and-drop folders |
 | 5 | **Publish hygiene** | LICENSE (GPLv3 vs permissive core), platform matrix, iOS port note |

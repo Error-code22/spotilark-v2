@@ -12,6 +12,9 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/platform/system_providers.dart';
+import '../downloads/data/download_models.dart';
+import '../downloads/data/download_playback.dart';
+import '../downloads/data/download_providers.dart';
 import '../playback/data/playback_providers.dart';
 import 'online_search.dart';
 import 'stream_models.dart';
@@ -23,13 +26,18 @@ import 'streaming_providers.dart';
 /// The signed URL lives in extras rather than [MediaItem.id]: the id stays a
 /// stable `youtube:<id>` so local-only features (track ids, lyrics, favorites,
 /// listening stats) correctly see "not a library track".
+///
+/// When [downloaded] is supplied, no extraction happens at all: the saved file
+/// is the source, so playback works offline and instantly.
 Future<MediaItem> onlineMediaItemFor(
   StreamResolver resolver,
   String videoId, {
   OnlineTrack? hint,
   AudioQuality quality = AudioQuality.balanced128,
+  DownloadedTrack? downloaded,
 }) async {
   final normalized = normalizeVideoId(videoId);
+  if (downloaded != null) return downloadedMediaItem(downloaded);
   final resolved = await resolver.resolveAudio(normalized, quality: quality);
   final extraction = resolved.extraction;
   final audio = resolved.audio;
@@ -82,6 +90,9 @@ Future<void> playOnlineVideo(
     ref.read(streamResolverProvider),
     videoId,
     hint: hint,
+    downloaded: ref
+        .read(downloadManagerProvider)
+        .trackFor(normalizeVideoId(videoId)),
   );
 
   final handler = ref.read(audioHandlerProvider);

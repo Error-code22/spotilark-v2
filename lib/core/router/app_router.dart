@@ -12,6 +12,7 @@ import '../../features/library/presentation/media_info_screen.dart';
 import '../../features/library/presentation/playlist_detail_screen.dart';
 import '../../features/library/presentation/smart_tracks_screen.dart';
 import '../../features/library/presentation/video_folders_screen.dart';
+import '../../features/downloads/presentation/downloads_screen.dart';
 import '../../features/search/presentation/search_screen.dart';
 import '../../features/settings/presentation/about_screen.dart';
 import '../../features/settings/presentation/hidden_files_screen.dart';
@@ -190,6 +191,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: 'ytdlp',
             name: 'settings-ytdlp',
             builder: (_, _) => const YtDlpScreen(),
+          ),
+          // Offline audio copies (desktop until NewPipe exposes downloads).
+          GoRoute(
+            path: 'downloads',
+            name: 'settings-downloads',
+            builder: (_, _) => const DownloadsScreen(),
           ),
           if (kDebugMode)
             GoRoute(

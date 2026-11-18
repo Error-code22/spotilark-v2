@@ -103,6 +103,13 @@ Future<void> main(List<String> args) async {
     // When a paused stream's URL expires (~6 h), fetch a fresh one and
     // resume where we left off.
     onRefreshSource: (item) async {
+      // A downloaded item's URL is a file path: it cannot expire, and when
+      // the file is gone the honest answer is to leave the item alone rather
+      // than mint a YouTube URL behind the user's back.
+      final saved = item.extras?['downloadPath'];
+      if (saved is String && saved.isNotEmpty && await File(saved).exists()) {
+        return item;
+      }
       final id = item.id;
       if (!id.startsWith('youtube:')) return item;
       final videoId = id.substring('youtube:'.length);

@@ -14,12 +14,22 @@ const String onlineMediaIdPrefix = 'youtube:';
 /// True when [mediaId] points at a remote (YouTube) item.
 bool isOnlineMediaId(String mediaId) => mediaId.startsWith(onlineMediaIdPrefix);
 
-/// The two origins this build understands. Downloads will add a third case
-/// later; until then every item is exactly one of these.
-enum MediaSourceKind { local, online }
+/// The three origins this build understands.
+///
+/// [downloaded] items keep their `youtube:` id: they are the same catalogue
+/// item as [online], only with bytes already on disk. Deciding which one
+/// applies is a lookup in the download index, not a different id scheme.
+enum MediaSourceKind { local, online, downloaded }
 
-MediaSourceKind mediaSourceKindForId(String mediaId) =>
-    isOnlineMediaId(mediaId) ? MediaSourceKind.online : MediaSourceKind.local;
+MediaSourceKind mediaSourceKindForId(
+  String mediaId, {
+  bool downloaded = false,
+}) {
+  if (downloaded) return MediaSourceKind.downloaded;
+  return isOnlineMediaId(mediaId)
+      ? MediaSourceKind.online
+      : MediaSourceKind.local;
+}
 
 /// Last known reachability of the remote sources.
 ///
