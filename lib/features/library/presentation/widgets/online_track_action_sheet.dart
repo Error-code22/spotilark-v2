@@ -151,6 +151,19 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
                 );
               },
             ),
+            // Discovery without a recommendation engine: just search the
+            // uploader's name, exactly as a person would.
+            if (uploader.isNotEmpty)
+              _Action(
+                icon: Icons.person_search,
+                label: 'More from $uploader',
+                onTap: () {
+                  close();
+                  hostContext.push(
+                    '/search?q=${Uri.encodeQueryComponent(uploader)}',
+                  );
+                },
+              ),
             // Offline copy. Desktop-only while NewPipe has no download API.
             if (downloaded != null)
               _Action(

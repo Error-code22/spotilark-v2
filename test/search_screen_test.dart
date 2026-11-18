@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:spotilark/core/audio/audio_handler.dart';
 import 'package:spotilark/core/db/app_database.dart';
@@ -298,6 +299,27 @@ void main() {
     },
   );
 
+  testWidgets('a ?q= deep link searches YouTube at once', (tester) async {
+    db = await _seededDb();
+    _mockMediaStore(tester);
+    await _pumpApp(tester, db);
+
+    final context = tester.element(find.byType(Scaffold).first);
+    GoRouter.of(context).go('/search?q=Rick%20Astley');
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SearchScreen), findsOneWidget);
+    // The field carries the query and the search ran without any typing.
+    expect(find.widgetWithText(TextField, 'Rick Astley'), findsOneWidget);
+    expect(_fakeOnlineSearch.calls, greaterThan(0));
+    expect(
+      find.text('Never Gonna Give You Up (Official Video)'),
+      findsOneWidget,
+    );
+
+    await _closeDb(tester);
+  });
+
   testWidgets('multi-token queries AND across fields; misses say so', (
     tester,
   ) async {
@@ -418,6 +440,33 @@ void main() {
     await tester.tap(find.text('Road trip'));
     await tester.pumpAndSettle();
     expect(find.text('Added to Road trip'), findsOneWidget);
+
+    await _closeDb(tester);
+  });
+
+  testWidgets('More from the uploader opens a targeted search', (tester) async {
+    db = await _seededDb();
+    _mockMediaStore(tester);
+    await _pumpApp(tester, db);
+
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'rick');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('More from Rick Astley'));
+    await tester.pumpAndSettle();
+
+    // A fresh search screen, already carrying the uploader's name.
+    expect(find.widgetWithText(TextField, 'Rick Astley'), findsOneWidget);
+    expect(
+      find.text('Never Gonna Give You Up (Official Video)'),
+      findsOneWidget,
+    );
 
     await _closeDb(tester);
   });

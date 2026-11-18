@@ -146,7 +146,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/search',
         name: 'search',
-        builder: (_, _) => const SearchScreen(),
+        // `?q=` turns the screen into a targeted search ("More from <artist>").
+        builder: (_, state) =>
+            SearchScreen(initialQuery: state.uri.queryParameters['q'] ?? ''),
       ),
       GoRoute(
         path: '/settings',

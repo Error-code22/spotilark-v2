@@ -2187,3 +2187,28 @@ First build is a test, not a release.
 **Next:** discovery-lite ("more from this artist"), then desktop polish
 (media keys/SMTC, tray), then publish hygiene (LICENSE, platform matrix, iOS
 port note).
+
+## Session 35 — discovery-lite (no algorithm)
+
+**Decision.** Discovery stays a search, not a taste model. "More from this
+artist" is the uploader's name typed into the same search box, with no profile,
+history or suggestion service behind it.
+
+**What landed.**
+- `SearchScreen({String initialQuery = ''})`: a seed fills the field and runs
+  the YouTube search immediately (no 450 ms debounce — a deep link is an
+  explicit query, not typing).
+- `/search` reads `?q=`; the route is unchanged for plain opens.
+- Online action sheet gained **More from <uploader>**, pushing
+  `/search?q=<encoded uploader>`.
+
+**Learned.** Seeding in `initState` is safe but the state write in
+`_runOnlineSearch` is redundant at that point; it is kept because the same code
+path serves typed searches. What matters is that `_onlineQuery` is set with the
+seed, otherwise the "No matches" state would not settle.
+
+**Checks:** `flutter analyze` — 0 errors, 0 warnings. Full `flutter test`:
+505/505 (503 baseline + 2 new: `?q=` deep link, uploader action).
+
+**Next:** desktop polish (media keys/SMTC, tray), then publish hygiene
+(LICENSE, platform matrix, iOS port note).

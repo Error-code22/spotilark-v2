@@ -31,7 +31,10 @@ import '../data/song_search.dart';
 /// debounced (450 ms, min 2 chars) and appear inline below the library
 /// section. No mode switch, no segmented control.
 class SearchScreen extends ConsumerStatefulWidget {
-  const SearchScreen({super.key});
+  const SearchScreen({super.key, this.initialQuery = ''});
+
+  /// Pre-fills the field and searches at once, for "More from <artist>" links.
+  final String initialQuery;
 
   @override
   ConsumerState<SearchScreen> createState() => _SearchScreenState();
@@ -54,6 +57,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   String? _busyVideoId;
   bool _resolvingLink = false;
   bool _importing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialQuery.trim();
+    if (initial.isEmpty) return;
+    _controller.text = initial;
+    _query = initial;
+    // A deep link is an explicit search, not typing: run it now instead of
+    // waiting out the debounce that guards keystrokes.
+    unawaited(_runOnlineSearch());
+  }
 
   @override
   void dispose() {

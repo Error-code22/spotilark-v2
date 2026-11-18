@@ -58,7 +58,8 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · 🚫 deliberately not taki
 | Device handoff (phone remote → desktop plays) | ✅ | `features/connect` (LAN + Supabase relay) |
 | Synced lyrics (LRC, tap-to-seek) + online lookup | ✅ | `features/lyrics` |
 | **Save YouTube audio for offline** | ✅ | `features/downloads` (desktop) |
-| Discovery / recommendations / "made for you" | ❌ | — |
+| Discovery / recommendations / "made for you" | 🚫 | deliberately no algorithm; see below |
+| "More from this artist" (uploader search) | ✅ | online action sheet → `/search?q=` |
 | Radio / autoplay continuation | ❌ | — |
 | Crossfade, gapless, ReplayGain | ❌ | `just_audio` supports some; no UI |
 | Social, following, sharing | 🚫 | no server-side identity we want to own |
@@ -144,13 +145,24 @@ Acceptance criteria:
 3. Delete the download → the song remains in playlists and plays online again.
 4. No ffmpeg on PATH is required for any of the above.
 
+## Discovery-lite — no algorithm
+
+Spotify's loop includes discovery. The honest free version is not a
+recommendation engine: it is **the search a person would run**.
+
+- The online action sheet has **"More from <uploader>"**. It pushes
+  `/search?q=<uploader>`, which pre-fills the query and searches at once.
+- No taste profile, no watch history, no "because you listened to…".
+- Related-artist or radio-style continuation would need a similarity source;
+  until one exists, the uploader search is the feature.
+
 ## Order of work
 
 | # | Slice | Why now |
 |---|---|---|
 | 1 | **Downloads** (above) | ✅ shipped — the missing core loop |
 | 2 | **Installer + first-run tools** | 🟡 scripts written; needs Inno Setup + a Release build to verify |
-| 3 | **Discovery-lite** | "More from this artist", related search — cheap, no profile |
+| 3 | **Discovery-lite** | ✅ shipped — "More from <artist>" is an uploader search, no profile |
 | 4 | **Desktop polish** | Media keys/SMTC, tray, drag-and-drop folders |
 | 5 | **Publish hygiene** | LICENSE (GPLv3 vs permissive core), platform matrix, iOS port note |
 | 6 | **v1.1 extras** | AI lyrics sync (BYOK), M3U import, duplicates |
