@@ -88,7 +88,7 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · 🚫 deliberately not taki
 | Album-art cache budget (256 MiB, LRU) | ✅ | `album_art_cache.dart` |
 | Backup / restore (JSON) | ✅ | `features/settings/data/backup_service.dart` |
 | Listening stats, media info | ✅ | `listening_stats_screen.dart`, `media_info_screen.dart` |
-| Windows installer + first-run tools | ❌ | planned |
+| Windows installer + first-run tools | 🟡 | `installer/spotilark.iss` — written, not yet compiled |
 | Linux build target | ❌ | code is ready, no `linux/` runner |
 | iOS | 🚫 (ours) | community port; see the port note when it exists |
 | Web app | 🚫 | `dart:io` + local files make it a different product |
@@ -149,7 +149,7 @@ Acceptance criteria:
 | # | Slice | Why now |
 |---|---|---|
 | 1 | **Downloads** (above) | ✅ shipped — the missing core loop |
-| 2 | **Installer + first-run tools** | Next: nothing can ship without it; yt-dlp seed + RTSS checkbox |
+| 2 | **Installer + first-run tools** | 🟡 scripts written; needs Inno Setup + a Release build to verify |
 | 3 | **Discovery-lite** | "More from this artist", related search — cheap, no profile |
 | 4 | **Desktop polish** | Media keys/SMTC, tray, drag-and-drop folders |
 | 5 | **Publish hygiene** | LICENSE (GPLv3 vs permissive core), platform matrix, iOS port note |

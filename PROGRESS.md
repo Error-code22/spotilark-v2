@@ -2151,3 +2151,39 @@ fix is a Windows side creation flag, not a queue change.
 
 **Next:** installer slice (yt-dlp seed, RTSS checkbox, in-app hint), then
 discovery-lite and desktop polish.
+
+## Session 34 — installer scripts (written, unverified)
+
+**Decision.** Write the Windows installer now, compile later. The app is
+unshippable without it, but Inno Setup is not installed here and there is no
+Release build to package, so the honest status is "scripted, not tested".
+
+**What landed.**
+- `installer/spotilark.iss` — Inno Setup 6: Release output → `{autopf}`,
+  Start-menu + optional desktop icons, uninstaller. Optional checked task
+  "Download yt-dlp now"; optional *unchecked* RTSS exclusion task; uninstall
+  removes the RTSS profile it created.
+- `installer/seed-ytdlp.ps1` — fetches `SHA2-256SUMS` + `yt-dlp.exe` from the
+  official `latest` release, verifies SHA-256, moves into `{app}\tools` (the
+  locator's "bundled next to the exe" source). Fails soft: offline install is
+  a normal install.
+- `installer/README.md` — build steps, what the tasks change, what is
+  deliberately absent, SmartScreen note.
+- `tool/rtss-exclude.ps1` gained `-NoElevate`: the installer must not raise a
+  second UAC prompt, so an unelevated setup skips the exclusion and points at
+  `tool\fix-afterburner-overlay.bat`.
+
+**Learned.** Inno's own elevation decides where `{autopf}` resolves; a script
+that self-elevates would therefore pop a second consent dialog in the middle of
+setup. A flag is cheaper than restructuring the install as all-users only.
+
+**Checks:** both PowerShell scripts parse clean (`Parser::ParseFile`). The
+`.iss` has not been compiled; no Flutter code changed, so `flutter analyze` and
+the 503-test suite are unchanged.
+
+**Blocked on:** Inno Setup 6 (`iscc`) and a `flutter build windows --release`.
+First build is a test, not a release.
+
+**Next:** discovery-lite ("more from this artist"), then desktop polish
+(media keys/SMTC, tray), then publish hygiene (LICENSE, platform matrix, iOS
+port note).

@@ -1,0 +1,54 @@
+# Windows installer
+
+Two files, no bundling:
+
+| File | Job |
+|---|---|
+| `spotilark.iss` | Inno Setup 6 script: app files, shortcuts, optional tasks |
+| `seed-ytdlp.ps1` | Optional post-install download of `yt-dlp.exe` into `<app>\tools` |
+
+## Build
+
+```powershell
+flutter build windows --release
+iscc installer\spotilark.iss
+# -> build\installer\Spotilark-1.0.0-setup.exe
+```
+
+`iscc` is on `PATH` when Inno Setup 6 is installed; otherwise run
+`"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\spotilark.iss`.
+
+**Status:** the script is written but not yet compiled on a machine with Inno
+Setup, and `build\windows\...\Release` did not exist when it was written. Treat
+the first build as a test, not a release.
+
+## What the installer does
+
+1. Copies `build\windows\x64\runner\Release\*` to the chosen folder.
+2. Adds a Start-menu entry, an uninstaller, and an optional desktop icon.
+3. **Download yt-dlp now** (checked): runs `seed-ytdlp.ps1`, which fetches
+   `yt-dlp.exe` from the official `latest` release, checks SHA-256 against
+   `SHA2-256SUMS`, and writes it to `<app>\tools\yt-dlp.exe`. Uncheck it for an
+   offline install; Settings → Tools → YouTube engine can do the same later.
+4. **RTSS exclusion** (unchecked, opt-in): runs `tool\rtss-exclude.ps1` with
+   `-NoElevate`, which adds a per-app profile for `spotilark.exe` only. Games
+   keep their overlay, and nothing global changes. On an unelevated install the
+   script skips silently instead of raising a second UAC prompt; the user can
+   run `tool\fix-afterburner-overlay.bat` later.
+
+## What it deliberately does not do
+
+- **No extractor bundling.** yt-dlp is fetched from its own release at install
+  time or from inside the app. Spotilark does not ship it.
+- **No media, no codecs, no ffmpeg.** Downloads save the audio stream as-is.
+- **No user data in `{app}`.** The library database, settings, album art and
+  downloads live in the app-data folder, so uninstalling leaves them intact.
+  Delete that folder to get a clean slate.
+- **No licence page.** There is no `LICENSE` file in the repo yet; add one
+  before distributing, then set `LicenseFile=` in the `.iss`.
+
+## Signing
+
+The setup is unsigned, so SmartScreen shows "Windows protected your PC" until
+the project has a code-signing certificate. There is no way around that for a
+free project other than reputation over time.

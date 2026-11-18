@@ -72,7 +72,20 @@ no re-encoding. Downloads live in app data, never in your music folders.
 ```bash
 flutter pub get
 flutter run          # Android device
+flutter run -d windows   # desktop
 ```
+
+### Windows build + installer
+
+```powershell
+flutter build windows --release
+iscc installer\spotilark.iss   # Inno Setup 6
+# -> build\installer\Spotilark-1.0.0-setup.exe
+```
+
+The setup can fetch yt-dlp during installation (checksum-verified, from its own
+release) and optionally adds the RTSS overlay exclusion. Details and caveats:
+[`installer/README.md`](installer/README.md).
 
 ### Release build (M9)
 

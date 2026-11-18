@@ -27,6 +27,11 @@
     Replace an existing spotilark.exe.cfg. Without this the script refuses
     to touch a profile it did not create.
 
+.PARAMETER NoElevate
+    Never ask for elevation. When the process is not already elevated the
+    script prints what it would do and exits 0. The installer uses this so an
+    unelevated setup cannot raise a second UAC prompt.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tool\rtss-exclude.ps1
 
@@ -37,7 +42,8 @@
 param(
     [string]$ExeName = 'spotilark.exe',
     [switch]$Uninstall,
-    [switch]$Force
+    [switch]$Force,
+    [switch]$NoElevate
 )
 
 $ErrorActionPreference = 'Stop'
@@ -47,6 +53,11 @@ $ErrorActionPreference = 'Stop'
 $principal = New-Object Security.Principal.WindowsPrincipal(
     [Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    if ($NoElevate) {
+        Write-Host 'Not running elevated; skipping the RTSS exclusion.'
+        Write-Host 'Run tool\fix-afterburner-overlay.bat later to apply it.'
+        exit 0
+    }
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
     if ($ExeName -ne 'spotilark.exe') { $arguments += @('-ExeName', $ExeName) }
     if ($Uninstall) { $arguments += '-Uninstall' }
