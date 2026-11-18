@@ -8,8 +8,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/database_provider.dart';
+import 'package:spotilark/features/library/data/library_providers.dart';
 import 'package:spotilark/features/library/presentation/continue_listening_screen.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
+
+import 'support/fake_library_scanner.dart';
 
 /// The Continue listening surface reads real drift checkpoints and renders a
 /// progress row. Playback itself is stubbed, matching the other widget tests.
@@ -39,6 +42,9 @@ void main() {
       ProviderScope(
         overrides: [
           databaseProvider.overrideWithValue(db),
+          // The scanner is the platform seam: injecting it keeps the test
+          // hermetic on every platform (no real music folder is walked).
+          libraryScannerProvider.overrideWithValue(FakeLibraryScanner()),
           mediaItemProvider.overrideWith(
             (ref) => Stream<MediaItem?>.value(null),
           ),
@@ -72,6 +78,9 @@ void main() {
       ProviderScope(
         overrides: [
           databaseProvider.overrideWithValue(db),
+          // The scanner is the platform seam: injecting it keeps the test
+          // hermetic on every platform (no real music folder is walked).
+          libraryScannerProvider.overrideWithValue(FakeLibraryScanner()),
           mediaItemProvider.overrideWith(
             (ref) => Stream<MediaItem?>.value(null),
           ),

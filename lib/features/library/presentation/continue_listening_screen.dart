@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/audio/audio_handler.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
@@ -11,7 +10,7 @@ import 'widgets/library_states.dart';
 import 'widgets/song_tile.dart';
 import 'widgets/track_action_sheet.dart';
 
-/// Continue listening — the long-form counterpart to Recently played.
+/// Continue listening â€” the long-form counterpart to Recently played.
 ///
 /// A checkpoint is written automatically for audio over ten minutes (horror
 /// narrations, podcast episodes, lectures) and the engine resumes it on the
@@ -66,8 +65,7 @@ class ContinueListeningScreen extends ConsumerWidget {
               final track = entry.track;
               final isCurrent =
                   nowPlaying != null &&
-                  nowPlaying.id ==
-                      PlaybackHandler.sourceForTrackId(track.id).toString();
+                  nowPlaying.id == trackSourceId(ref, track);
               final progress = track.durationMs <= 0
                   ? 0.0
                   : entry.positionMs / track.durationMs;
@@ -128,8 +126,7 @@ class ContinueListeningScreen extends ConsumerWidget {
     final handler = ref.read(audioHandlerProvider);
     final nowPlaying = ref.read(mediaItemProvider).value;
     final isCurrent =
-        nowPlaying != null &&
-        nowPlaying.id == PlaybackHandler.sourceForTrackId(track.id).toString();
+        nowPlaying != null && nowPlaying.id == trackSourceId(ref, track);
 
     await ref.read(libraryRepositoryProvider).clearResumePosition(track.id);
     if (!context.mounted) return;

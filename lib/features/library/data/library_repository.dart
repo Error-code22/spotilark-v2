@@ -2,21 +2,52 @@ import 'package:drift/drift.dart';
 
 import '../../../../core/db/app_database.dart';
 import '../../../../core/db/library_sort.dart';
+import 'library_scanner.dart';
 import 'media_store_channel.dart';
 
 /// Result of a scan attempt, so the UI can react without try/catch.
-enum ScanOutcome { success, permissionDenied, empty, error }
+enum ScanOutcome {
+  success,
 
-/// Orchestrates: permission → MediaStore scan → drift upsert.
+  /// The user refused the runtime permission (Android).
+  permissionDenied,
+
+  /// The scan ran but found nothing.
+  empty,
+
+  /// No folder is configured to scan (desktop with an empty root list).
+  noRoots,
+
+  /// Something went wrong while reading the library.
+  error,
+}
+
+/// Orchestrates: permission → scanner → drift upsert.
 ///
 /// Deliberately not a "service locator" — it is constructed by a Riverpod
 /// provider (see `library_providers.dart`) and takes its dependencies by
-/// constructor, so tests can inject fakes.
+/// constructor, so tests can inject fakes. The scanner is the only thing
+/// that knows about the platform: MediaStore on Android, the filesystem on
+/// desktop.
 class LibraryRepository {
-  LibraryRepository(this._db, this._channel);
+  LibraryRepository(
+    this._db,
+    this._scanner, {
+    MediaStoreChannel? mediaStore,
+    bool Function()? rootsAvailable,
+  }) : _mediaStore = mediaStore,
+       _rootsAvailable = rootsAvailable;
 
   final AppDatabase _db;
-  final MediaStoreChannel _channel;
+  final LibraryScanner _scanner;
+
+  /// Android-only: MediaStore is the only place where tag edits are written
+  /// back. Null on desktop, where the repository refuses tag edits with a
+  /// clear error instead of pretending they worked.
+  final MediaStoreChannel? _mediaStore;
+
+  /// Whether the scanner has at least one folder to walk (desktop only).
+  final bool Function()? _rootsAvailable;
 
   /// Requests permission if needed, scans, and writes results into the DB.
   /// The [onProgress] callback receives (done, total) as rows are written.
@@ -31,24 +62,24 @@ class LibraryRepository {
     int minAudioDurationMs = 0,
   }) async {
     // 1. Permission gate.
-    var granted = await _channel.hasAudioPermission();
+    var granted = await _scanner.hasAudioPermission();
     if (!granted) {
-      granted = await _channel.requestAudioPermission();
+      granted = await _scanner.requestAudioPermission();
     }
     if (!granted) return ScanOutcome.permissionDenied;
 
-    // 2. Scan MediaStore (audio, then video when permitted).
+    // 2. Scan (audio, then video when permitted).
     final List<ScannedTrack> rows;
     try {
-      rows = await _channel.scanAudio();
+      rows = await _scanner.scanAudio();
     } catch (_) {
       return ScanOutcome.error;
     }
 
     List<ScannedVideo> videos = const [];
-    if (await _channel.hasVideoPermission()) {
+    if (await _scanner.hasVideoPermission()) {
       try {
-        videos = await _channel.scanVideo();
+        videos = await _scanner.scanVideo();
       } catch (_) {
         // A video failure must not lose the audio library.
         videos = const [];
@@ -82,8 +113,17 @@ class LibraryRepository {
     await _db.applyScan(companions);
     onProgress?.call(companions.length, companions.length);
 
+    if (companions.isEmpty && _hasNoRoots) return ScanOutcome.noRoots;
     return companions.isEmpty ? ScanOutcome.empty : ScanOutcome.success;
   }
+
+  /// True when the platform scanner has nowhere to look.
+  ///
+  /// The desktop scanner knows its roots; MediaStore always has the whole
+  /// device, so only a filesystem scan can come up empty-handed. The
+  /// provider supplies the answer so the repository never has to know the
+  /// platform.
+  bool get _hasNoRoots => _rootsAvailable?.call() == false;
 
   /// Live library stream for the UI to watch.
   Stream<List<Track>> watchTracks() => _db.watchTracks();
@@ -233,6 +273,9 @@ class LibraryRepository {
   /// Writes MediaStore first, then the local mirror. A security rejection
   /// throws before the DB changes, so the UI never shows an edit the system
   /// refused.
+  ///
+  /// Android only: the desktop build has no MediaStore, so the edit is
+  /// refused with a clear error instead of silently changing the mirror.
   Future<void> updateTrackTags(
     int id, {
     required String title,
@@ -243,7 +286,14 @@ class LibraryRepository {
     required bool clearYear,
     required bool clearTrackNumber,
   }) async {
-    final updated = await _channel.updateAudioTags(
+    final channel = _mediaStore;
+    if (channel == null) {
+      throw UnsupportedError(
+        'Editing tags is only supported on Android — the files on this '
+        'computer are left untouched.',
+      );
+    }
+    final updated = await channel.updateAudioTags(
       id: id,
       title: title,
       artist: artist,
@@ -267,9 +317,9 @@ class LibraryRepository {
   }
 
   /// Shows the Android 13+ video permission dialog (Videos tab grant button).
-  Future<bool> requestVideoPermission() => _channel.requestVideoPermission();
+  Future<bool> requestVideoPermission() => _scanner.requestVideoPermission();
 
-  Future<bool> hasVideoPermission() => _channel.hasVideoPermission();
+  Future<bool> hasVideoPermission() => _scanner.hasVideoPermission();
 
   TracksCompanion _toCompanion(ScannedTrack s) {
     return TracksCompanion(

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -193,7 +195,10 @@ class _TrackActionSheetState extends ConsumerState<_TrackActionSheet> {
                 );
               },
             ),
-            if (!track.isVideo)
+            // Android only: the ringtone is a MediaStore/system-setting
+            // feature. On desktop the action would have nothing to act on,
+            // so it is not offered at all.
+            if (!track.isVideo && Platform.isAndroid)
               _Action(
                 icon: Icons.notifications_active_outlined,
                 label: 'Set as ringtone',

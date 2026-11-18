@@ -13,11 +13,14 @@ import '../../../core/platform/system_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../library/data/library_providers.dart';
+import '../../library/data/library_scanner.dart';
+import '../../library/data/scan_roots.dart';
 import '../../lyrics/lyrics_providers.dart';
 import '../../playback/data/playback_providers.dart';
 import '../data/backup_providers.dart';
 import '../data/backup_service.dart';
 import '../data/settings_providers.dart';
+import 'scan_folders_sheet.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -123,6 +126,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               builder: (_) => const _ScanFilterSheet(),
             ),
           ),
+          // Desktop only: Android reads MediaStore, so there is no folder
+          // to choose there.
+          if (ScanFoldersSheet.isSupported)
+            ListTile(
+              leading: Icon(Icons.library_music_outlined, color: accent.color),
+              title: const Text('Music folders'),
+              subtitle: Text(_foldersLabel(ref.watch(scanRootsProvider))),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => showModalBottomSheet<void>(
+                context: context,
+                showDragHandle: true,
+                isScrollControlled: true,
+                builder: (_) => const ScanFoldersSheet(),
+              ),
+            ),
           ListTile(
             leading: Icon(Icons.bar_chart_outlined, color: accent.color),
             title: const Text('Listening stats'),
@@ -354,6 +372,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   static String _two(int value) => value.toString().padLeft(2, '0');
+
+  /// One-line summary of the scanned folders.
+  static String _foldersLabel(List<ScanRoot> roots) {
+    if (roots.isEmpty) return 'No folder selected';
+    if (roots.length == 1) return roots.first.path;
+    return '${roots.length} folders';
+  }
 
   static String _durationLabel(int milliseconds) {
     final seconds = milliseconds ~/ 1000;

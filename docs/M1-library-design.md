@@ -54,6 +54,50 @@ plus the fields the old `Track` model and MediaStore both expose.
 5. **`MANAGE_EXTERNAL_STORAGE`** only if the user opts into "all folders" mode (hidden dirs),
    matching Lark's hidden-vault. Not requested by default.
 
+## Desktop: the same library, from folders (Session 46)
+
+MediaStore is an Android concept. The desktop build reaches the same library
+through a **seam** instead of a platform branch:
+
+```
+LibraryScanner            ← the only thing that knows the platform
+├─ MediaStoreLibraryScanner   (Android — the channel above)
+└─ FileSystemLibraryScanner   (Windows/Linux — pure Dart)
+```
+
+| | Android | Desktop |
+|---|---|---|
+| Where the music is | the whole device (MediaStore) | the default music folder + the folders the user adds |
+| Track id | MediaStore `_ID` | path hash (FNV-1a, masked to 53 bits) |
+| Album id | MediaStore album id | hash of `"<albumArtist>\0<album>"`, else the folder name |
+| Playback source | `content://media/external/audio/media/<id>` | `file://<folder>/<name>` |
+| Cover art | MediaStore, by album id | extracted from the tags, cached in the **app data** dir |
+| Tag editing | **yes** (MediaStore write-back) | **no** — the editor says so instead of pretending |
+| "Set as ringtone" | **yes** | **not offered** |
+
+Rules that hold on every platform:
+
+- The scan **never throws**. One unreadable file is skipped; it does not lose
+  the library.
+- The rows are **deterministic** (sorted by absolute path) so a rescan cannot
+  shuffle the list.
+- Spotilark **never writes into the user's music folders** — the cover cache
+  lives in the app's data directory.
+- The folder list is persisted in `app_settings` under
+  `settings.library.scanRoots` and edited in **Settings → Library → Music
+  folders**.
+- With no folder configured the library shows **"No music folders"** — an
+  honest state, not a red "Scan failed" card.
+
+### Reading the tags without a plugin
+
+`audio_metadata.dart` parses the containers in pure Dart: ID3v2.3/2.4
+(`TIT2`, `TPE1`, `TALB`, `TPE2`, `TDRC`, `TRCK`, `TCON`, `APIC`), MP4/M4A
+(`moov/udta/meta/ilst` + `mvhd` for the duration), FLAC (`STREAMINFO`,
+`VORBIS_COMMENT`, `PICTURE`) and Ogg/Opus (Vorbis comments + the last page's
+granule position). Anything unrecognised falls back to the file name
+(`"01 - Artist - Title"`), so a row is never blank.
+
 ## Row UI (from layout trees)
 - **Song row:** `iv_cover` (centerCrop, rounded) + `tv_title` (1 line, ellipsize) +
   `tv_artist` (1 line, ellipsize, weaker colour) [+ optional right-side duration].

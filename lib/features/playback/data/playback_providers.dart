@@ -6,11 +6,44 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/audio/audio_handler.dart';
+import '../../../core/audio/track_source.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/db/app_settings_store.dart';
 import '../../../core/db/database_provider.dart';
 import '../../../core/platform/system_providers.dart';
 import '../../library/data/library_providers.dart';
+
+/// Builds the URI just_audio opens for a local library row.
+///
+/// Android plays the MediaStore content URI; desktop plays the file itself
+/// through a `file://` URI built from the row's folder and file name. The
+/// same resolver is used to build the queue and to recognise the row that is
+/// currently playing, so the two can never disagree.
+final trackSourceResolverProvider = Provider<TrackSourceResolver>((ref) {
+  return defaultTrackSourceResolver();
+});
+
+/// The resolver for this platform, without a provider.
+TrackSourceResolver defaultTrackSourceResolver() {
+  if (Platform.isAndroid) return const MediaStoreTrackSourceResolver();
+  return const DesktopFileTrackSourceResolver();
+}
+
+/// The playback source of one library row, as the string the player keeps in
+/// [MediaItem.id].
+///
+/// The library rows use this to recognise the song that is playing, so it
+/// must be built by the very same resolver the queue was built with.
+String trackSourceId(WidgetRef ref, Track track) {
+  return ref
+      .read(trackSourceResolverProvider)
+      .resolve(
+        id: track.id,
+        folderPath: track.folderPath,
+        fileName: track.fileName,
+      )
+      .toString();
+}
 
 /// The single [PlaybackHandler] instance. Overridden in `main()` with the
 /// real one after `AudioService.init`.
@@ -262,7 +295,14 @@ Future<void> playTracks(
     shuffle ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none,
   );
 
-  final items = tracks.map(mediaItemForTrack).toList();
+  final items = tracks
+      .map(
+        (track) => mediaItemForTrack(
+          track,
+          resolver: ref.read(trackSourceResolverProvider),
+        ),
+      )
+      .toList();
 
   await handler.setQueueAndPlay(items, startIndex: startIndex);
 
@@ -274,11 +314,17 @@ Future<void> playTracks(
 
 /// Builds a [MediaItem] from a track row.
 ///
-/// The [MediaItem.id] is the MediaStore content URI — that's what just_audio
+/// The [MediaItem.id] is the playback source URI — the MediaStore content
+/// URI on Android, a `file://` URI on desktop. That is what just_audio
 /// actually plays, and it doubles as the stable key back to our track id.
-MediaItem mediaItemForTrack(Track track) {
+MediaItem mediaItemForTrack(Track track, {TrackSourceResolver? resolver}) {
+  final source = (resolver ?? defaultTrackSourceResolver()).resolve(
+    id: track.id,
+    folderPath: track.folderPath,
+    fileName: track.fileName,
+  );
   return MediaItem(
-    id: PlaybackHandler.sourceForTrackId(track.id).toString(),
+    id: source.toString(),
     title: track.title,
     artist: track.artist.isEmpty ? null : track.artist,
     album: track.album.isEmpty ? null : track.album,
@@ -287,7 +333,12 @@ MediaItem mediaItemForTrack(Track track) {
         : null,
     // The player's cover morph reads this back from the MediaItem; the queue
     // otherwise loses the DB's albumId by the time it reaches the shell.
-    extras: track.albumId == null ? null : {'albumId': track.albumId},
+    // `trackId` is the library row the source belongs to — the source URI
+    // itself is platform-specific and cannot be parsed back into an id.
+    extras: {
+      'trackId': track.id,
+      if (track.albumId != null) 'albumId': track.albumId,
+    },
   );
 }
 
@@ -324,7 +375,14 @@ Future<MediaItem> videoAsAudioMediaItem(WidgetRef ref, Track track) async {
   }
 
   return MediaItem(
-    id: 'content://media/external/video/media/${track.id}',
+    id: ref
+        .read(trackSourceResolverProvider)
+        .resolve(
+          id: track.id,
+          folderPath: track.folderPath,
+          fileName: track.fileName,
+        )
+        .toString(),
     title: track.title,
     artist: null,
     album: null,
@@ -357,13 +415,15 @@ Future<void> playVideoAsAudio(
 /// playback (track action sheet → Play next).
 Future<void> playNextTrack(WidgetRef ref, Track track) {
   return ref.read(audioHandlerProvider).addToQueue([
-    mediaItemForTrack(track),
+    mediaItemForTrack(track, resolver: ref.read(trackSourceResolverProvider)),
   ], playNext: true);
 }
 
 /// Appends [track] to the end of the current queue.
 Future<void> addTrackToQueue(WidgetRef ref, Track track) {
-  return ref.read(audioHandlerProvider).addToQueue([mediaItemForTrack(track)]);
+  return ref.read(audioHandlerProvider).addToQueue([
+    mediaItemForTrack(track, resolver: ref.read(trackSourceResolverProvider)),
+  ]);
 }
 
 /// Starts a single track now, replacing the queue.

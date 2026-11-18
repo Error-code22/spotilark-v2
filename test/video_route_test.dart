@@ -18,10 +18,13 @@ import 'package:spotilark/core/audio/audio_handler.dart' show PlaybackHandler;
 import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/database_provider.dart';
 import 'package:spotilark/core/router/app_router.dart';
+import 'package:spotilark/features/library/data/library_providers.dart';
 import 'package:spotilark/features/player/presentation/player_shell.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
 import 'package:spotilark/features/video/data/video_engine.dart';
 import 'package:spotilark/features/video/presentation/video_player_screen.dart';
+
+import 'support/fake_library_scanner.dart';
 
 class _FakeEngine implements VideoEngine {
   final opened = <String>[];
@@ -126,6 +129,9 @@ Map<String, Object?> _videoRow() => {
 };
 
 void _mockMediaStore(WidgetTester tester) {
+  // The MediaStore channel is Android-only; the library seam is injected
+  // instead (see the provider overrides). The channel mock stays for the
+  // cover-art calls that still go through it on Android.
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
     const MethodChannel('spotilark/media_store'),
     (call) async {
@@ -199,6 +205,11 @@ void main() {
         ProviderScope(
           overrides: [
             databaseProvider.overrideWithValue(db),
+            // The scanner is the platform seam: injecting it keeps the test
+            // hermetic on every platform (no real music folder is walked).
+            libraryScannerProvider.overrideWithValue(
+              scannerFromMaps(video: [_videoRow()]),
+            ),
             mediaItemProvider.overrideWith(
               (ref) => Stream<MediaItem?>.value(null),
             ),

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/audio/audio_handler.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../playback/data/playback_providers.dart';
 import '../data/library_providers.dart';
@@ -10,7 +9,7 @@ import 'widgets/song_tile.dart';
 import 'widgets/track_action_sheet.dart';
 
 /// Lark's two smart playlists, Favorites and Recently played (Screen-Spec
-/// §3.3/§17). This screen is shared because both are just "play this live
+/// Â§3.3/Â§17). This screen is shared because both are just "play this live
 /// list"; only the title, empty copy and accent glyph differ.
 enum SmartTrackList { favorites, recentlyPlayed }
 
@@ -124,8 +123,7 @@ class SmartTracksScreen extends ConsumerWidget {
               final track = tracks[index - 1];
               final isCurrent =
                   nowPlaying != null &&
-                  nowPlaying.id ==
-                      PlaybackHandler.sourceForTrackId(track.id).toString();
+                  nowPlaying.id == trackSourceId(ref, track);
               return SongTile.fromTrack(
                 track,
                 density: density,

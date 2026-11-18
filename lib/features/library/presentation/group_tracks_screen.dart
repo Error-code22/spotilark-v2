@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/audio/audio_handler.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../playback/data/playback_providers.dart';
@@ -109,8 +108,7 @@ class GroupTracksScreen extends ConsumerWidget {
               final track = list[index - 1];
               final isCurrent =
                   nowPlaying != null &&
-                  nowPlaying.id ==
-                      PlaybackHandler.sourceForTrackId(track.id).toString();
+                  nowPlaying.id == trackSourceId(ref, track);
 
               return SongTile.fromTrack(
                 track,

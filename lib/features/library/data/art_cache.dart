@@ -3,31 +3,34 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'album_art_source.dart';
 import 'library_providers.dart';
-import 'media_store_channel.dart';
 
 /// In-memory cache of album art / video thumbnails (M4).
 ///
 /// Memoizes the FUTURE, not just the bytes: repeated rows with the same
-/// albumId share one platform-channel call, and misses (null) are cached too
-/// so a library of art-less tracks doesn't hammer the channel on every
-/// rebuild. Deliberately simple insertion-order eviction — art is small
-/// (thumbnails are a few KB) and the cap only exists to bound a very long
-/// scroll session.
+/// albumId share one lookup, and misses (null) are cached too so a library
+/// of art-less tracks doesn't hammer the source on every rebuild.
+/// Deliberately simple insertion-order eviction — art is small (thumbnails
+/// are a few KB) and the cap only exists to bound a very long scroll
+/// session.
 class ArtCache {
-  ArtCache(this._channel, {this.maxEntries = 300});
+  ArtCache(this._source, {this.maxEntries = 300});
 
-  final MediaStoreChannel _channel;
+  /// Where the bytes come from: MediaStore on Android, the app-data cover
+  /// cache on desktop.
+  final AlbumArtSource _source;
+
   final int maxEntries;
 
   final LinkedHashMap<int, Future<Uint8List?>> _album = LinkedHashMap();
   final LinkedHashMap<int, Future<Uint8List?>> _video = LinkedHashMap();
 
   Future<Uint8List?> albumArt(int albumId) =>
-      _memo(_album, albumId, () => _channel.getAlbumArt(albumId));
+      _memo(_album, albumId, () => _source.albumArt(albumId));
 
   Future<Uint8List?> videoThumb(int videoId) =>
-      _memo(_video, videoId, () => _channel.getVideoThumb(videoId));
+      _memo(_video, videoId, () => _source.videoThumb(videoId));
 
   Future<Uint8List?> _memo(
     LinkedHashMap<int, Future<Uint8List?>> cache,
@@ -49,17 +52,21 @@ class ArtCache {
 /// App-lifetime cache (non-autoDispose: eviction is the cap's job, not the
 /// widget tree's).
 final artCacheProvider = Provider<ArtCache>((ref) {
-  return ArtCache(ref.watch(mediaStoreChannelProvider));
+  return ArtCache(ref.watch(albumArtSourceProvider));
 });
 
 /// Album cover bytes for [albumId]; null = no art (cached miss).
-final albumArtProvider =
-    FutureProvider.autoDispose.family<Uint8List?, int>((ref, albumId) {
+final albumArtProvider = FutureProvider.autoDispose.family<Uint8List?, int>((
+  ref,
+  albumId,
+) {
   return ref.watch(artCacheProvider).albumArt(albumId);
 });
 
 /// Thumbnail bytes for a video id; null = no thumb (cached miss).
-final videoThumbProvider =
-    FutureProvider.autoDispose.family<Uint8List?, int>((ref, videoId) {
+final videoThumbProvider = FutureProvider.autoDispose.family<Uint8List?, int>((
+  ref,
+  videoId,
+) {
   return ref.watch(artCacheProvider).videoThumb(videoId);
 });

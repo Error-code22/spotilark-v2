@@ -78,13 +78,20 @@ initialising. That is explicitly forbidden here.
 | Platform | Music (`just_audio`) | Video (`media_kit`) | Notification/lock screen |
 |---|---|---|---|
 | Android | ✅ ExoPlayer | ✅ | ✅ `audio_service` |
-| Windows | ✅ Media Foundation | ✅ | 🟡 partial |
-| Linux | ✅ | ✅ | 🟡 partial |
+| Windows | ✅ media_kit backend | ✅ | 🟡 partial |
+| Linux | ✅ media_kit backend | ✅ | 🟡 partial |
 | iOS/macOS | ✅ AVPlayer | ✅ | ✅ |
 | **Web** | ✅ HTML5 audio | ✅ (WASM) | ❌ not applicable |
 
 `just_audio_background` is **banned** — it fights `audio_service` over the MediaSession and is a
 known source of duplicated notifications. `audio_service` owns the session.
+
+> **Desktop backend (Session 27).** `just_audio` itself ships **no** Windows/Linux
+> implementation — the matrix above used to be optimistic. `just_audio_media_kit`
+> plugs **media_kit** (the very same libmpv the video engine already loads) into
+> `just_audio` on desktop, so there is still **ONE music engine** and **no extra
+> native binaries** to ship. `JustAudioMediaKit.ensureInitialized()` runs on
+> Windows/Linux in `main()`; Android keeps ExoPlayer.
 
 ### 2.4 State management — **Riverpod** (chosen for you)
 
@@ -106,6 +113,28 @@ Matches Lark's URI scheme (`larkplayer://...`) so deep links map 1:1. Route tabl
 1. **Android** — primary target, tested live on the real phone over ADB (`Samsung SM-A207F`)
 2. **Windows (+ Linux)** — second
 3. **Web** — later; both engines already support it, so nothing needs re-architecting
+
+#### The local library on every platform (Session 27)
+
+The library scanner is a seam (`LibraryScanner`), not a platform branch:
+
+| Platform | Scanner | Ids | Playback source | Cover art |
+|---|---|---|---|---|
+| Android | `MediaStoreLibraryScanner` (Kotlin platform channel) | MediaStore `_ID` | `content://media/external/audio/media/<id>` | MediaStore, by album id |
+| Windows / Linux | `FileSystemLibraryScanner` (pure Dart) | path hash (FNV-1a, 53-bit) | `file://<folder>/<name>` | app-data cache, written while scanning |
+| Web | not a target in v1 | — | — | — |
+
+- The desktop scanner walks the platform's default music folder plus the
+  folders the user adds in **Settings → Library → Music folders**
+  (persisted in `app_settings` under `settings.library.scanRoots`).
+- Tags are read in **pure Dart** (`audio_metadata.dart`): ID3v2, MP4 `ilst`,
+  FLAC and Ogg/Opus containers, with a file-name fallback for anything odd.
+- Spotilark **never writes into the user's music folders** — the cover cache
+  lives in the app's data directory.
+- Tag **editing** stays Android-only (MediaStore is the only place where a
+  write-back exists). On desktop the editor says so instead of pretending.
+- With no folder configured the library shows **"No music folders"** — an
+  honest state, not the red "Scan failed" card.
 
 ### 2.7 Language / toolchain
 

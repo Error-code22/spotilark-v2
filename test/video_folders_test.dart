@@ -12,8 +12,10 @@ import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/database_provider.dart';
 import 'package:spotilark/core/db/library_sort.dart';
 import 'package:spotilark/features/library/data/library_providers.dart'
-    show videoFolderSortProvider, hiddenVideoFoldersProvider;
+    show libraryScannerProvider, videoFolderSortProvider, hiddenVideoFoldersProvider;
 import 'package:spotilark/features/library/presentation/video_folders_screen.dart';
+
+import 'support/fake_library_scanner.dart';
 
 Future<AppDatabase> _seededDb() async {
   final db = AppDatabase.forTesting(NativeDatabase.memory());
@@ -47,7 +49,12 @@ void _mockThumbs(WidgetTester tester) {
 
 Future<ProviderContainer> _pump(WidgetTester tester, AppDatabase db) async {
   final container = ProviderContainer(
-    overrides: [databaseProvider.overrideWithValue(db)],
+    overrides: [
+      databaseProvider.overrideWithValue(db),
+      // The scanner is the platform seam: injecting it keeps the test
+      // hermetic on every platform (no real music folder is walked).
+      libraryScannerProvider.overrideWithValue(FakeLibraryScanner()),
+    ],
   );
 
   final router = GoRouter(

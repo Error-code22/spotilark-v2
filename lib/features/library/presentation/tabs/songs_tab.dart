@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
-import '../../../../core/audio/audio_handler.dart';
 import '../../../../core/db/app_database.dart';
 import '../../../../core/db/library_sort.dart';
 import '../../../../core/utils/format.dart';
@@ -14,7 +14,7 @@ import '../widgets/selection_bar.dart';
 import '../widgets/song_tile.dart';
 import '../widgets/track_action_sheet.dart';
 
-/// Music tab content (Lark's `SongsFragment`) — the M1 flat list, now with
+/// Music tab content (Lark's `SongsFragment`) â€” the M1 flat list, now with
 /// real cover art, the shared density, and the sort order coming from
 /// [tabSortProvider]. Body-only: the tab host owns the scaffold.
 class SongsTab extends ConsumerWidget {
@@ -26,21 +26,35 @@ class SongsTab extends ConsumerWidget {
     final tracks = ref.watch(sortedTracksProvider);
     final density = ref.watch(densityProvider);
 
-    // Scanning with nothing loaded yet — full-screen spinner.
+    // Scanning with nothing loaded yet â€” full-screen spinner.
     if (status == LibraryStatus.scanning && !tracks.hasValue) {
       return const Center(child: CircularProgressIndicator());
     }
 
-    // Permission refused — explain and offer a way out.
+    // Permission refused â€” explain and offer a way out.
     if (status == LibraryStatus.permissionDenied) {
       return LibraryMessage(
         icon: Icons.folder_off,
         title: 'Access needed',
         message:
             'Spotilark needs permission to read the music on your device. '
-            'Nothing is uploaded — the library stays on your phone.',
+            'Nothing is uploaded â€” the library stays on your phone.',
         buttonLabel: 'Grant access',
         onPressed: () => ref.read(libraryControllerProvider.notifier).rescan(),
+      );
+    }
+
+    // Desktop with no folder configured â€” say what to do instead of
+    // pretending the scan broke.
+    if (status == LibraryStatus.noFolders) {
+      return LibraryMessage(
+        icon: Icons.folder_open,
+        title: 'No music folders',
+        message:
+            'Tell Spotilark which folder holds your music and it will scan '
+            'it. Your files are never moved or copied.',
+        buttonLabel: 'Choose folder',
+        onPressed: () => context.push('/settings'),
       );
     }
 
@@ -77,37 +91,35 @@ class SongsTab extends ConsumerWidget {
           );
         }
 
-        // Tapping a song starts playback of the WHOLE list from that row —
+        // Tapping a song starts playback of the WHOLE list from that row â€”
         // so the queue is the library order, exactly like Lark.
         final nowPlaying = ref.watch(mediaItemProvider).value;
         // Only an actively-playing current row animates its wave (paused
         // transport freezes the bars).
         final playing = ref.watch(isPlayingProvider);
 
-        // M8c multi-select (§17.3): an empty selection means normal playback
+        // M8c multi-select (Â§17.3): an empty selection means normal playback
         // rows; a non-empty one swaps taps/long-presses for ticks and adds
         // the operation bar under the list.
         final selection = ref.watch(selectionProvider);
         final selecting = selection.isNotEmpty;
 
-        // The A–Z rail belongs to the alphabetised view only — grouping a
+        // The Aâ€“Z rail belongs to the alphabetised view only â€” grouping a
         // "Most played" / "Artist" sort by title letter would lie about the
         // order, so those keep the plain list.
         final sort =
             ref.watch(tabSortProvider.select((s) => s[LibraryTab.music])) ??
             LibrarySort.aToZ;
 
-        // `playTracks` needs the row's index in the FULL list, but the A–Z
-        // view renders per-section — look it up instead of trusting the
+        // `playTracks` needs the row's index in the FULL list, but the Aâ€“Z
+        // view renders per-section â€” look it up instead of trusting the
         // section's local index.
         final indexById = {for (var i = 0; i < list.length; i++) list[i].id: i};
 
         Widget row(BuildContext context, Track track) {
           final index = indexById[track.id] ?? 0;
           final isCurrent =
-              nowPlaying != null &&
-              nowPlaying.id ==
-                  PlaybackHandler.sourceForTrackId(track.id).toString();
+              nowPlaying != null && nowPlaying.id == trackSourceId(ref, track);
           final isSelected = selection.contains(track.id);
 
           void toggle() =>
@@ -150,7 +162,7 @@ class SongsTab extends ConsumerWidget {
 
         final padding = EdgeInsets.only(
           // The shell injects +minibarHeight into bottom padding while a
-          // track is loaded (static, so no per-frame rebuilds) — honour it
+          // track is loaded (static, so no per-frame rebuilds) â€” honour it
           // so the last row never hides under the minibar.
           bottom: MediaQuery.paddingOf(context).bottom + 16,
         );

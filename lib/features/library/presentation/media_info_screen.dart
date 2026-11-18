@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -238,6 +240,11 @@ class _TagEditorSheetState extends ConsumerState<_TagEditorSheet> {
                   'other apps can only be changed by their owner.'
             : (e.message ?? 'Android rejected the edit.');
       });
+    } on UnsupportedError catch (e) {
+      // Desktop: there is no MediaStore to write back to, and the files on
+      // disk are the user's — Spotilark says so instead of faking an edit.
+      if (!mounted) return;
+      setState(() => _error = e.message ?? 'Editing tags is not supported.');
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = 'Could not save the tags: $e');
@@ -271,8 +278,12 @@ class _TagEditorSheetState extends ConsumerState<_TagEditorSheet> {
               ),
               const SizedBox(height: 4),
               Text(
-                'These fields are stored in Android MediaStore. '
-                'The audio file itself is not rewritten.',
+                Platform.isAndroid
+                    ? 'These fields are stored in Android MediaStore. '
+                          'The audio file itself is not rewritten.'
+                    : 'Tag editing is not available on desktop — your '
+                          'files are read-only here. Use your music player '
+                          'or a tagger to change them.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                 ),

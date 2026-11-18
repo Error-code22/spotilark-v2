@@ -1,73 +1,18 @@
-import 'package:flutter/services.dart';
-
-/// One row as reported by the Android MediaStore scanner
-/// (`android/app/.../MainActivity.kt`). Nullable everywhere except [id],
-/// because MediaStore metadata is frequently incomplete for odd files.
-class ScannedTrack {
-  const ScannedTrack({
-    required this.id,
-    this.title,
-    this.artist,
-    this.album,
-    this.albumId,
-    this.durationMs,
-    this.trackNumber,
-    this.year,
-    this.sizeBytes,
-    this.dateAddedSec,
-    this.dateModifiedSec,
-    this.mimeType,
-    this.bitrate,
-    this.folderPath,
-    this.fileName,
-    this.isHidden,
-  });
-
-  final int id;
-  final String? title;
-  final String? artist;
-  final String? album;
-  final int? albumId;
-  final int? durationMs;
-  final int? trackNumber;
-  final int? year;
-  final int? sizeBytes;
-  final int? dateAddedSec;
-  final int? dateModifiedSec;
-  final String? mimeType;
-  final int? bitrate;
-  final String? folderPath;
-  final String? fileName;
-  final bool? isHidden;
-
-  /// Platform channels deliver `Map<Object?, Object?>` — cast every field
-  /// explicitly rather than trusting the shape.
-  factory ScannedTrack.fromPlatform(Map<Object?, Object?> m) {
-    return ScannedTrack(
-      id: m['id'] as int,
-      title: m['title'] as String?,
-      artist: m['artist'] as String?,
-      album: m['album'] as String?,
-      albumId: m['albumId'] as int?,
-      durationMs: m['durationMs'] as int?,
-      trackNumber: m['trackNumber'] as int?,
-      year: m['year'] as int?,
-      sizeBytes: m['sizeBytes'] as int?,
-      dateAddedSec: m['dateAddedSec'] as int?,
-      dateModifiedSec: m['dateModifiedSec'] as int?,
-      mimeType: m['mimeType'] as String?,
-      bitrate: m['bitrate'] as int?,
-      folderPath: m['folderPath'] as String?,
-      fileName: m['fileName'] as String?,
-      isHidden: m['isHidden'] as bool?,
-    );
-  }
-}
-
-/// Thin typed wrapper over the `spotilark/media_store` MethodChannel.
+/// Android's MediaStore access: the platform channel and the [LibraryScanner]
+/// built on top of it.
 ///
 /// All Android-specific work lives in Kotlin (PLAN.md §2.7: platform code
 /// only where unavoidable — a MediaStore scan cannot be done in Dart).
+library;
+
+import 'package:flutter/services.dart';
+
+import 'library_scan_models.dart';
+import 'library_scanner.dart';
+
+export 'library_scan_models.dart';
+
+/// Thin typed wrapper over the `spotilark/media_store` MethodChannel.
 class MediaStoreChannel {
   static const MethodChannel _channel = MethodChannel('spotilark/media_store');
 
@@ -165,44 +110,28 @@ class MediaStoreChannel {
   }
 }
 
-/// One video row from [MediaStoreChannel.scanVideo].
-class ScannedVideo {
-  const ScannedVideo({
-    required this.id,
-    this.title,
-    this.durationMs,
-    this.sizeBytes,
-    this.dateAddedSec,
-    this.dateModifiedSec,
-    this.mimeType,
-    this.folderPath,
-    this.fileName,
-    this.isHidden,
-  });
+/// The Android implementation of [LibraryScanner]: MediaStore through the
+/// platform channel.
+class MediaStoreLibraryScanner implements LibraryScanner {
+  MediaStoreLibraryScanner(this._channel);
 
-  final int id;
-  final String? title;
-  final int? durationMs;
-  final int? sizeBytes;
-  final int? dateAddedSec;
-  final int? dateModifiedSec;
-  final String? mimeType;
-  final String? folderPath;
-  final String? fileName;
-  final bool? isHidden;
+  final MediaStoreChannel _channel;
 
-  factory ScannedVideo.fromPlatform(Map<Object?, Object?> m) {
-    return ScannedVideo(
-      id: m['id'] as int,
-      title: m['title'] as String?,
-      durationMs: m['durationMs'] as int?,
-      sizeBytes: m['sizeBytes'] as int?,
-      dateAddedSec: m['dateAddedSec'] as int?,
-      dateModifiedSec: m['dateModifiedSec'] as int?,
-      mimeType: m['mimeType'] as String?,
-      folderPath: m['folderPath'] as String?,
-      fileName: m['fileName'] as String?,
-      isHidden: m['isHidden'] as bool?,
-    );
-  }
+  @override
+  Future<bool> hasAudioPermission() => _channel.hasAudioPermission();
+
+  @override
+  Future<bool> requestAudioPermission() => _channel.requestAudioPermission();
+
+  @override
+  Future<List<ScannedTrack>> scanAudio() => _channel.scanAudio();
+
+  @override
+  Future<bool> hasVideoPermission() => _channel.hasVideoPermission();
+
+  @override
+  Future<bool> requestVideoPermission() => _channel.requestVideoPermission();
+
+  @override
+  Future<List<ScannedVideo>> scanVideo() => _channel.scanVideo();
 }

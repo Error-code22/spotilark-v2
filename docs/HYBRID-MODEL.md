@@ -178,6 +178,40 @@ None of the three is built yet.
 
 ## 6. Playback pipelines
 
+### 6.0 Local audio: one engine, two source URIs
+
+The local library is one library on every platform. Only the **source URI**
+and the **id behind it** differ, and both are produced by one seam:
+
+```
+local track row
+  → TrackSourceResolver.resolve(id, folderPath, fileName)
+  → MediaItem(id: <the source URI>, extras['trackId': <the library id>])
+  → PlaybackHandler.setQueueAndPlay
+```
+
+| | Android | Desktop (Windows/Linux) |
+|---|---|---|
+| Source URI | `content://media/external/audio/media/<id>` | `file://<folder>/<name>` |
+| Library id | MediaStore `_ID` | path hash (FNV-1a, 53-bit) |
+| Engine | just_audio / ExoPlayer | just_audio / **media_kit** (`just_audio_media_kit`) |
+
+- `just_audio` has **no** Windows/Linux backend of its own.
+  `just_audio_media_kit` plugs media_kit into just_audio on desktop, so there
+  is still exactly **one** music engine and **no extra native binaries** — the
+  libmpv the video engine already loads does the work.
+- The library id travels in `MediaItem.extras['trackId']`, **not** parsed out
+  of the URI: a `file://` URI ends in the file NAME, so it cannot be parsed
+  back into an id. The URI is still parsed as a fallback for items built
+  before this existed.
+- Every "is this the song that is playing?" check in the UI goes through
+  `trackSourceId(ref, track)`, so the check and the queue can never disagree.
+- The **scan** is a seam too (`LibraryScanner`): MediaStore on Android, a
+  pure-Dart folder walker on desktop. See `docs/M1-library-design.md`.
+- Desktop cover art comes from the **app data** cache the scanner filled
+  while reading the tags; Spotilark never writes into the user's music
+  folders.
+
 ### 6.1 Audio (just_audio)
 
 ```
@@ -768,13 +802,21 @@ Legend: **Shipped** = in the code and tested; **Partial** = some path works;
 | Wi-Fi-only / offline-mode constraints | **Not built** | planned in §5 |
 | Favorites/stats/media-info for online | **Not built** | online items are not library rows |
 | Playlist re-sync | **Not built** | manual re-import only |
+| Desktop local library (scan, tags, `file://` playback, cover cache) | **Shipped** (code) — device pass pending | `file_system_scanner.dart`, `audio_metadata.dart`, `track_source.dart`, `scan_roots.dart` |
+| Desktop music-folder picker | **Partial** — typed path, no native picker | `scan_folders_sheet.dart` (a native picker can be swapped in later) |
+| Linux build target | **Not built** | no `linux/` runner folder in the repo; the shared code is ready |
 
 ---
 
-## 11. What ships today (2026-11-17)
+## 11. What ships today (2026-11-18)
 
 - One library, unified search: local rows instantly, YouTube rows inline after a
   450 ms debounce.
+- **The local library works on Windows and Linux too**: the app scans the
+  default music folder plus the folders you add in Settings → Library → Music
+  folders, reads the tags in pure Dart, plays the files through a `file://`
+  URI and shows the cover art from an app-data cache. Android is unchanged
+  (MediaStore). Tag editing and "Set as ringtone" remain Android-only.
 - YouTube audio playback from search; one track replaces the queue.
 - Mixed local/YouTube playlists, YouTube import, progressive playback, and
   skip-with-snackbar.

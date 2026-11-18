@@ -1869,8 +1869,8 @@ track change and rotation; report any remaining reset or layout issue.
 pill with a quiet track) instead of sitting flush on the border, and it stops
 before the transport cluster (right inset 190 dp) so it no longer runs under the
 buttons. The expanded player's transport row now follows the reference player:
-`[like] [-10 s] [previous] [play] [next] [+10 s]` � 68 dp centre button with an
-accent glow, �10 s jumps clamped to the track from the live engine clock.
+`[like] [-10 s] [previous] [play] [next] [+10 s]` � 68 dp centre button with an
+accent glow, �10 s jumps clamped to the track from the live engine clock.
 `FullControls` became a `ConsumerWidget` so the jumps read the ticker/duration
 without rebuilding on the 4 Hz tick, and the row is wrapped in a scale-down
 `FittedBox` so six 4 Hz-free controls still fit a 320 dp phone.
@@ -1890,7 +1890,7 @@ gestures; then the signed build.
 
 ## 2026-10-24 - Session 40: Mini line spans the sheet; mini ring removed
 
-**Built:** The minibar line was too short after session 39 � it now copies the
+**Built:** The minibar line was too short after session 39 � it now copies the
 reference player's mini transport and runs the full sheet width (left 64 = the
 cover's right edge, right 12 = the sheet's own padding), passing above the button
 glyphs instead of stopping before the cluster. The progress ring around the mini
@@ -1979,3 +1979,68 @@ sessions do not casually restyle it.
 **Checks:** Comment/docs only, no code change.
 
 **Next:** Rework the expanded (full) now-playing surface - scoping with the user.
+
+---
+
+## 2026-11-18 — Session 46: the desktop library is real (Windows/Linux scan + playback)
+
+**Built:**
+- The library scanner is now a seam (`LibraryScanner`) with two implementations:
+  `MediaStoreLibraryScanner` (Android) and `FileSystemLibraryScanner` (pure Dart,
+  Windows/Linux). The repository, the drift mapping and the UI never branch on
+  the platform — only the scanner behind the interface does.
+- The desktop scanner walks the platform's default music folder (incl. the
+  OneDrive `Music` redirect on Windows, XDG on Linux) plus the folders the user
+  adds in **Settings → Library → Music folders**. The list is persisted in
+  `app_settings` under `settings.library.scanRoots`.
+- Pure-Dart tag reading (`audio_metadata.dart`): ID3v2.3/2.4, MP4 `ilst`, FLAC
+  and Ogg/Opus containers, with a file-name fallback for anything odd. No new
+  package, no native plugin, no rebuild.
+- Desktop playback: `file://` URIs built from the row's folder + file name
+  (`TrackSourceResolver`), and the library id travels in
+  `MediaItem.extras['trackId']` because a file URI ends in the file NAME and
+  cannot be parsed back into an id.
+- Cover art on desktop is extracted from the tags and cached in the **app data**
+  directory (`<app support>/album_art/`). Spotilark never writes into the
+  user's music folders.
+- `just_audio` has no Windows/Linux backend, so `just_audio_media_kit` plugs
+  media_kit (the libmpv the video engine already loads) into `just_audio` on
+  desktop — still ONE music engine, and no extra native binaries to ship.
+- The red **"Scan failed"** card on desktop is gone. With no folder configured
+  the library shows **"No music folders"** and points at Settings. Tag editing
+  is Android-only and says so; "Set as ringtone" is Android-only too.
+
+**Decisions:**
+- Desktop track ids are a **path hash** (FNV-1a, masked to 53 bits) because
+  MediaStore ids do not exist off Android — the same file must keep its id
+  across rescans for favourites, play counts and resume points to survive.
+- Desktop album ids are a hash of `"<albumArtist>\0<album>"`, falling back to
+  the containing folder name, so one album = one cover.
+- The folder picker is a **typed-path dialog**, not a native picker:
+  `file_selector` is not in the local pub cache and adding it would mean a
+  native rebuild. A native picker can be swapped in later without changing the
+  seam.
+
+**Learned:**
+- `Uri.file` is the only safe way to build a `file://` URI — hand-rolled
+  percent-encoding breaks on Windows drive letters. `package:path`'s `join` is
+  platform-aware and matches the scanner's `dirname`/`basename`, so the two
+  always agree.
+- `Uri.file('justfile.mp3')` (no folder) is a *relative* URI with no scheme.
+  The library always has a folder, so the degenerate case only needs to not
+  throw.
+
+**Blocked on:**
+- No `linux/` runner folder in the repo — the shared Linux code is ready but
+  there is no Linux build target yet.
+- On-device verification: the user runs `flutter run -d windows` (and Android).
+
+**Checks:** `flutter analyze` — 0 errors, 0 warnings (the 103 remaining items are
+the repo's baseline `material.dart` deprecation infos). Full `flutter test`:
+442/442, including 31 `audio_metadata_test` cases over hand-built ID3v2.3/2.4,
+MP4-tail, FLAC, Ogg/Opus and raw-MPEG fixtures, the 12 `file_system_scanner_test`
+cases and the 22 `desktop_library_test` wiring cases.
+
+**Next:** run `flutter run -d windows`, confirm the scan finds the music, that
+`file://` playback works, that covers show up, and that the Music-folders sheet
+adds and removes a folder.

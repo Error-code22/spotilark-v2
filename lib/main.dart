@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'core/audio/audio_handler.dart';
@@ -33,9 +34,17 @@ Future<void> main(List<String> args) async {
     debugPrint('Env config not loaded: $e');
   }
 
-  // M7: libmpv loader for the video engine (music stays on just_audio —
+  // M7: libmpv loader for the video engine (music stays on just_audio -
   // PLAN §2.3 one engine per media kind).
   MediaKit.ensureInitialized();
+
+  // just_audio ships no Windows/Linux implementation of its own. media_kit
+  // provides one — the very same libmpv the video engine already loads — so
+  // the desktop build keeps ONE audio engine (PLAN.md §2.3) and needs no
+  // extra native binaries. Android keeps its own ExoPlayer backend.
+  if (Platform.isWindows || Platform.isLinux) {
+    JustAudioMediaKit.ensureInitialized();
+  }
 
   // One DB instance, created before the handler so play counting (M4) can
   // land in drift without the audio layer knowing about the database.

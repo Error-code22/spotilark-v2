@@ -35,23 +35,25 @@ void main() {
   ];
 
   test('minimum duration excludes short audio until it is lowered', () async {
-    final repo = LibraryRepository(db, _FakeMediaStore(rows));
+    final repo = LibraryRepository(
+      db,
+      MediaStoreLibraryScanner(_FakeMediaStore(rows)),
+    );
 
     expect(await repo.rescan(), ScanOutcome.success);
     expect((await db.watchTracks().first).map((t) => t.id), [1, 2, 3]);
 
     expect(await repo.rescan(minAudioDurationMs: 30000), ScanOutcome.success);
-    expect(
-      (await db.watchTracks().first).map((t) => t.id),
-      [2, 3],
-      reason: 'unknown durations are kept, short audio is excluded',
-    );
+    expect((await db.watchTracks().first).map((t) => t.id), [
+      2,
+      3,
+    ], reason: 'unknown durations are kept, short audio is excluded');
 
     expect(await repo.rescan(), ScanOutcome.success);
-    expect(
-      (await db.watchTracks().first).map((t) => t.id),
-      [1, 2, 3],
-      reason: 'files stay on the device and return after a rescan',
-    );
+    expect((await db.watchTracks().first).map((t) => t.id), [
+      1,
+      2,
+      3,
+    ], reason: 'files stay on the device and return after a rescan');
   });
 }

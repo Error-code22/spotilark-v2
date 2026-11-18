@@ -118,8 +118,10 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   /// MediaStore content URI built by the caller from a track id. This is what
   /// just_audio actually plays, and it doubles as the MediaItem.id.
-  static Uri sourceForTrackId(int id) =>
-      Uri.parse('content://media/external/audio/media/$id');
+  ///
+  /// The URI itself is platform-specific (a content URI on Android, a file
+  /// URI on desktop), so it is built by `TrackSourceResolver` — see
+  /// `core/audio/track_source.dart`.
 
   /// Sets the whole queue and starts playback from [startIndex].
   ///
@@ -404,7 +406,7 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     final index = _listenIndex;
     final items = queue.value;
     if (index == null || index < 0 || index >= items.length) return;
-    final id = int.tryParse(Uri.parse(items[index].id).pathSegments.last);
+    final id = _trackIdOf(items[index]);
     if (id != null) _onListened?.call(id, pending);
   }
 
@@ -427,7 +429,21 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   int? _progressTrackId;
   Duration? _lastProgressSaved;
 
+  /// The library track id behind a queue item.
+  ///
+  /// The id travels in `extras['trackId']` because the source URI is
+  /// platform-specific: a content URI ends in the numeric MediaStore id on
+  /// Android, but a desktop `file://` URI ends in the file NAME, so the URI
+  /// cannot be parsed for the id. The URI is still parsed as a fallback for
+  /// items built before this existed.
   static int? _trackIdOf(MediaItem item) {
+    final extras = item.extras;
+    final raw = extras?['trackId'];
+    if (raw is int) return raw;
+    if (raw is String) {
+      final parsed = int.tryParse(raw);
+      if (parsed != null) return parsed;
+    }
     final segments = Uri.tryParse(item.id)?.pathSegments;
     if (segments == null || segments.isEmpty) return null;
     return int.tryParse(segments.last);
@@ -627,7 +643,7 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     // that queue edits shift indices without changing the song. Replays of the
     // same track don't recount — a deliberate v1 simplification vs Lark's
     // counter (M4 design §2).
-    final id = int.tryParse(Uri.parse(items[index].id).pathSegments.last);
+    final id = _trackIdOf(items[index]);
     if (id != null && id != _lastCountedTrackId) {
       _lastCountedTrackId = id;
       _onTrackStarted?.call(id);

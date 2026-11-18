@@ -1,10 +1,9 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/audio/audio_handler.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/db/library_sort.dart';
 import '../../../core/platform/system_providers.dart';
@@ -21,7 +20,7 @@ import 'widgets/playlist_dialogs.dart';
 import 'widgets/song_tile.dart';
 import 'widgets/track_action_sheet.dart';
 
-/// Playlist detail (Lark's `LocalPlaylistFragment`, Screen-Spec §17.1):
+/// Playlist detail (Lark's `LocalPlaylistFragment`, Screen-Spec Â§17.1):
 /// app bar = back + name + arrange/more menu, then the header card (cover +
 /// name + count + Play all + Shuffle) and the members as SongTiles.
 ///
@@ -113,7 +112,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                         context,
                         playlistId: widget.playlistId,
                         name: playlist.name,
-                        // The row is gone — don't strand a "not found" screen
+                        // The row is gone â€” don't strand a "not found" screen
                         // on the stack.
                         onDeleted: () {
                           if (context.mounted) context.pop();
@@ -351,7 +350,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     if (playingId == null) return false;
     final track = entry.track;
     if (track != null) {
-      return playingId == PlaybackHandler.sourceForTrackId(track.id).toString();
+      return playingId == trackSourceId(ref, track);
     }
     return playingId == 'youtube:${entry.videoId}';
   }
@@ -570,9 +569,9 @@ class _PlaylistHeader extends StatelessWidget {
 
 enum _PlaylistAction { cover, rename, add, delete }
 
-/// Add-songs screen (Lark's `fragment_add_songs`, Screen-Spec §17.1):
+/// Add-songs screen (Lark's `fragment_add_songs`, Screen-Spec Â§17.1):
 /// toolbar + every library song with a tick box + the bottom "Add" button.
-/// Already-member tracks may be ticked again — the insert dedupes, so the
+/// Already-member tracks may be ticked again â€” the insert dedupes, so the
 /// worst case is a no-op (Lark behaves the same).
 class PlaylistAddSongsScreen extends ConsumerStatefulWidget {
   const PlaylistAddSongsScreen({super.key, required this.playlistId});

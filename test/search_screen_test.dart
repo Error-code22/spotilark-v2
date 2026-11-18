@@ -24,7 +24,7 @@ import 'package:spotilark/features/streaming/stream_resolver.dart';
 import 'dart:io';
 
 import 'package:spotilark/features/library/data/library_providers.dart'
-    show playlistControllerProvider, PlaylistController;
+    show libraryScannerProvider, playlistControllerProvider, PlaylistController;
 import 'package:spotilark/features/streaming/media_availability.dart'
     show OnlineStatusController, OnlineStatus, onlineStatusProvider;
 import 'package:spotilark/features/streaming/online_playlist.dart';
@@ -35,6 +35,8 @@ import 'package:spotilark/features/streaming/streaming_providers.dart'
         streamResolverProvider,
         onlinePlaylistImporterProvider,
         spotifyPlaylistImporterProvider;
+
+import 'support/fake_library_scanner.dart';
 
 late AppDatabase db;
 late _FakeHandler _handler;
@@ -180,6 +182,18 @@ Future<void> _pumpApp(WidgetTester tester, AppDatabase seeded) async {
     ProviderScope(
       overrides: [
         databaseProvider.overrideWithValue(seeded),
+        // The scanner is the platform seam: injecting it keeps the test
+        // hermetic on every platform (no real music folder is walked).
+        libraryScannerProvider.overrideWithValue(
+          scannerFromMaps(
+            audio: [
+              _row(1, 'Bohemian Rhapsody', 'Queen', 'Jazz', 11),
+              _row(2, 'Dancing Queen', 'ABBA', 'Gold', 22),
+              _row(3, 'Killer Queen', 'Queen', 'Sheer Heart Attack', 33),
+            ],
+            videoPermission: false,
+          ),
+        ),
         audioHandlerProvider.overrideWithValue(_handler),
         mediaItemProvider.overrideWith((ref) => Stream<MediaItem?>.value(null)),
         playbackStateProvider.overrideWith(

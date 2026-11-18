@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/audio/audio_handler.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
@@ -25,7 +24,7 @@ import '../../video/presentation/video_player_screen.dart';
 import '../../streaming/streaming_providers.dart';
 import '../data/song_search.dart';
 
-/// M8f local search + M2 online discovery — unified hybrid screen.
+/// M8f local search + M2 online discovery â€” unified hybrid screen.
 ///
 /// One query field. Local results render instantly; YouTube searches are
 /// debounced (450 ms, min 2 chars) and appear inline below the library
@@ -155,7 +154,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           keyboardType: TextInputType.url,
           textInputAction: TextInputAction.go,
           decoration: const InputDecoration(
-            hintText: 'https://youtu.be/… or an 11-character id',
+            hintText: 'https://youtu.be/â€¦ or an 11-character id',
           ),
           onSubmitted: (value) => Navigator.of(dialogContext).pop(value.trim()),
         ),
@@ -208,7 +207,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           textInputAction: TextInputAction.go,
           decoration: const InputDecoration(
             hintText:
-                'https://open.spotify.com/playlist/… or youtube.com/playlist?list=…',
+                'https://open.spotify.com/playlist/â€¦ or youtube.com/playlist?list=â€¦',
           ),
           onSubmitted: (value) => Navigator.of(dialogContext).pop(value.trim()),
         ),
@@ -304,7 +303,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           autofocus: true,
           textInputAction: TextInputAction.search,
           decoration: const InputDecoration(
-            hintText: 'Songs, artists, albums — or YouTube',
+            hintText: 'Songs, artists, albums â€” or YouTube',
             border: InputBorder.none,
           ),
           onChanged: _onQueryChanged,
@@ -345,7 +344,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 icon: Icons.error_outline,
                 title: 'Library unavailable',
                 message:
-                    'The library is still loading — try again in a moment.',
+                    'The library is still loading â€” try again in a moment.',
               ),
               data: (allTracks) => _buildResults(allTracks),
             ),
@@ -361,7 +360,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       return const _SearchMessage(
         icon: Icons.search,
         title: 'Search everything',
-        message: 'Your library instantly — YouTube when you pause typing.',
+        message: 'Your library instantly â€” YouTube when you pause typing.',
       );
     }
 
@@ -412,8 +411,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               final track = localResults[index];
               final isCurrent =
                   nowPlaying != null &&
-                  nowPlaying.id ==
-                      PlaybackHandler.sourceForTrackId(track.id).toString();
+                  nowPlaying.id == trackSourceId(ref, track);
               return SongTile.fromTrack(
                 track,
                 density: density,
@@ -580,7 +578,7 @@ class _OnlineTrackTile extends StatelessWidget {
     final subtitle = [
       if (track.uploader.isNotEmpty) track.uploader,
       if (duration.isNotEmpty) duration,
-    ].join(' · ');
+    ].join(' Â· ');
 
     final thumbnail = Container(
       width: 64,

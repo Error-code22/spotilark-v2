@@ -17,9 +17,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/database_provider.dart';
+import 'package:spotilark/features/library/data/library_providers.dart';
 import 'package:spotilark/features/library/presentation/tabs/songs_tab.dart';
 import 'package:spotilark/features/library/presentation/widgets/song_tile.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
+
+import 'support/fake_library_scanner.dart';
 
 /// Stubs the two providers that reach for the (absent) audio handler, so the
 /// screen renders without a real AudioService.
@@ -94,6 +97,9 @@ void main() {
       ProviderScope(
         overrides: [
           databaseProvider.overrideWithValue(db),
+          // The scanner is the platform seam: injecting it keeps the test
+          // hermetic on every platform (no real music folder is walked).
+          libraryScannerProvider.overrideWithValue(FakeLibraryScanner()),
           ..._audioStubs(),
         ],
         child: const MaterialApp(
@@ -118,6 +124,9 @@ void main() {
       ProviderScope(
         overrides: [
           databaseProvider.overrideWithValue(db),
+          // The scanner is the platform seam: injecting it keeps the test
+          // hermetic on every platform (no real music folder is walked).
+          libraryScannerProvider.overrideWithValue(FakeLibraryScanner()),
           ..._audioStubs(),
         ],
         child: const MaterialApp(

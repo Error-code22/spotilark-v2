@@ -1,0 +1,70 @@
+/// Where cover art comes from.
+///
+/// Android serves it from MediaStore; desktop reads the app-data cache the
+/// filesystem scanner filled while it walked the folders. Both sources treat
+/// a missing cover as a normal miss — they never throw, because a cover is a
+/// nicety and must not take a screen down.
+library;
+
+import 'dart:typed_data';
+
+import 'album_art_cache.dart';
+import 'media_store_channel.dart';
+
+/// Where cover art comes from.
+abstract interface class AlbumArtSource {
+  /// The cover bytes of [albumId], or null when there is none.
+  Future<Uint8List?> albumArt(int albumId);
+
+  /// The thumbnail bytes of [videoId], or null when there is none.
+  Future<Uint8List?> videoThumb(int videoId);
+}
+
+/// Android: MediaStore.
+class MediaStoreAlbumArtSource implements AlbumArtSource {
+  MediaStoreAlbumArtSource(this._channel);
+
+  final MediaStoreChannel _channel;
+
+  @override
+  Future<Uint8List?> albumArt(int albumId) async {
+    try {
+      return await _channel.getAlbumArt(albumId);
+    } catch (_) {
+      // A dead platform channel is a miss, not a crash.
+      return null;
+    }
+  }
+
+  @override
+  Future<Uint8List?> videoThumb(int videoId) async {
+    try {
+      return await _channel.getVideoThumb(videoId);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Desktop: the app-data cover cache written by the filesystem scanner.
+class CachedAlbumArtSource implements AlbumArtSource {
+  CachedAlbumArtSource(this._cache);
+
+  final AlbumArtCache _cache;
+
+  @override
+  Future<Uint8List?> albumArt(int albumId) async {
+    try {
+      return await _cache.read(albumId);
+    } catch (_) {
+      // An unreadable cache file is a miss, not a crash.
+      return null;
+    }
+  }
+
+  @override
+  Future<Uint8List?> videoThumb(int videoId) async {
+    // Desktop has no MediaStore video thumbnails.
+    return null;
+  }
+}

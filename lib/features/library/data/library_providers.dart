@@ -1,6 +1,9 @@
 import 'dart:convert';
 
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../../../core/db/app_database.dart';
 import '../../../../core/db/app_settings_store.dart';
@@ -9,27 +12,87 @@ import '../../../../core/db/library_sort.dart';
 import '../../streaming/online_playlist.dart';
 import '../../streaming/online_search.dart';
 import '../../streaming/stream_models.dart';
+import 'album_art_cache.dart';
+import 'album_art_source.dart';
+import 'file_system_scanner.dart';
 import 'library_repository.dart';
+import 'library_scanner.dart';
 import 'media_store_channel.dart';
+import 'scan_roots.dart';
 
 /// The one place the platform channel is constructed.
 final mediaStoreChannelProvider = Provider<MediaStoreChannel>((ref) {
   return MediaStoreChannel();
 });
 
-/// Repository = DB + channel, both injected from providers so tests can
+/// The cover-art cache, kept in the app's data directory.
+///
+/// The bytes live next to the database, never next to the music: Spotilark
+/// never writes into the user's library folders.
+final albumArtCacheProvider = Provider<AlbumArtCache>((ref) {
+  return AlbumArtCache.lazy(() async {
+    final root = await getApplicationSupportDirectory();
+    return Directory(AlbumArtCache.folderNameIn(root.path));
+  });
+});
+
+/// The scanner for this platform.
+///
+/// Android reads MediaStore through the platform channel; every other
+/// platform walks the folders in [scanRootsProvider] with the pure-Dart
+/// filesystem scanner. The rest of the app never branches on the platform.
+final libraryScannerProvider = Provider<LibraryScanner>((ref) {
+  if (Platform.isAndroid) {
+    return MediaStoreLibraryScanner(ref.watch(mediaStoreChannelProvider));
+  }
+  return FileSystemLibraryScanner(
+    roots: ref.watch(scanRootsProvider),
+    artCache: ref.watch(albumArtCacheProvider),
+  );
+});
+
+/// Where cover art comes from.
+///
+/// Android serves it from MediaStore; desktop reads the app-data cache the
+/// filesystem scanner filled while it walked the folders.
+final albumArtSourceProvider = Provider<AlbumArtSource>((ref) {
+  if (Platform.isAndroid) {
+    return MediaStoreAlbumArtSource(ref.watch(mediaStoreChannelProvider));
+  }
+  return CachedAlbumArtSource(ref.watch(albumArtCacheProvider));
+});
+
+/// Repository = DB + scanner, both injected from providers so tests can
 /// override either one.
 final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
   return LibraryRepository(
     ref.watch(databaseProvider),
-    ref.watch(mediaStoreChannelProvider),
+    ref.watch(libraryScannerProvider),
+    // MediaStore is Android-only: on desktop there is nowhere to write tag
+    // edits back to, and the repository says so instead of pretending.
+    mediaStore: Platform.isAndroid
+        ? ref.watch(mediaStoreChannelProvider)
+        : null,
+    rootsAvailable: Platform.isAndroid
+        ? null
+        : () => ref.read(scanRootsProvider).isNotEmpty,
   );
 });
 
 /// What the library screen is currently doing — scan in progress, needs
 /// permission, etc. Kept separate from the track stream so a scan never
 /// blanks the list the user is already reading.
-enum LibraryStatus { idle, scanning, permissionDenied, empty, error }
+enum LibraryStatus {
+  idle,
+  scanning,
+  permissionDenied,
+  empty,
+
+  /// Desktop with no folder configured to scan.
+  noFolders,
+
+  error,
+}
 
 class LibraryController extends Notifier<LibraryStatus> {
   @override
@@ -50,6 +113,7 @@ class LibraryController extends Notifier<LibraryStatus> {
       state = switch (outcome) {
         ScanOutcome.success => LibraryStatus.idle,
         ScanOutcome.empty => LibraryStatus.empty,
+        ScanOutcome.noRoots => LibraryStatus.noFolders,
         ScanOutcome.permissionDenied => LibraryStatus.permissionDenied,
         ScanOutcome.error => LibraryStatus.error,
       };
@@ -388,9 +452,9 @@ class HiddenVideoFoldersController extends Notifier<Set<String>> {
     state = next;
     final sorted = next.toList()..sort();
     try {
-      AppSettingsStore(ref.read(databaseProvider))
-          .set(key, jsonEncode(sorted))
-          .catchError((_) {});
+      AppSettingsStore(
+        ref.read(databaseProvider),
+      ).set(key, jsonEncode(sorted)).catchError((_) {});
     } catch (_) {
       // In-memory choice still applies for this session.
     }
@@ -428,9 +492,9 @@ class VideoQualityController extends Notifier<VideoQuality> {
   void set(VideoQuality quality) {
     state = quality;
     try {
-      AppSettingsStore(ref.read(databaseProvider))
-          .set(key, quality.name)
-          .catchError((_) {});
+      AppSettingsStore(
+        ref.read(databaseProvider),
+      ).set(key, quality.name).catchError((_) {});
     } catch (_) {
       // In-memory choice still applies for this session.
     }
@@ -594,14 +658,15 @@ class PlaylistController {
   Future<bool?> addOnlineTrack(int playlistId, OnlineTrack track) async {
     try {
       return await _repo.addPlaylistEntries(playlistId, [
-        PlaylistEntryDraft.online(
-          videoId: track.videoId,
-          title: track.title,
-          uploader: track.uploader,
-          durationMs: track.duration.inMilliseconds,
-          thumbnailUrl: track.thumbnailUrl,
-        ),
-      ]) > 0;
+            PlaylistEntryDraft.online(
+              videoId: track.videoId,
+              title: track.title,
+              uploader: track.uploader,
+              durationMs: track.duration.inMilliseconds,
+              thumbnailUrl: track.thumbnailUrl,
+            ),
+          ]) >
+          0;
     } catch (_) {
       return null;
     }
@@ -623,10 +688,7 @@ class PlaylistController {
     }
   }
 
-  Future<void> reorderEntries(
-    int playlistId,
-    List<int> orderedEntryIds,
-  ) async {
+  Future<void> reorderEntries(int playlistId, List<int> orderedEntryIds) async {
     try {
       await _repo.reorderPlaylistEntries(playlistId, orderedEntryIds);
     } catch (_) {

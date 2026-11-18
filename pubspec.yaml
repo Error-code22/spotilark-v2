@@ -53,8 +53,12 @@ dependencies:
   # ── Music playback (PLAN.md §2.3): ONE engine only — just_audio + audio_service
   #    for lock-screen/notification. just_audio_background is BANNED (PLAN.md
   #    decision 6) — it fights audio_service over the MediaSession.
-  #    media_kit (video) is added at M7, NOT here.
+  #    just_audio itself has NO Windows/Linux implementation, so the desktop
+  #    build plugs media_kit (already a dependency, libmpv already bundled for
+  #    the video engine) into just_audio — one engine on every platform, and
+  #    no extra native binaries to ship.
   just_audio: ^0.10.4
+  just_audio_media_kit: ^2.1.0
   audio_service: ^0.18.18
   audio_session: ^0.1.25
 

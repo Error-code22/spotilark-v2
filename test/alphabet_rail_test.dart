@@ -10,9 +10,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/database_provider.dart';
+import 'package:spotilark/features/library/data/library_providers.dart';
 import 'package:spotilark/features/library/presentation/main_screen.dart';
 import 'package:spotilark/features/library/presentation/widgets/alphabet_list.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
+
+import 'support/fake_library_scanner.dart';
 
 const _names = [
   'Alpha',
@@ -43,8 +46,13 @@ const _names = [
   'Zulu',
 ];
 
-List<Override> _stubs(AppDatabase db) => [
+List<Override> _stubs(AppDatabase db, List<Map<String, Object?>> rows) => [
   databaseProvider.overrideWithValue(db),
+  // The scanner is the platform seam: injecting it keeps the test
+  // hermetic on every platform (no real music folder is walked).
+  libraryScannerProvider.overrideWithValue(
+    scannerFromMaps(audio: rows, videoPermission: false),
+  ),
   mediaItemProvider.overrideWith((ref) => Stream<MediaItem?>.value(null)),
   playbackStateProvider.overrideWith(
     (ref) => Stream<PlaybackState>.value(PlaybackState()),
@@ -65,6 +73,9 @@ Map<String, Object?> _row(int id, String title) => {
 };
 
 void _mockMediaStore(WidgetTester tester, List<Map<String, Object?>> rows) {
+  // The MediaStore channel is Android-only; the library seam is injected
+  // instead (see [_stubs]). The channel mock stays for the cover-art calls
+  // that still go through it on Android.
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
     const MethodChannel('spotilark/media_store'),
     (call) async {
@@ -129,7 +140,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: _stubs(db),
+        overrides: _stubs(db, rows),
         child: const MaterialApp(home: MainScreen()),
       ),
     );
