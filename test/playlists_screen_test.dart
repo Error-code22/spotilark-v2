@@ -7,6 +7,8 @@
 // UncontrolledProviderScope; MediaStore channel MOCKED (under fakeAsync,
 // unmocked platform messages never resolve — session-12 trap); audio
 // providers stubbed + a recording PlaybackHandler for the play assertions.
+import 'dart:io';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -322,6 +324,23 @@ void main() {
     await _closeDb(tester, container);
   });
 
+  testWidgets('the M3U import row is desktop-only', (tester) async {
+    _mockMediaStore(tester);
+    await _seedTracks();
+    final container = await _pumpHost(tester);
+    await _openPlaylistsTab(tester);
+
+    final desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+    // Not tapped here: scanning the real music folder inside fakeAsync would
+    // hang on real file I/O. The parser and resolver own that coverage.
+    expect(
+      find.text('Import M3U playlist'),
+      desktop ? findsOneWidget : findsNothing,
+    );
+
+    await _closeDb(tester, container);
+  });
+
   testWidgets('empty-state button also opens the create dialog', (
     tester,
   ) async {
@@ -436,10 +455,7 @@ void main() {
       matching: find.byType(ListTile),
     );
     await tester.tap(
-      find.descendant(
-        of: onlineRow,
-        matching: find.byIcon(Icons.more_vert),
-      ),
+      find.descendant(of: onlineRow, matching: find.byIcon(Icons.more_vert)),
     );
     await tester.pumpAndSettle();
     expect(find.text('Play audio'), findsOneWidget);

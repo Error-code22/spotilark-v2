@@ -577,6 +577,12 @@ class _FakePlaylistController implements PlaylistController {
   }
 
   @override
+  Future<int?> importLocalPlaylist({
+    required String name,
+    required List<PlaylistEntryDraft> entries,
+  }) async => _nextId++;
+
+  @override
   Future<int?> create(String name, {String? sourceUrl}) async => null;
 
   @override

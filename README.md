@@ -64,6 +64,9 @@ long-form resume (narrations/podcasts) · YouTube streaming (NewPipe on Android,
 **v1 desktop — save for offline:** one audio-only file per track, saved as-is by yt-dlp — no ffmpeg,
 no re-encoding. Downloads live in app data, never in your music folders.
 
+**v1 import:** Spotify and YouTube playlists by link; local `.m3u`/`.m3u8` files from your music folders
+(desktop).
+
 **v2 — connected:** cloud sync · auth · uploads · Connect protocol · social
 **v3 — extras:** audio editor · iOS (community port) · Web · waveform scrubber · M3U export
 

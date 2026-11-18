@@ -2239,3 +2239,46 @@ here), so the licence page is verified by inspection only.
 
 **Next:** desktop polish when packages are reachable, or the no-dependency
 v1.1 extras (M3U import, duplicate finder).
+
+## Session 37 — M3U import (playlists from other players)
+
+**Decision.** Take playlist files the user already owns instead of inventing a
+sync service. `.m3u` / `.m3u8` are the one format every local player writes, so
+reading them is the cheapest real migration path. No new dependency: the app
+already knows the music folders, so it scans them for playlist files rather
+than shipping a file picker.
+
+**What landed.**
+- `library/data/m3u_import.dart` — `parseM3u` (BOM, CRLF, comments, `#EXTINF`
+  titles/durations, `#PLAYLIST` name, quoted paths, `file://` URLs, bare path
+  lists), `resolveM3u` (full/relative path match, unique-filename fallback,
+  YouTube links kept as online entries, dedupe by source, missing count),
+  `readPlaylistText` (UTF-8 with Latin-1 fallback for legacy files), and
+  `findPlaylistFiles` (depth 4, hidden folders skipped, 100-file cap).
+- `PlaylistController.importLocalPlaylist` — atomic
+  `createPlaylistWithEntries`, no new schema.
+- `m3u_import_sheet.dart` — lists discovered files with track counts, imports
+  one tap, reports "Imported 9 of 12 tracks — 3 not in your library".
+- Playlists tab gained **Import M3U playlist** on desktop only (Android's
+  scoped storage cannot read arbitrary `.m3u` files without a document picker).
+
+**Learned.**
+- `Uri.toFilePath()` needs an absolute file URI; building one from a relative
+  path is not portable. Tests construct it from a temp directory.
+- Ambiguous file names must stay unmatched. Guessing between two `track01.mp3`
+  files creates a wrong playlist silently, which is worse than a visible
+  "missing" count.
+- The Playlists test harness implements `PlaylistController` directly, so a new
+  controller method breaks compilation of the fake — it is a useful tripwire,
+  not just noise.
+
+**Checks:** `flutter analyze` — 0 errors, 0 warnings (repo-wide `info` lints
+unchanged). Full `flutter test`: 522/522 (505 baseline + 17: 16 parser/resolver/
+discovery unit tests and the desktop-only row test).
+
+**Watch on device:** try a foobar2000 or VLC playlist whose paths point at the
+current music folder, and one copied from another PC. The second should import
+by file name and report only genuinely absent tracks.
+
+**Next:** desktop polish when packages are reachable, or the duplicate finder
+(also dependency-free).

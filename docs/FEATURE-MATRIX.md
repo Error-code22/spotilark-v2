@@ -55,6 +55,7 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · 🚫 deliberately not taki
 | Search — local library | ✅ | `features/search` |
 | Search — YouTube (NewPipe / yt-dlp) | ✅ | `features/streaming` |
 | Playlist import — YouTube + Spotify | ✅ | `yt_dlp_online_playlist.dart`, `spotify_playlist.dart` |
+| Playlist import — local `.m3u` / `.m3u8` | ✅ | `m3u_import.dart` (desktop; scans music folders) |
 | Device handoff (phone remote → desktop plays) | ✅ | `features/connect` (LAN + Supabase relay) |
 | Synced lyrics (LRC, tap-to-seek) + online lookup | ✅ | `features/lyrics` |
 | **Save YouTube audio for offline** | ✅ | `features/downloads` (desktop) |
@@ -91,10 +92,11 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · 🚫 deliberately not taki
 | Listening stats, media info | ✅ | `listening_stats_screen.dart`, `media_info_screen.dart` |
 | Windows installer + first-run tools | 🟡 | `installer/spotilark.iss` — written, not yet compiled |
 | Linux build target | ❌ | code is ready, no `linux/` runner |
-| iOS | 🚫 (ours) | community port; see the port note when it exists |
+| iOS | 🚫 (ours) | community port; see [`PLATFORMS.md`](PLATFORMS.md) |
 | Web app | 🚫 | `dart:io` + local files make it a different product |
-| Media keys / SMTC / tray (desktop) | ❌ | would make Windows feel native |
-| M3U import, duplicate finder, audio editor | ❌ | v3 at the earliest |
+| Media keys / SMTC / tray (desktop) | ❌ | would make Windows feel native; needs packages (blocked offline) |
+| M3U import | ✅ | Playlists tab → Import M3U (desktop) |
+| Duplicate finder, audio editor | ❌ | v3 at the earliest |
 
 ## Deliberate exclusions (and why)
 
@@ -156,6 +158,23 @@ recommendation engine: it is **the search a person would run**.
 - Related-artist or radio-style continuation would need a similarity source;
   until one exists, the uploader search is the feature.
 
+## Playlist files from other players
+
+A "3-in-1" player has to accept playlists people already own. The M3U reader
+takes `.m3u` / `.m3u8` files found in the library folders, resolves each entry
+against the tracks the scanner already indexed, and skips what is not there:
+
+- Full paths, relative paths and `file://` URLs are all understood.
+- When the path moved (playlist copied from another machine), a file name that
+  matches exactly one library track counts as a match. Ambiguous names are
+  never guessed.
+- YouTube entries in the same file stay online entries, so a mixed playlist
+  survives.
+- Missing tracks are counted, not invented: the snackbar says "Imported 9 of 12
+  tracks — 3 not in your library".
+- Desktop only. Android's scoped storage would need a document picker this
+  build does not ship; the row is absent there rather than broken.
+
 ## Order of work
 
 | # | Slice | Why now |
@@ -165,7 +184,7 @@ recommendation engine: it is **the search a person would run**.
 | 3 | **Discovery-lite** | ✅ shipped — "More from <artist>" is an uploader search, no profile |
 | 4 | **Desktop polish** | Media keys/SMTC, tray, drag-and-drop folders |
 | 5 | **Publish hygiene** | ✅ GPLv3 `LICENSE`, `docs/PLATFORMS.md`, installer licence page |
-| 6 | **v1.1 extras** | AI lyrics sync (BYOK), M3U import, duplicates |
+| 6 | **v1.1 extras** | ✅ M3U import; AI lyrics sync (BYOK) and duplicates still open |
 
 ## Maintenance rule
 

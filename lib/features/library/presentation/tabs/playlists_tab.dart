@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +9,7 @@ import '../../../../core/platform/system_providers.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../data/library_providers.dart';
 import '../widgets/library_states.dart';
+import '../widgets/m3u_import_sheet.dart';
 import '../widgets/playlist_cover.dart';
 import '../widgets/playlist_dialogs.dart';
 
@@ -79,6 +82,20 @@ class PlaylistsTab extends ConsumerWidget {
                   onTap: () => _open(context, playlist),
                   onLongPress: () => _showRowSheet(context, ref, playlist),
                 ),
+            ],
+            // Desktop only: Android's scoped storage does not let the app read
+            // arbitrary .m3u files next to the music, so offering the row there
+            // would promise something the platform refuses.
+            if (_m3uImportSupported) ...[
+              const Divider(height: 24),
+              ListTile(
+                leading: Icon(Icons.playlist_add, color: accent),
+                title: const Text('Import M3U playlist'),
+                subtitle: const Text(
+                  'From .m3u or .m3u8 files in your music folders',
+                ),
+                onTap: () => showM3uImportSheet(context),
+              ),
             ],
           ],
         );
@@ -234,3 +251,8 @@ class _PlaylistRow extends StatelessWidget {
     );
   }
 }
+
+/// `.m3u` files are plain files; Android's scoped storage would need a document
+/// picker we do not ship, so the row stays on desktop.
+bool get _m3uImportSupported =>
+    Platform.isWindows || Platform.isLinux || Platform.isMacOS;

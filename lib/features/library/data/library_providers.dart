@@ -625,6 +625,27 @@ class PlaylistController {
     }
   }
 
+  /// Saves entries resolved from a local `.m3u` file.
+  ///
+  /// Returns the new playlist id, or null when there is nothing to save or the
+  /// insert failed. Callers report the missing-track count themselves: a
+  /// partially matched playlist is still worth keeping.
+  Future<int?> importLocalPlaylist({
+    required String name,
+    required List<PlaylistEntryDraft> entries,
+  }) async {
+    if (entries.isEmpty) return null;
+    final trimmed = name.trim();
+    try {
+      return await _repo.createPlaylistWithEntries(
+        name: trimmed.isEmpty ? 'Imported playlist' : trimmed,
+        entries: entries,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> rename(int id, String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
