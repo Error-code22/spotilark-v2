@@ -99,7 +99,8 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · 🚫 deliberately not taki
 | M3U import | ✅ | Playlists tab → Import M3U (desktop) |
 | Release script (analyze → test → build → setup → SHA-256) | 🟡 | `tool/build-release.ps1` — written, needs the SDK path to verify |
 | On-device smoke checklist | ✅ | [`SMOKE-TEST.md`](SMOKE-TEST.md) — user-run, 13 Windows + 5 Android steps |
-| Duplicate finder, audio editor | ❌ | v3 at the earliest |
+| Duplicate finder | ✅ | Settings → Duplicate files; groups by title/artist/length, hides copies |
+| Audio editor | ❌ | v3 at the earliest |
 
 ## Deliberate exclusions (and why)
 
@@ -187,7 +188,7 @@ against the tracks the scanner already indexed, and skips what is not there:
 | 3 | **Discovery-lite** | ✅ shipped — "More from <artist>" is an uploader search, no profile |
 | 4 | **Desktop polish** | Media keys/SMTC, tray, drag-and-drop folders |
 | 5 | **Publish hygiene** | ✅ GPLv3 `LICENSE`, `docs/PLATFORMS.md`, installer licence page |
-| 6 | **v1.1 extras** | ✅ M3U import; AI lyrics sync (BYOK) and duplicates still open |
+| 6 | **v1.1 extras** | ✅ M3U import + duplicate finder; M3U export and AI lyrics sync (BYOK) still open |
 
 ## Maintenance rule
 

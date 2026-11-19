@@ -67,6 +67,9 @@ no re-encoding. Downloads live in app data, never in your music folders.
 **v1 import:** Spotify and YouTube playlists by link; local `.m3u`/`.m3u8` files from your music folders
 (desktop).
 
+**v1 cleanup:** duplicate finder — same title, artist and length are grouped; extra copies are hidden,
+never deleted.
+
 **v2 — connected:** cloud sync · auth · uploads · Connect protocol · social
 **v3 — extras:** audio editor · iOS (community port) · Web · waveform scrubber · M3U export
 

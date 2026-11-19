@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/connect/presentation/connect_screen.dart';
 import '../../features/library/presentation/continue_listening_screen.dart';
+import '../../features/library/presentation/duplicate_finder_screen.dart';
 import '../../features/library/presentation/group_tracks_screen.dart';
 import '../../features/library/presentation/hidden_video_folders_screen.dart';
 import '../../features/library/presentation/main_screen.dart';
@@ -187,6 +188,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: 'stats',
             name: 'settings-stats',
             builder: (_, _) => const ListeningStatsScreen(),
+          ),
+          // Dependency-free cleanup: group rows by title/artist/length and
+          // hide the copies. Nothing on disk is touched.
+          GoRoute(
+            path: 'duplicates',
+            name: 'settings-duplicates',
+            builder: (_, _) => const DuplicateFinderScreen(),
           ),
           // Desktop tool management (yt-dlp). Android never shows it.
           GoRoute(

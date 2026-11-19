@@ -154,6 +154,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push('/settings/stats'),
           ),
+          ListTile(
+            leading: Icon(Icons.content_copy_outlined, color: accent.color),
+            title: const Text('Duplicate files'),
+            subtitle: const Text('Group copies by title, artist and length'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/duplicates'),
+          ),
           const Divider(),
           const _SectionHeader('Offline'),
           ListTile(

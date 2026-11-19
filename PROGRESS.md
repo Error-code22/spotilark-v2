@@ -2333,3 +2333,49 @@ the script; no `linux/` or `ios/` runner.
 
 **Next:** commit this slice, then C: duplicate finder, M3U export, save queue as
 playlist.
+
+## Session 39 — Duplicate finder (group, choose, hide)
+
+**Decision.** Ship the finder without a delete button. "Remove" in this app has
+always meant *hide from the library*, and the file stays on disk; reusing that
+makes the feature safe by construction and gives every action a visible undo in
+Settings → Removed songs. The screen states that in the confirmation, so nobody
+expects freed disk space.
+
+**What landed.**
+- `library/data/duplicate_finder.dart` — pure `findDuplicates`: groups visible
+  tracks by normalized title + artist, then clusters by duration within 3 s.
+  Lossless beats bitrate beats size beats id when choosing the copy to keep.
+  Videos, deleted rows, hidden rows and zero-length files are excluded.
+  `DuplicateGroup` exposes `suggested`, `extraCopies` and `wastedBytes`.
+- `library/data/duplicate_providers.dart` — derived from `tracksProvider`; no
+  query, no schema change. Hiding a copy makes the group disappear next frame.
+- `duplicate_finder_screen.dart` — grouped cards, one tap to choose the keeper,
+  summary line, "Keep 1, remove N copies", confirmation that names the undo,
+  and the real file size of every copy.
+- Settings → Library → **Duplicate files**; route `/settings/duplicates`. The
+  row subtitle is static on purpose (see Learned).
+- Tests: 12 unit tests (tolerance, lossless preference, exclusions, ordering,
+  stable choice) and one widget test that confirms the dialog, the hide and the
+  empty state. Full suite 539/539.
+
+**Learned.**
+- The duration cluster has to be built on a sorted bucket. Grouping by a
+  rounded key splits a 242.9 s and a 243.1 s encode across two buckets.
+- Awaiting a drift `watch()` inside `testWidgets` deadlocks: streams need fake
+  time to emit. Query rows with `select(...).get()` instead, and use
+  `pump(Duration(...))` only when the UI must react to a stream.
+- `Track`'s generated constructor requires every column without a SQL default
+  (`isHidden`, `playCount`, `favoritedAtMs`, …), which makes a test helper
+  verbose but keeps tests honest about the row shape.
+- A live count in the Settings row meant watching `tracksProvider` from a tab
+  that has nothing to do with the library. The subscription outlived the test's
+  widget tree, drift queued a cleanup timer, and an unrelated theme test failed
+  with "A Timer is still pending". The row is static; the screen does the work.
+
+**Watch on device:** a real library will contain live versions with the same
+title and a length a few seconds apart. The 3 s window is the guard; if false
+positives show up, lower it before widening the title normalization, not after.
+
+**Next:** M3U export (write `.m3u8` into a music folder) and save-queue-as-
+playlist, then re-run the smoke test with these two screens included.
