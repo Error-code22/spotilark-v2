@@ -83,10 +83,25 @@ flutter run -d windows   # desktop
 ### Windows build + installer
 
 ```powershell
+tool\build-release.ps1
+```
+
+That runs `flutter analyze`, `flutter test`, `flutter build windows --release`,
+then `iscc` if Inno Setup 6 is installed, and prints the size and SHA-256 of
+each artifact. `-SkipTests` / `-SkipInstaller` skip a step.
+
+Or step by step:
+
+```powershell
 flutter build windows --release
 iscc installer\spotilark.iss   # Inno Setup 6
 # -> build\installer\Spotilark-1.0.0-setup.exe
 ```
+
+Before calling a build good, run the manual pass in
+[`docs/SMOKE-TEST.md`](docs/SMOKE-TEST.md) — it covers the things only a real
+machine shows: a flashing console, a stale yt-dlp, a locked file, the second
+launch.
 
 The setup can fetch yt-dlp during installation (checksum-verified, from its own
 release) and optionally adds the RTSS overlay exclusion. Details and caveats:

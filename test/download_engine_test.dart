@@ -318,6 +318,54 @@ void main() {
     expect(await repository.readIndex(), isEmpty);
   });
 
+  test('a failed download can be retried and then succeeds', () async {
+    var attempts = 0;
+    final engine = engineWith((binary, args) async {
+      attempts++;
+      final process = FakeDownloadProcess(
+        stderr: attempts == 1 ? 'ERROR: temporary failure\n' : '',
+      );
+      final template = args[args.indexOf('-o') + 1];
+      Future<void>(() async {
+        if (attempts > 1) writeOutput(template, size: 128);
+        await process.closeLines();
+        process.finish(attempts > 1 ? 0 : 1);
+      });
+      return process;
+    });
+    await engine.load();
+
+    await engine.enqueue(request());
+    await engine.idle;
+    expect(engine.state.value.jobs.single.stage, DownloadStage.failed);
+    expect(engine.state.value.tracks, isEmpty);
+
+    await engine.retry(videoId);
+    await engine.idle;
+
+    expect(attempts, 2);
+    final state = engine.state.value;
+    expect(state.jobs.single.stage, DownloadStage.completed);
+    expect(state.trackFor(videoId), isNotNull);
+    expect(state.jobs.single.message, isNull);
+  });
+
+  test('retry is a no-op for a saved track or an active job', () async {
+    final engine = engineWith(
+      starter(output: const [], exitCode: 0, writeExtension: 'm4a'),
+    );
+    await engine.load();
+
+    await engine.enqueue(request());
+    await engine.idle;
+    await engine.retry(videoId);
+    await engine.idle;
+
+    // Still one completed job, not a second run.
+    expect(engine.state.value.jobs, hasLength(1));
+    expect(engine.state.value.jobs.single.stage, DownloadStage.completed);
+  });
+
   test('clearFinished keeps active jobs', () async {
     final engine = engineWith(starter(output: const [], exitCode: 1));
     await engine.load();

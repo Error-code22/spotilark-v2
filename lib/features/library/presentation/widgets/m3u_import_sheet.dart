@@ -1,14 +1,13 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
-import '../../../../core/db/app_database.dart' show Track;
 import '../../../../core/theme/app_theme.dart';
 import '../../data/library_providers.dart';
 import '../../data/m3u_import.dart';
+import '../../data/playlist_import_providers.dart';
 import '../../data/scan_roots.dart' show scanRootsProvider;
 
 /// Lists `.m3u` / `.m3u8` files found in the user's music folders and imports
@@ -26,13 +25,6 @@ Future<void> showM3uImportSheet(BuildContext context) {
   );
 }
 
-class _DiscoveredPlaylist {
-  const _DiscoveredPlaylist({required this.file, required this.playlist});
-
-  final File file;
-  final M3uPlaylist playlist;
-}
-
 class _M3uImportSheet extends ConsumerStatefulWidget {
   const _M3uImportSheet();
 
@@ -42,7 +34,7 @@ class _M3uImportSheet extends ConsumerStatefulWidget {
 
 class _M3uImportSheetState extends ConsumerState<_M3uImportSheet> {
   bool _loading = true;
-  List<_DiscoveredPlaylist> _items = const [];
+  List<DiscoveredPlaylist> _items = const [];
   String? _importingPath;
 
   @override
@@ -54,25 +46,7 @@ class _M3uImportSheetState extends ConsumerState<_M3uImportSheet> {
   Future<void> _scan() async {
     setState(() => _loading = true);
     final roots = [for (final root in ref.read(scanRootsProvider)) root.path];
-    final files = await findPlaylistFiles(roots);
-
-    final found = <_DiscoveredPlaylist>[];
-    for (final file in files) {
-      try {
-        final text = await readPlaylistText(file);
-        found.add(
-          _DiscoveredPlaylist(
-            file: file,
-            playlist: parseM3u(
-              text,
-              fallbackName: p.basenameWithoutExtension(file.path),
-            ),
-          ),
-        );
-      } catch (_) {
-        // A file that cannot be read is not a playlist; keep scanning.
-      }
-    }
+    final found = await ref.read(playlistDiscoveryProvider)(roots);
 
     if (!mounted) return;
     setState(() {
@@ -81,19 +55,29 @@ class _M3uImportSheetState extends ConsumerState<_M3uImportSheet> {
     });
   }
 
-  Future<void> _import(_DiscoveredPlaylist item) async {
+  Future<void> _import(DiscoveredPlaylist item) async {
     if (_importingPath != null) return;
     setState(() => _importingPath = item.file.path);
 
-    final tracks = ref.read(tracksProvider).value ?? const <Track>[];
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final tracks = ref.read(tracksProvider).value;
+
+    if (tracks == null) {
+      setState(() => _importingPath = null);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Your library is still loading — try again shortly.'),
+        ),
+      );
+      return;
+    }
+
     final result = resolveM3u(
       playlist: item.playlist,
       playlistDirectory: p.dirname(item.file.path),
       tracks: tracks,
     );
-
-    final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
 
     if (result.entries.isEmpty) {
       setState(() => _importingPath = null);
@@ -140,6 +124,9 @@ class _M3uImportSheetState extends ConsumerState<_M3uImportSheet> {
 
   @override
   Widget build(BuildContext context) {
+    // Keep the library list loaded while the sheet is open: importing reads
+    // `.value` synchronously and must not wait for a stream nobody watches.
+    ref.watch(tracksProvider);
     final palette = Theme.of(context).extension<SpotilarkPalette>();
     final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
     final weak = Theme.of(

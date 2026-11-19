@@ -124,6 +124,30 @@ class DownloadEngine {
     unawaited(_pump());
   }
 
+  /// Puts a failed or cancelled job back at the front of the queue.
+  ///
+  /// The request is unchanged; only the row's stage, progress and message are
+  /// reset. No-ops when the track is already saved or the job is still active,
+  /// so a double tap cannot start two processes for one video.
+  Future<void> retry(String videoId) async {
+    if (_tracks.containsKey(videoId)) return;
+    final index = _jobs.indexWhere(
+      (job) => job.request.videoId == videoId && !job.isActive,
+    );
+    if (index < 0) return;
+    final job = _jobs.removeAt(index);
+    _jobs.insert(
+      0,
+      job.copyWith(
+        stage: DownloadStage.queued,
+        progress: 0,
+        clearMessage: true,
+      ),
+    );
+    _emit();
+    unawaited(_pump());
+  }
+
   /// Stops [videoId] whether it is queued or running.
   Future<void> cancel(String videoId) async {
     final index = _jobs.indexWhere(

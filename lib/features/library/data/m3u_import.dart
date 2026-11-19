@@ -188,6 +188,40 @@ M3uImportResult resolveM3u({
   );
 }
 
+/// A playlist file found on disk, already parsed.
+///
+/// Public so the UI seam can be replaced in tests: widget tests must not touch
+/// the real filesystem (real I/O never completes under fakeAsync).
+class DiscoveredPlaylist {
+  const DiscoveredPlaylist({required this.file, required this.playlist});
+
+  final File file;
+  final M3uPlaylist playlist;
+}
+
+/// Finds and parses playlist files under [roots].
+Future<List<DiscoveredPlaylist>> discoverPlaylists(List<String> roots) async {
+  final files = await findPlaylistFiles(roots);
+  final found = <DiscoveredPlaylist>[];
+  for (final file in files) {
+    try {
+      final text = await readPlaylistText(file);
+      found.add(
+        DiscoveredPlaylist(
+          file: file,
+          playlist: parseM3u(
+            text,
+            fallbackName: p.basenameWithoutExtension(file.path),
+          ),
+        ),
+      );
+    } catch (_) {
+      // A file that cannot be read is not a playlist; keep scanning.
+    }
+  }
+  return found;
+}
+
 /// Finds `.m3u` / `.m3u8` files under [roots].
 ///
 /// Bounded on purpose: four folder levels, hidden folders skipped, at most

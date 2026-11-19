@@ -102,6 +102,11 @@ class DownloadManager extends Notifier<DownloadState> {
     await (await _ready)?.cancel(videoId);
   }
 
+  /// Re-queues a failed or cancelled download.
+  Future<void> retry(String videoId) async {
+    await (await _ready)?.retry(videoId);
+  }
+
   /// Deletes the saved file and its index entry.
   Future<void> remove(String videoId) async {
     await (await _ready)?.delete(videoId);

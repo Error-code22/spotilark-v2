@@ -73,6 +73,7 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · 🚫 deliberately not taki
 | Paste URL / import playlist | ✅ | search screen import sheet |
 | **Download audio-only stream** | ✅ | `download_engine.dart` — `bestaudio`, no ffmpeg |
 | Download queue + progress | ✅ | serial queue, `--newline` progress, cancel |
+| Retry a failed / cancelled download | ✅ | one-tap requeue on the row (`DownloadEngine.retry`) |
 | Pause/resume an in-flight download | ❌ | yt-dlp restarts; cancel + retry is the honest UI |
 | Format / quality choice for downloads | 🚫 | best audio is the only sane default without ffmpeg |
 | "Available offline" state on rows | ✅ | search row badge, `MediaSourceKind.downloaded` |
@@ -96,6 +97,8 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · 🚫 deliberately not taki
 | Web app | 🚫 | `dart:io` + local files make it a different product |
 | Media keys / SMTC / tray (desktop) | ❌ | would make Windows feel native; needs packages (blocked offline) |
 | M3U import | ✅ | Playlists tab → Import M3U (desktop) |
+| Release script (analyze → test → build → setup → SHA-256) | 🟡 | `tool/build-release.ps1` — written, needs the SDK path to verify |
+| On-device smoke checklist | ✅ | [`SMOKE-TEST.md`](SMOKE-TEST.md) — user-run, 13 Windows + 5 Android steps |
 | Duplicate finder, audio editor | ❌ | v3 at the earliest |
 
 ## Deliberate exclusions (and why)

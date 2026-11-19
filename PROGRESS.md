@@ -2282,3 +2282,54 @@ by file name and report only genuinely absent tracks.
 
 **Next:** desktop polish when packages are reachable, or the duplicate finder
 (also dependency-free).
+
+## Session 38 — v1.1 prep: smoke test, release script, retry, test seam
+
+**Decision.** Finish the "make it verifiable" items before adding more surface.
+A build nobody has run cannot be called done, so the slice is: a checklist a
+human can follow, one command that produces the artifacts, a retry path for the
+one failure mode users will actually hit, and a seam that lets the import sheet
+be tested without touching a disk.
+
+**What landed.**
+- `docs/SMOKE-TEST.md` — Windows (13 steps) and Android (5 steps) manual pass,
+  with ⚠ on the steps most likely to break (yt-dlp binary, console window,
+  retry, offline playback, single-instance, installer). Reporting format is part
+  of the doc so a failure comes back with a step number.
+- `tool/build-release.ps1` — analyze → test → `flutter build windows --release`
+  → `iscc` when installed → prints size and SHA-256 of the exe and the setup.
+  `-SkipTests` / `-SkipInstaller` for the second build of a commit. Parses clean
+  with the PowerShell 5.1 parser.
+- Download retry — `DownloadEngine.retry(videoId)` removes a failed/cancelled
+  job, resets stage/progress/message and re-queues it at the head; no-op when the
+  track is already saved or the job is still active, so a double tap cannot
+  start two processes. `DownloadManager.retry` exposes it; rows for failed and
+  cancelled jobs gained a refresh icon.
+- M3U test seam — `playlistDiscoveryProvider` (`PlaylistDiscovery` typedef) and
+  `discoverPlaylists()`; the sheet reads the provider instead of calling the
+  scanner. New `test/m3u_import_sheet_test.dart`: lists a discovered file, then
+  imports it and checks the playlist row and its single member.
+
+**Learned.**
+- `pumpAndSettle` never settles while an indeterminate `CircularProgressIndicator`
+  is on screen. The import row shows one while writing, so the test has to pump
+  fixed frames and then assert the snackbar.
+- Reading `tracksProvider.value` synchronously is correct only if something
+  watches the provider; otherwise a sheet opened before the first scan sees
+  `null`. The sheet now watches it and refuses with "Your library is still
+  loading" instead of silently importing zero tracks.
+- `dart format lib test` reformatted 36 files that the repo had formatted
+  differently. Format only the files in the change, and `git checkout --` the
+  rest; a mass-format diff buries the real one.
+- A full parallel `flutter test` immediately after a mass file rewrite reported
+  seven files "loading" failures; every one passed when re-run. The suite is
+  526/526 on a clean second run.
+
+**Checks:** `flutter analyze` — 0 errors, 0 warnings. Full `flutter test`:
+526/526 (522 after Session 37 + 2 engine retry tests + 2 sheet tests).
+
+**Blocked on:** `iscc` and a release build to exercise the installer branch of
+the script; no `linux/` or `ios/` runner.
+
+**Next:** commit this slice, then C: duplicate finder, M3U export, save queue as
+playlist.

@@ -174,13 +174,13 @@ class _ActiveJobTile extends ConsumerWidget {
   }
 }
 
-class _FinishedJobTile extends StatelessWidget {
+class _FinishedJobTile extends ConsumerWidget {
   const _FinishedJobTile({required this.job});
 
   final DownloadJob job;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final failed = job.stage == DownloadStage.failed;
     final cancelled = job.stage == DownloadStage.cancelled;
@@ -206,6 +206,17 @@ class _FinishedJobTile extends StatelessWidget {
         maxLines: 3,
         overflow: TextOverflow.ellipsis,
       ),
+      // A failed download is usually an old yt-dlp or a flaky network; making
+      // the user find the song again just to retry is needless friction.
+      trailing: failed || cancelled
+          ? IconButton(
+              tooltip: 'Retry download',
+              icon: const Icon(Icons.refresh),
+              onPressed: () => ref
+                  .read(downloadManagerProvider.notifier)
+                  .retry(job.request.videoId),
+            )
+          : null,
     );
   }
 }
