@@ -2379,3 +2379,45 @@ positives show up, lower it before widening the title normalization, not after.
 
 **Next:** M3U export (write `.m3u8` into a music folder) and save-queue-as-
 playlist, then re-run the smoke test with these two screens included.
+
+## Session 40 — Smarter lyrics (word-level first, LRCLIB safety net)
+
+**Decision.** Keep LRCLIB, add a richer source in front of it instead of
+replacing it. SyncLRC is keyless and returns Enhanced LRC (word tags), so it
+gets first refusal; a 4 s timeout keeps a slow/rate-limited service from
+delaying the line-synced fallback. Unison is deliberately not wired yet: its
+licence requires a visible linked credit to Unison and the submitter, and there
+is no link/launcher package available offline. The TTML adapter is written so
+Unison can join later without a second parser.
+
+**What landed.**
+- `lrc_parser.dart` — Enhanced LRC words: `<mm:ss.xx>` tags become
+  `LyricWord` timings and are stripped from the display text. `LrcDocument`
+  exposes `isWordByWord`. Ordinary LRC output is unchanged.
+- `ttml_parser.dart` — TTML (Unison/BetterLyrics shape) → Enhanced LRC.
+  Handles paragraph and span timings, `1:00.964`, `0:00:27.395`, nested
+  background-vocal spans, entities and `<br/>`. Times are emitted at
+  centisecond precision, matching LRC.
+- `lyrics_sources.dart` — `SyncLRC`, `LRCLIB`, optional `Genius`, and
+  `Lyrics.ovh` behind one `LyricsSource` interface. TTML is converted before
+  storage, so the SQLite cache stays LRC-readable.
+- `lyrics_fetcher.dart` — two waves: word-level sources raced first; on a miss
+  LRCLIB exact → search → Genius → Lyrics.ovh. A rich hit skips the slower
+  text-only sources. `failed` still means "nothing answered"; a 404/429 is an
+  answer and ends in `notFound` only after the fallbacks.
+- Tests: Enhanced LRC words/offset/trailing tag, TTML paragraphs/time
+  formats/nested spans/entities, SyncLRC-wins, SyncLRC-429 → LRCLIB. Existing
+  fetcher/UI tests updated for the extra first request.
+
+**Learned.** TTML `begin="27.395"` cannot survive a centisecond LRC round-trip;
+the parser test now asserts the rounded value (27400 ms) instead of pretending
+to keep milliseconds. Paragraphs without `<span>` must be recognised *before*
+tokenising text, otherwise a plain line looks word-synced.
+
+**Not copied.** SpatialFlow's Spotify integration is a WebView `sp_dc` cookie,
+TOTP from a public gist, and Spotify's internal Pathfinder GraphQL — against
+Spotify's terms and plain-text token storage. We stay with the official API or
+nothing.
+
+**Next:** Unison once a credit footer/link exists; then M3U export and
+save-queue-as-playlist.

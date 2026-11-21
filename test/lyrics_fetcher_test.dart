@@ -1,6 +1,7 @@
 // M8d — the online lyrics chain, tested with MockClient (no live network):
-// LRCLIB synced/plain, search fallback, Lyrics.ovh plain, the optional Genius
-// step, and the failed-vs-notFound distinction the page words differently.
+// SyncLRC word-level first, LRCLIB synced/plain, search fallback, Lyrics.ovh
+// plain, the optional Genius step, and the failed-vs-notFound distinction the
+// page words differently.
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -84,9 +85,70 @@ void main() {
       expect(result.document!.lines, hasLength(2));
       expect(result.document!.lines.first.timeMs, 1000);
       expect(result.lrcText, contains('real life'));
-      expect(log, hasLength(1), reason: 'a hit must not call later sources');
+      expect(
+        log.where((url) => url.contains('lrclib.net')),
+        hasLength(1),
+        reason: 'a hit must not call later sources',
+      );
     },
   );
+
+  test('SyncLRC karaoke wins and exposes word timings', () async {
+    final client = MockClient((request) async {
+      if (request.url.host == 'api.synclrc.dev') {
+        expect(request.url.path, '/lyrics');
+        expect(request.url.queryParameters['track'], 'Bohemian Rhapsody');
+        expect(request.url.queryParameters['artist'], 'Queen');
+        expect(request.url.queryParameters['duration'], '354');
+        return _json({
+          'instrumental': false,
+          'karaoke':
+              '[00:01.00]<00:01.00>Is <00:01.20>this\n'
+              '[00:05.00]<00:05.00>Just <00:05.30>fantasy',
+          'synced': '[00:01.00]Is this\n[00:05.00]Just fantasy',
+          'plain': 'Is this\nJust fantasy',
+        });
+      }
+      return _json({
+        'instrumental': false,
+        'syncedLyrics': _synced,
+        'plainLyrics': null,
+      });
+    });
+
+    final result = await LyricsFetcher(client).fetch(_track());
+
+    expect(result.status, LyricsFetchStatus.found);
+    expect(result.source, 'SyncLRC');
+    expect(result.isWordByWord, isTrue);
+    expect(result.document!.lines, hasLength(2));
+    expect(result.document!.lines.first.text, 'Is this');
+    expect(result.document!.lines.first.words, hasLength(2));
+    expect(result.document!.lines.first.words.first.timeMs, 1000);
+    expect(result.document!.lines.first.words.last.timeMs, 1200);
+  });
+
+  test('SyncLRC rate-limited → LRCLIB is still the safety net', () async {
+    final client = MockClient((request) async {
+      if (request.url.host == 'api.synclrc.dev') {
+        return http.Response('Too Many Requests', 429);
+      }
+      if (request.url.host == 'lrclib.net' && request.url.path == '/api/get') {
+        return _json({
+          'instrumental': false,
+          'syncedLyrics': _synced,
+          'plainLyrics': null,
+        });
+      }
+      return http.Response('{}', 404);
+    });
+
+    final result = await LyricsFetcher(client).fetch(_track());
+
+    expect(result.status, LyricsFetchStatus.found);
+    expect(result.source, 'LRCLIB');
+    expect(result.isWordByWord, isFalse);
+  });
 
   test('exact 404 → search, preferring the first SYNCED result', () async {
     final client = MockClient((request) async {

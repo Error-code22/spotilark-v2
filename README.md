@@ -58,7 +58,7 @@ DB or network directly · accent colour is a runtime value, never a literal.
 ## Scope
 
 **v1 — offline core:** library scan · 6-tab library · playback + queue · minibar ⇄ full player ·
-playlists · synced lyrics · **wired EQ** · video · search · settings · sleep timer · multi-select ·
+playlists · word-level lyrics · **wired EQ** · video · search · settings · sleep timer · multi-select ·
 long-form resume (narrations/podcasts) · YouTube streaming (NewPipe on Android, yt-dlp on desktop)
 
 **v1 desktop — save for offline:** one audio-only file per track, saved as-is by yt-dlp — no ffmpeg,

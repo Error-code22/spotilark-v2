@@ -30,8 +30,7 @@ void main() {
       expect(LrcParser.parse('[02:00.500]b').lines.single.timeMs, 120500);
     });
 
-    test('one line with multiple timestamps expands to one line each',
-        () {
+    test('one line with multiple timestamps expands to one line each', () {
       final doc = LrcParser.parse('[00:10][01:20]chorus');
       expect(doc.lines, hasLength(2));
       expect(doc.lines[0].timeMs, 10000);
@@ -58,14 +57,18 @@ void main() {
 
     test('metadata tags are skipped, not rendered as lyric text', () {
       final doc = LrcParser.parse(
-          '[ti:Song]\n[ar:Artist]\n[al:Album]\n[by:tool]\n[00:10]real');
+        '[ti:Song]\n[ar:Artist]\n[al:Album]\n[by:tool]\n[00:10]real',
+      );
       expect(doc.lines.single.text, 'real');
       expect(
-          doc.lines.any((l) =>
+        doc.lines.any(
+          (l) =>
               l.text.contains('ti:') ||
               l.text.contains('ar:') ||
-              l.text.contains('al:')),
-          isFalse);
+              l.text.contains('al:'),
+        ),
+        isFalse,
+      );
     });
 
     test('blank lines and whitespace-only lines are ignored', () {
@@ -96,6 +99,41 @@ void main() {
     test('empty string → empty (synced, no lines)', () {
       final doc = LrcParser.parse('');
       expect(doc.isEmpty, isTrue);
+    });
+  });
+
+  group('LrcParser.parse — Enhanced LRC words', () {
+    test('word tags become LyricWords and are stripped from text', () {
+      final doc = LrcParser.parse(
+        '[00:27.40]<00:27.40>I <00:27.55>been <00:27.74>tryna <00:28.08>call',
+      );
+      final line = doc.lines.single;
+      expect(line.text, 'I been tryna call');
+      expect(line.words, hasLength(4));
+      expect(line.words.first.timeMs, 27400);
+      expect(line.words[1].timeMs, 27550);
+      expect(line.words.last.endMs, greaterThan(line.words.last.timeMs));
+      expect(doc.isWordByWord, isTrue);
+    });
+
+    test('plain LRC has no words', () {
+      final doc = LrcParser.parse('[00:01]hello');
+      expect(doc.lines.single.words, isEmpty);
+      expect(doc.isWordByWord, isFalse);
+    });
+
+    test('offset applies to word tags too', () {
+      final doc = LrcParser.parse(
+        '[offset:+500]\n[00:27.40]<00:27.40>I <00:27.55>been',
+      );
+      expect(doc.lines.single.words.first.timeMs, 27900);
+      expect(doc.lines.single.words[1].timeMs, 28050);
+    });
+
+    test('a trailing tag with no text does not create a word', () {
+      final doc = LrcParser.parse('[00:27.40]<00:27.40>I <00:28.96>');
+      expect(doc.lines.single.text, 'I');
+      expect(doc.lines.single.words, hasLength(1));
     });
   });
 

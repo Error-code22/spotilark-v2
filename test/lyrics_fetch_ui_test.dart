@@ -148,7 +148,7 @@ void main() {
 
     expect(find.text('Is this the real life?'), findsOneWidget);
     expect(find.text('Is this just fantasy?'), findsOneWidget);
-    expect(requests, 1, reason: 'LRCLIB exact hit short-circuits the chain');
+    expect(requests, 2, reason: 'SyncLRC misses, then LRCLIB hits');
     expect(
       resolverCalls,
       greaterThanOrEqualTo(2),

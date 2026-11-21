@@ -14,12 +14,43 @@
 ///   Lark's non-synced `view_txt_lyrics` view.
 library;
 
+/// One word inside a line, when the source carries Enhanced LRC tags
+/// (`[00:27.40]<00:27.40>I <00:27.55>been`). Empty for ordinary LRC.
+class LyricWord {
+  const LyricWord({
+    required this.timeMs,
+    required this.endMs,
+    required this.text,
+  });
+
+  final int timeMs;
+
+  /// The next word's start, or a short estimate for the last word. Only used
+  /// for word-level highlighting; start is what drives the karaoke sweep.
+  final int endMs;
+
+  final String text;
+
+  @override
+  String toString() => 'LyricWord(${timeMs}ms-$endMs, "$text")';
+}
+
 /// One timed lyric line.
 class LrcLine {
-  const LrcLine({required this.timeMs, required this.text});
+  const LrcLine({
+    required this.timeMs,
+    required this.text,
+    this.words = const [],
+  });
 
   final int timeMs;
   final String text;
+
+  /// Word timings from Enhanced LRC, sorted by start. Empty for line-synced
+  /// and plain documents.
+  final List<LyricWord> words;
+
+  bool get hasWords => words.isNotEmpty;
 
   @override
   String toString() => 'LrcLine(${timeMs}ms, "$text")';
@@ -44,6 +75,9 @@ class LrcDocument {
 
   final bool isSynced;
 
+  /// True when at least one line carries word timings (Enhanced LRC/TTML).
+  bool get isWordByWord => lines.any((line) => line.words.isNotEmpty);
+
   bool get isEmpty => isSynced ? lines.isEmpty : plainLines.isEmpty;
 
   /// The `[offset:±ms]` value, if the file carried one (already applied to
@@ -66,6 +100,11 @@ class LrcParser {
 
   /// Any other `[key:value]` tag on its own line — metadata, skipped.
   static final RegExp _metaTag = RegExp(r'^\[[a-zA-Z][a-zA-Z0-9_]*:.*\]$');
+
+  /// Enhanced LRC word tag: `<mm:ss.xx>`. Same time grammar as [_timestamp].
+  static final RegExp _wordTag = RegExp(
+    r'<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>',
+  );
 
   /// Parses [raw] LRC text into a document.
   ///
@@ -95,10 +134,14 @@ class LrcParser {
         continue;
       }
 
-      final text = line.substring(matches.last.end).trim();
+      final rawText = line.substring(matches.last.end).trim();
+      if (rawText.isEmpty) continue;
+      final (text, words) = _splitWords(rawText, offsetMs);
       if (text.isEmpty) continue;
       for (final m in matches) {
-        lines.add(LrcLine(timeMs: _timeMs(m, offsetMs), text: text));
+        lines.add(
+          LrcLine(timeMs: _timeMs(m, offsetMs), text: text, words: words),
+        );
       }
     }
 
@@ -128,6 +171,41 @@ class LrcParser {
       }
     }
     return minutes * 60000 + seconds * 1000 + ms + offsetMs;
+  }
+
+  /// Splits `<mm:ss.xx>word` runs into [LyricWord]s and the display text
+  /// without tags. A tag with no following text is ignored, which is common at
+  /// the end of a line.
+  static (String, List<LyricWord>) _splitWords(String raw, int offsetMs) {
+    final matches = _wordTag.allMatches(raw).toList(growable: false);
+    if (matches.isEmpty) return (raw, const []);
+
+    final words = <LyricWord>[];
+    for (var i = 0; i < matches.length; i++) {
+      final match = matches[i];
+      final start = _timeMs(match, offsetMs);
+      final nextStart = i + 1 < matches.length
+          ? _timeMs(matches[i + 1], offsetMs)
+          : start + 700;
+      final textEnd = i + 1 < matches.length
+          ? matches[i + 1].start
+          : raw.length;
+      final word = raw.substring(match.end, textEnd).trim();
+      if (word.isEmpty) continue;
+      words.add(
+        LyricWord(
+          timeMs: start,
+          endMs: nextStart > start ? nextStart : start + 700,
+          text: word,
+        ),
+      );
+    }
+
+    final text = raw
+        .replaceAll(_wordTag, '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return (text, List.unmodifiable(words));
   }
 
   /// Index of the last line whose timestamp is <= [positionMs], or -1 when
