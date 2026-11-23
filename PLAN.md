@@ -285,6 +285,13 @@ LRCLIB/Genius only cover published songs. This is the one feature with no equiva
 ### 4.2 v2 — "Connected"
 Cloud sync (Supabase) · auth + profiles · uploads · YouTube (Railway proxy) · **Connect protocol (to be designed)** · friends/badges (only if they become real)
 
+**Identify** (added 2026-11-23) rides on Connect and is designed in full in
+[`docs/M11-recognize-design.md`](docs/M11-recognize-design.md): the phone records
+3–10 s, the paired PC runs user-installed `shazamio` on it, and the match comes
+back as a card. Opt-in on both ends, LAN-only, never bundled, audio never stored.
+Not part of v1. (Named *Identify*, not "Listen" — §4.1b already listens to the
+song for lyrics.)
+
 ### 4.3 v3 — "Extras"
 Audio editor · iOS · Web · waveform scrubber · M3U export · duplicate finder
 
@@ -355,6 +362,7 @@ Each milestone is **demoable on your phone**. Watch them land one by one.
 | **M8** | Settings + polish | Theme picker, sleep timer, multi-select, notification - **Superseded 2026-10-20 (scope audit): phased as M8a-M8f (`docs/M8-polish-design.md`); M8a-M8f shipped (M8 complete, Session 23). Search, the battery-optimization prompt and the runtime POST_NOTIFICATIONS request - all promised for M8 here - were in none of the planned phases and were carried by M8f** |
 | **M9** | v1 ship | Signed APK, tested, documented - **config shipped Session 24 (release signing + arm64 `abiFilters` + docs/M9-release.md); the user runs `flutter build apk --release` and the device verification pass. Session 26 adds post-v1 polish (animated playing wave, Circle/Squircle cover shape, rounded minibar, About page with real manifest version) - still Dart-only and included in the same build. Session 27 fixes the video route (the hidden PlayerShell unmounted the Navigator, dropping `/video`'s `extra` -> "No video selected") - Dart-only; rebuild before the device pass. Session 28 makes the video player open portrait first (Rotate chooses landscape, matching Lark's un-oriented activity) - Dart-only** |
 | **M10** | Offline hardening | Post-v1: incremental scanning, queue/session restore, artwork cache and playback edge cases. **Not a v1 gate** - see §9. Start only after the signed v1 device pass; pull an item into M9 only if the device pass reproduces a real defect |
+| **M11** | Identify (recognize) | Hold "Identify" on the phone → the paired PC identifies the song → play it on the PC. **Designed, not started** - `docs/M11-recognize-design.md` (protocol, recorder, host runner, caching, copy, R1-R5 build order). Depends on Connect being live |
 
 ---
 
@@ -393,6 +401,10 @@ the design source of truth; the old Spotilark is the feature-memory source of tr
 | 8 | **Per-track palette extraction** (old app's GPU→CPU readback on main isolate) | Banned outright. Static palette map or `Isolate.run` if ever needed |
 | 9 | **Lark-derived assets slipping into the build** | Enforced by §4b asset policy |
 | 10 | **Local-first = your library lives on ONE phone.** Lose/break it and you lose playlists, likes, play counts, liked songs and the AI-generated LRC cache — years of data | Promote **export/restore** from v3 to the roadmap as a real v1/v2 item. Minimum: export playlists + play history to a portable file (JSON/M3U) + import back. Supabase sync (v2) is the elegant version, but a manual local backup must exist before then |
+| 11 | **Identify is a grey-area integration** - `shazamio` is an unofficial client for Shazam's private API; it can break or be blocked without notice | Never bundled, never a dependency; user-installed helper behind an opt-in toggle with a warning. Detection + a **Check** button so a broken install reads as "Not found", not "no match". Design: `docs/M11-recognize-design.md` |
+| 12 | **No Python on Android** — a Dart port of Shazam's fingerprint is a maintenance treadmill, not a slice | Phone-mic → PC-compute via the existing Connect WebSocket (M11). The Android-only path is on-device *library* fingerprinting (no Shazam), deferred |
+| 13 | **Mic permissions and OEM quirks** — `RECORD_AUDIO` denied/forever-denied, `VOICE_RECOGNITION` source missing on some devices | Request at the tap (never at startup); explicit "denied forever" → app-settings intent; fall back to `DEFAULT` source. M11 §5 |
+| 14 | **Speaker bleed** — recognizing a song while Spotilark itself is playing on the PC makes the mic hear our own output | Do **not** pause playback (recognizing our own output is pointless); show a hint, and if the match equals the host's now-playing track, say "That's already playing on your PC". M11 decision 8 |
 
 ---
 

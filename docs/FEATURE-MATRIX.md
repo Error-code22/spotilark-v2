@@ -57,6 +57,7 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · 🚫 deliberately not taki
 | Playlist import — YouTube + Spotify | ✅ | `yt_dlp_online_playlist.dart`, `spotify_playlist.dart` |
 | Playlist import — local `.m3u` / `.m3u8` | ✅ | `m3u_import.dart` (desktop; scans music folders) |
 | Device handoff (phone remote → desktop plays) | ✅ | `features/connect` (LAN + Supabase relay) |
+| Identify - recognize music via the paired PC (shazamio) | ❌ | designed: [`M11-recognize-design.md`](M11-recognize-design.md) |
 | Word-level lyrics (SyncLRC / TTML) + LRC fallback + online lookup | ✅ | `features/lyrics` |
 | **Save YouTube audio for offline** | ✅ | `features/downloads` (desktop) |
 | Discovery / recommendations / "made for you" | 🚫 | deliberately no algorithm; see below |

@@ -2421,3 +2421,42 @@ nothing.
 
 **Next:** Unison once a credit footer/link exists; then M3U export and
 save-queue-as-playlist.
+
+## Session 41 — M11 "Identify" designed and locked into the plan
+
+**Decision.** Recognize music as: phone mic → paired PC → user-installed
+`shazamio`. Android has no Python runtime and a Dart port of Shazam's
+fingerprint is a maintenance treadmill, so the phone becomes the microphone and
+the PC the brain, riding the Connect WebSocket that already exists. Design is
+`docs/M11-recognize-design.md`; `PLAN.md` §4.2 + the milestone table + risk rows
+11–14 and the feature matrix all point at it.
+
+**Named Identify, not "Listen"** — §4.1b's AI lyrics sync already "listens to
+the song". Two features called Listen would cost a session later.
+
+**Locked:** 16 kHz mono PCM (8 kHz caps at 4 kHz Nyquist and drops the top of
+Shazam's peak band — 16 kHz is a superset), raw WAV so no ffmpeg, LAN-only,
+never bundled, opt-in on both ends, 10 s phone cap, score threshold, audio never
+persisted.
+
+**Caching answer.** Results yes, audio never: a `recognitions` table (schema
+v11, additive, newest 100, pruned on insert) holding title/artist/album/
+artwork URL/score/`shazam_key`/`matched_track_id`/`device_label`. Metadata is
+keyed by `shazam_key` so a later play needs no second Shazam call. A clip cache
+is explicitly rejected: mic bytes are never byte-identical twice, so it can
+never hit and is pure privacy liability. Only a 1.5 s repeat guard on the phone.
+
+**Caught while writing it.** `ConnectMessage.decode` defaults a *missing*
+`capabilities` field to `ConnectCapabilities.all`, so an older host would look
+capable of `identify` and the phone would send audio into a void. The fix is in
+R1: missing → the v1 trio, never `all`. Do not bump the protocol version (the
+decoder throws on any other version and would break existing pairings).
+
+**Also recorded, not previously discussed:** host-side "allow paired devices"
+toggle defaulting off; speaker bleed (do not pause playback — identifying our own
+output is pointless); rate limit + exponential backoff for 429s; temp WAV deleted
+in `finally`; peer bytes never interpolated into a command line; denied-forever
+mic permission → app-settings intent; `recognizeFailed` copy table.
+
+**Next:** R1 (protocol + capability + `FakeRecognizer`) is demoable with no
+Python and no mic. Then R2 recorder, R3 host runner, R4 actions, R5 history.
