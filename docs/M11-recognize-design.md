@@ -257,6 +257,46 @@ Result card: artwork, title, artist, score hint, actions —
 `matchedTrackId` resolves. Below the card: "Recently heard" (last 20, tap →
 detail, swipe → delete row).
 
+### 8.1 Quick Settings tile (the Wi-Fi / Bluetooth / airplane row)
+
+Yes — Android lets an app publish **its own** tile next to those toggles via
+`TileService` (API 24+, which is exactly our floor). The tile is ours alone; it
+cannot touch another app's tile. The user adds it from the tile edit screen, or
+our Settings row prompts for it on Android 13+ with
+`requestAddTileService(ComponentName, label, icon, executor, intentSender)`.
+
+**Shape: shortcut, not a background recorder.** Tapping the tile opens Spotilark
+straight into Identify and starts recording (10 s cap) — one tap, then hold the
+phone up. We deliberately do **not** record inside the tile service:
+
+- background mic capture needs a typed `microphone` foreground service
+  (Android 14+) and its own permission path;
+- the result card, permission prompt and error copy all live in Flutter;
+- a tile cannot show progress, a dialog, or the warning text.
+
+The launch is a direct user interaction, so starting the activity (and the
+recorder) is allowed; `RECORD_AUDIO` is still requested at that moment if it is
+missing.
+
+**States** (`onStartListening` refreshes `qsTile.state`): `ACTIVE` while
+recording, `INACTIVE` otherwise, **`UNAVAILABLE` (greyed)** when no PC is paired
+or the host lacks the `identify` capability — the tile must never promise
+something that will fail.
+
+**Wiring:** tile → `Intent` carrying `spotilark://identify` → `MainActivity` →
+the existing `MethodChannel` → go_router `/identify` → auto-start. Use
+`startActivityAndCollapse(PendingIntent)` on Android 14+; the `Intent` overload
+is deprecated and unreliable there.
+
+**Manifest:** `<service>` with
+`android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"`,
+`android:exported="true"`, a `QS_TILE` intent filter, label `Identify`, and a
+vector icon (small waveform + dot) — no asset dependency.
+
+**OEM caveat:** MIUI, One UI and others bury or restrict custom tiles, and some
+drop them after an update. So the Settings row must fall back to written
+instructions ("add it from the tile editor") whenever the prompt is unavailable.
+
 ---
 
 ## 9. Error copy (exact strings)
@@ -291,6 +331,7 @@ Warning copy (both ends, shortened on the phone):
 
 **Phone → Settings → Identify**
 - Save recognition history (on/off), Clear history.
+- **Add Identify to Quick Settings** (Android 13+ prompts; older shows instructions).
 
 ---
 
@@ -330,6 +371,7 @@ Warning copy (both ends, shortened on the phone):
 | **R3** | `tools/shazamio_helper.py`, `ShazamioRecognizer`, temp-file lifecycle, host settings row + Check | Real recognition of a real song |
 | **R4** | Result actions: play on PC, add to queue, find on YouTube, library match | Recognized song starts playing on the desktop |
 | **R5** | `recognitions` table (schema v11), history list, clear, privacy toggle | Reopen yesterday's match without recording |
+| **R6** | Quick Settings `TileService` + `/identify` deep link + "Add to Quick Settings" row | One tap from the shade, hold the phone up, song identified |
 
 Each slice is independently committable and leaves the app working.
 
@@ -367,3 +409,6 @@ Each slice is independently committable and leaves the app working.
 3. Score cutoff values for confident vs "not sure".
 4. `VOICE_RECOGNITION` audio source availability across OEMs.
 5. Whether 10 s is enough in a noisy room (raise the cap only if proven).
+6. The Quick Settings tile on the user's actual OEM: does the
+   `requestAddTileService` prompt appear on 13+, and does the tile survive a
+   reboot/update?
