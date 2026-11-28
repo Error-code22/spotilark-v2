@@ -2460,3 +2460,45 @@ mic permission → app-settings intent; `recognizeFailed` copy table.
 
 **Next:** R1 (protocol + capability + `FakeRecognizer`) is demoable with no
 Python and no mic. Then R2 recorder, R3 host runner, R4 actions, R5 history.
+
+## Session 42 — M12 remote library designed (stream, do not copy)
+
+**Decision.** The second Connect feature is *streaming*, not sync: the phone
+plays the PC's files over the LAN and stores nothing. Motivating case is the
+user's own — 15,000 tracks on the PC, a small phone, and an old phone that could
+serve as a player.
+
+**Both directions, sequenced.** PC-host first (PC → phone); phone-host last
+because Android's library is `content://` rows and Dart cannot open those, so it
+needs a Kotlin range reader. Same code path either way: whichever device is the
+Connect host serves the media.
+
+**Control on the socket, bytes on HTTP.** Audio does not ride the WebSocket:
+there is no `Range` over WS, so no seeking, and base64 frames would be megabytes
+per track. `/media/<token>/<trackId>` is a new route on the `HttpServer` the
+host already binds on 8787.
+
+**`Range` is the whole feature.** `Accept-Ranges`, `206` + `Content-Range`,
+chunked `File.openRead(start, end)`. A `200` in answer to a seek restarts from
+zero and only looks fine until someone drags the scrubber. Range grammar is
+unit-tested including `416`; note recorded that we answer `416` for invalid
+headers on purpose where RFC 7233 would permit `200`.
+
+**Token: per-session, not per-track.** A short per-track token can expire while
+a track is paused, so resume fails. One 256-bit token per connection, bound to
+the peer, memory only, 12 h cap, revoked on disconnect or unpair, `no-store`.
+
+**Caching answer.** No audio cache, ever, by default — that *is* the feature.
+Cached: remote pages (client memory LRU, 5 min), remote rows (2,000, memory),
+the token (memory). Never: audio bytes on disk, tokens in logs, remote rows in
+`tracks`. "Save offline" is the only thing that writes storage, and it reuses the
+duplicate finder plus a free-space check. **No schema change**: v11 stays
+reserved for M11's `recognitions`.
+
+**Unverified, flagged in §16:** whether `just_audio` and `just_audio_media_kit`
+actually send `Range` on seek; whether `folderPath + fileName` yields a valid
+absolute path on Windows; real throughput for a 60 MB FLAC on 2.4 GHz.
+
+**Next:** P1 (capability + paged browse, no audio) is demoable without any
+streaming code. Note M11's missing-`capabilities` fallback fix must land before
+either capability is advertised.
