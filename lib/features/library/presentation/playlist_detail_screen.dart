@@ -1,8 +1,11 @@
-﻿import 'dart:async';
+import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/db/library_sort.dart';
@@ -13,6 +16,8 @@ import '../../streaming/online_playback.dart';
 import '../../streaming/playlist_playback.dart';
 import '../../streaming/stream_models.dart';
 import '../data/library_providers.dart';
+import '../data/m3u_export.dart';
+import '../data/scan_roots.dart' show defaultScanRoots;
 import 'tabs/songs_tab.dart';
 import 'widgets/online_track_action_sheet.dart';
 import 'widgets/playlist_cover.dart';
@@ -107,6 +112,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                       );
                     case _PlaylistAction.add:
                       _openAddSongs();
+                    case _PlaylistAction.export:
+                      _exportAsM3u8(playlist);
                     case _PlaylistAction.delete:
                       showDeletePlaylistDialog(
                         context,
@@ -145,6 +152,21 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                       contentPadding: EdgeInsets.zero,
                     ),
                   ),
+                  // M3U export writes plain files to the user's disk, which is
+                  // meaningful only on desktop (Android has no shared "folder to
+                  // write to" the user picks here, and MediaStore is not a file
+                  // the user can point another player at).
+                  if (Platform.isWindows ||
+                      Platform.isLinux ||
+                      Platform.isMacOS)
+                    PopupMenuItem(
+                      value: _PlaylistAction.export,
+                      child: ListTile(
+                        leading: Icon(Icons.file_download_outlined),
+                        title: Text('Export as M3U'),
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
                   PopupMenuItem(
                     value: _PlaylistAction.delete,
                     child: ListTile(
@@ -476,6 +498,88 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     );
   }
 
+  /// Exports the playlist's local tracks to an `.m3u8` file the user names and
+  /// places in a folder they type. Desktop only (see the menu-item guard).
+  Future<void> _exportAsM3u8(PlaylistWithCount playlist) async {
+    final tracks = await ref.read(
+      playlistTracksProvider(widget.playlistId).future,
+    );
+    if (tracks.isEmpty) {
+      _showMessage('Nothing to export.');
+      return;
+    }
+
+    final defaultDir = await _defaultExportDirectory();
+    if (!mounted) return;
+    final folderController = TextEditingController(text: defaultDir);
+    final nameController = TextEditingController(text: '${playlist.name}.m3u8');
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Export as M3U'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              autofocus: true,
+              decoration: const InputDecoration(hintText: 'File name'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: folderController,
+              decoration: const InputDecoration(hintText: 'Folder'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(folderController.text.trim()),
+            child: const Text('Export'),
+          ),
+        ],
+      ),
+    );
+    // Read both fields BEFORE disposing: a TextEditingController throws once
+    // it is disposed, and the name is only submitted after the dialog closes.
+    final fileName = nameController.text.trim();
+    folderController.dispose();
+    nameController.dispose();
+    if (result == null || result.isEmpty) return;
+
+    try {
+      final written = await exportM3u8ToFolder(
+        tracks: tracks,
+        directoryPath: result,
+        fileName: fileName.isEmpty ? '${playlist.name}.m3u8' : fileName,
+        pathOf: (track) =>
+            p.normalize(p.join(track.folderPath, track.fileName)),
+      );
+      if (!mounted) return;
+      _showMessage('Exported to $written');
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Could not export the playlist.');
+    }
+  }
+
+  /// Sensible starting folder: the known music dir, else the app documents dir.
+  Future<String> _defaultExportDirectory() async {
+    final roots = defaultScanRoots();
+    if (roots.isNotEmpty) return roots.first.path;
+    try {
+      return (await getApplicationDocumentsDirectory()).path;
+    } catch (_) {
+      return Directory.systemTemp.path;
+    }
+  }
+
   Future<void> _chooseCover(PlaylistWithCount playlist) async {
     final path = await ref.read(fileChannelProvider).pickImageCopy();
     if (path == null) return;
@@ -567,7 +671,7 @@ class _PlaylistHeader extends StatelessWidget {
   }
 }
 
-enum _PlaylistAction { cover, rename, add, delete }
+enum _PlaylistAction { cover, rename, add, export, delete }
 
 /// Add-songs screen (Lark's `fragment_add_songs`, Screen-Spec Â§17.1):
 /// toolbar + every library song with a tick box + the bottom "Add" button.
