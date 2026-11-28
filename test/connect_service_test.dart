@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -426,6 +428,180 @@ void main() {
         expect(peer.messagesOfType<ConnectState>(), hasLength(2));
       },
     );
+  });
+
+  // ── M12 P1a: library page tests ──
+
+  test(
+    'libraryPage returns a page of items with total on first page',
+    () async {
+      final rig = await _createHostRig();
+      final peer = await _pairPeer(rig);
+
+      // Seed the database with some tracks.
+      final db = rig.container.read(databaseProvider);
+      await _seedTracks(db, count: 150);
+
+      peer.receive(
+        ConnectLibraryPage(
+          requestId: 'lp-1',
+          cursor: null,
+          limit: 50,
+          query: '',
+        ),
+      );
+      await pumpEventQueue();
+
+      final result = peer.messagesOfType<ConnectLibraryPageResult>().single;
+      expect(result.requestId, 'lp-1');
+      expect(result.total, 150); // total only on first page
+      expect(result.items, hasLength(50));
+      expect(result.nextCursor, isNotNull);
+      // Verify item fields (no file paths).
+      final item = result.items.first;
+      expect(item.id, greaterThan(0));
+      expect(item.title, isNotEmpty);
+      expect(item.artist, isNotEmpty);
+      expect(item.album, isNotEmpty);
+      expect(item.durationMs, greaterThan(0));
+      expect(item.sizeBytes, greaterThan(0));
+      expect(item.mimeType, isNotEmpty);
+    },
+  );
+
+  test(
+    'libraryPage second page has no total and returns nextCursor until end',
+    () async {
+      final rig = await _createHostRig();
+      final peer = await _pairPeer(rig);
+
+      final db = rig.container.read(databaseProvider);
+      await _seedTracks(db, count: 150);
+
+      // First page
+      peer.receive(ConnectLibraryPage(requestId: 'lp-1', limit: 50));
+      await pumpEventQueue();
+      final page1 = peer.messagesOfType<ConnectLibraryPageResult>().single;
+      expect(page1.total, 150);
+      expect(page1.nextCursor, isNotNull);
+
+      // Second page using cursor from first
+      peer.receive(
+        ConnectLibraryPage(
+          requestId: 'lp-2',
+          cursor: page1.nextCursor,
+          limit: 50,
+        ),
+      );
+      await pumpEventQueue();
+      final page2 = peer.messagesOfType<ConnectLibraryPageResult>().last;
+      expect(page2.requestId, 'lp-2');
+      expect(page2.total, 0); // no total on subsequent pages
+      expect(page2.items, hasLength(50));
+      expect(page2.nextCursor, isNotNull);
+
+      // Third page (items 100-149)
+      peer.receive(
+        ConnectLibraryPage(
+          requestId: 'lp-3',
+          cursor: page2.nextCursor,
+          limit: 50,
+        ),
+      );
+      await pumpEventQueue();
+      final page3 = peer.messagesOfType<ConnectLibraryPageResult>().last;
+      expect(page3.items, hasLength(50));
+      expect(page3.nextCursor, isNull); // end of list
+    },
+  );
+
+  test('libraryPage respects limit clamp (1..200)', () async {
+    final rig = await _createHostRig();
+    final peer = await _pairPeer(rig);
+
+    final db = rig.container.read(databaseProvider);
+    await _seedTracks(db, count: 50);
+
+    // Request with limit > 200 should be clamped to 200
+    peer.receive(ConnectLibraryPage(requestId: 'lp-1', limit: 500));
+    await pumpEventQueue();
+    final result = peer.messagesOfType<ConnectLibraryPageResult>().single;
+    expect(result.items.length, lessThanOrEqualTo(50)); // only 50 tracks exist
+    // The clamped limit is 200 but we only have 50 tracks
+    expect(result.items.length, 50);
+
+    // Request with limit < 1 should be clamped to 1
+    peer.receive(ConnectLibraryPage(requestId: 'lp-2', limit: 0));
+    await pumpEventQueue();
+    final result2 = peer.messagesOfType<ConnectLibraryPageResult>().last;
+    expect(result2.items.length, 1);
+  });
+
+  test('libraryPage with query filters results', () async {
+    final rig = await _createHostRig();
+    final peer = await _pairPeer(rig);
+
+    final db = rig.container.read(databaseProvider);
+    await _seedTracks(db, count: 20, titlePrefix: 'Beatles ');
+    await _seedTracks(db, count: 20, titlePrefix: 'Stones ', idOffset: 100000);
+
+    peer.receive(ConnectLibraryPage(requestId: 'lp-1', query: 'beatles'));
+    await pumpEventQueue();
+    final result = peer.messagesOfType<ConnectLibraryPageResult>().single;
+    expect(result.total, 20);
+    expect(
+      result.items.every(
+        (item) => item.title.toLowerCase().contains('beatles'),
+      ),
+      isTrue,
+    );
+  });
+
+  test(
+    'libraryPage from unpaired peer is rejected with authRequired',
+    () async {
+      final rig = await _createHostRig();
+      final peer = rig.transport.newPeer();
+      await pumpEventQueue();
+
+      peer.receive(
+        ConnectHello(
+          deviceId: 'phone-1',
+          deviceName: 'Pixel',
+          deviceType: ConnectDeviceType.mobile,
+        ),
+      );
+      await pumpEventQueue();
+
+      // Don't pair - just send libraryPage
+      peer.receive(ConnectLibraryPage(requestId: 'lp-1'));
+      await pumpEventQueue();
+
+      final error = peer.messagesOfType<ConnectError>().single;
+      expect(error.code, 'authRequired');
+      expect(peer.messagesOfType<ConnectLibraryPageResult>(), isEmpty);
+    },
+  );
+
+  test('libraryPage cursor is opaque base64, not a raw integer', () async {
+    final rig = await _createHostRig();
+    final peer = await _pairPeer(rig);
+
+    final db = rig.container.read(databaseProvider);
+    await _seedTracks(db, count: 150);
+
+    peer.receive(ConnectLibraryPage(requestId: 'lp-1', limit: 50));
+    await pumpEventQueue();
+    final page1 = peer.messagesOfType<ConnectLibraryPageResult>().single;
+
+    // Verify cursor is base64url and decodes to an offset string, not a raw track id
+    final cursor = page1.nextCursor!;
+    expect(int.tryParse(cursor), isNull); // not a raw integer string
+    final decoded = utf8.decode(base64Url.decode(cursor));
+    expect(
+      int.tryParse(decoded),
+      isNotNull,
+    ); // decodes to offset integer string
   });
 
   group('ConnectClientController', () {
@@ -1377,6 +1553,38 @@ Future<void> _pairClient(_ClientRig rig) async {
     ),
   );
   await pumpEventQueue();
+}
+
+/// Seeds the database with [count] tracks for testing.
+/// Tracks have titles like "[titlePrefix]Track 1", "[titlePrefix]Track 2", etc.
+Future<void> _seedTracks(
+  AppDatabase db, {
+  required int count,
+  String titlePrefix = 'Track ',
+  int idOffset = 0,
+}) async {
+  final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  for (var i = 1; i <= count; i++) {
+    await db
+        .into(db.tracks)
+        .insert(
+          TracksCompanion(
+            id: Value(idOffset + i * 1000), // avoid collisions with other rows
+            title: Value('$titlePrefix$i'),
+            artist: Value('Artist $i'),
+            album: Value('Album $i'),
+            durationMs: Value(180000 + i * 1000),
+            sizeBytes: Value(5000000 + i * 1000),
+            mimeType: Value('audio/mpeg'),
+            dateAddedSec: Value(now - i),
+            isVideo: const Value(false),
+            isDeleted: const Value(false),
+            isHidden: const Value(false),
+            isUserHidden: const Value(false),
+            isHiddenSuppressed: const Value(false),
+          ),
+        );
+  }
 }
 
 class _TestClientTransport implements ConnectClientTransport {

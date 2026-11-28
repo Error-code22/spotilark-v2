@@ -94,6 +94,9 @@ sealed class ConnectMessage {
         ConnectError.typeName => ConnectError.fromPayload(payload),
         ConnectPing.typeName => ConnectPing.fromPayload(payload),
         ConnectPong.typeName => ConnectPong.fromPayload(payload),
+        ConnectLibraryPage.typeName => ConnectLibraryPage.fromPayload(payload),
+        ConnectLibraryPageResult.typeName =>
+          ConnectLibraryPageResult.fromPayload(payload),
         _ => ConnectUnknown(type, payload),
       };
     } on ConnectProtocolException {
@@ -571,6 +574,145 @@ class ConnectPong extends ConnectMessage {
   }
 }
 
+/// Client → host: request a page of the host's library.
+class ConnectLibraryPage extends ConnectMessage {
+  const ConnectLibraryPage({
+    required this.requestId,
+    this.cursor,
+    this.limit = 100,
+    this.query = '',
+  });
+
+  static const typeName = 'libraryPage';
+
+  final String requestId;
+  final String? cursor;
+  final int limit;
+  final String query;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'requestId': requestId,
+    if (cursor != null) 'cursor': cursor,
+    'limit': limit,
+    'query': query,
+  };
+
+  factory ConnectLibraryPage.fromPayload(Map<String, dynamic> json) {
+    return ConnectLibraryPage(
+      requestId: _requireString(json, 'requestId'),
+      cursor: _lenientStringOrNull(json['cursor']),
+      limit: _lenientInt(json['limit'], 100),
+      query: _lenientString(json['query']),
+    );
+  }
+}
+
+/// Host → client: a page of library items.
+class ConnectLibraryPageResult extends ConnectMessage {
+  const ConnectLibraryPageResult({
+    required this.requestId,
+    required this.total,
+    this.nextCursor,
+    required this.items,
+  });
+
+  static const typeName = 'libraryPageResult';
+
+  final String requestId;
+  final int total;
+  final String? nextCursor;
+  final List<ConnectLibraryItem> items;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'requestId': requestId,
+    'total': total,
+    if (nextCursor != null) 'nextCursor': nextCursor,
+    'items': items.map((item) => item.toJson()).toList(growable: false),
+  };
+
+  factory ConnectLibraryPageResult.fromPayload(Map<String, dynamic> json) {
+    final rawItems = json['items'];
+    final itemsList = rawItems is List ? rawItems : const <Object?>[];
+    final items = itemsList
+        .whereType<Map>()
+        .map((m) => ConnectLibraryItem.fromJson(m.cast<String, dynamic>()))
+        .toList(growable: false);
+    return ConnectLibraryPageResult(
+      requestId: _lenientString(json['requestId']),
+      total: _lenientInt(json['total']),
+      nextCursor: _lenientStringOrNull(json['nextCursor']),
+      items: items,
+    );
+  }
+}
+
+/// One library item returned by [ConnectLibraryPageResult].
+/// Never includes file paths — only metadata the client needs to display and play.
+class ConnectLibraryItem {
+  const ConnectLibraryItem({
+    required this.id,
+    required this.title,
+    required this.artist,
+    required this.album,
+    required this.durationMs,
+    required this.sizeBytes,
+    required this.mimeType,
+  });
+
+  final int id;
+  final String title;
+  final String artist;
+  final String album;
+  final int durationMs;
+  final int sizeBytes;
+  final String mimeType;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'artist': artist,
+    'album': album,
+    'durationMs': durationMs,
+    'sizeBytes': sizeBytes,
+    'mimeType': mimeType,
+  };
+
+  factory ConnectLibraryItem.fromJson(Map<String, dynamic> json) {
+    return ConnectLibraryItem(
+      id: _lenientInt(json['id']),
+      title: _lenientString(json['title']),
+      artist: _lenientString(json['artist']),
+      album: _lenientString(json['album']),
+      durationMs: _lenientInt(json['durationMs']),
+      sizeBytes: _lenientInt(json['sizeBytes']),
+      mimeType: _lenientString(json['mimeType'], 'audio/mpeg'),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ConnectLibraryItem &&
+      other.id == id &&
+      other.title == title &&
+      other.artist == artist &&
+      other.album == album &&
+      other.durationMs == durationMs &&
+      other.sizeBytes == sizeBytes &&
+      other.mimeType == mimeType;
+
+  @override
+  int get hashCode =>
+      Object.hash(id, title, artist, album, durationMs, sizeBytes, mimeType);
+}
+
 /// A newer peer sent a type this build does not know. Services ignore it.
 class ConnectUnknown extends ConnectMessage {
   const ConnectUnknown(this.type, this.payload);
@@ -594,6 +736,22 @@ String _requireString(Map<String, dynamic> json, String key) {
 int _int(Map<String, dynamic> json, String key, int fallback) {
   return (json[key] as num?)?.toInt() ?? fallback;
 }
+
+/// Never throws on a wrong-typed field. Numeric strings are accepted because
+/// a peer may serialise numbers loosely.
+int _lenientInt(Object? value, [int fallback = 0]) {
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value) ?? fallback;
+  return fallback;
+}
+
+/// Never throws on a wrong-typed field.
+String _lenientString(Object? value, [String fallback = '']) =>
+    value is String ? value : fallback;
+
+/// Never throws on a wrong-typed field; empty strings count as absent.
+String? _lenientStringOrNull(Object? value) =>
+    value is String && value.isNotEmpty ? value : null;
 
 Map<String, dynamic> _map(Object? raw) {
   return raw is Map ? raw.cast<String, dynamic>() : <String, dynamic>{};

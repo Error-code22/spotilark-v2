@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/auth/account_gateway.dart';
 import '../../../core/auth/account_providers.dart';
+import '../../../core/db/database_provider.dart';
 import '../data/connect_providers.dart';
 import '../data/connect_store.dart';
 import '../data/connect_transport.dart';
@@ -737,6 +738,9 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       case final ConnectResolve request:
         if (!_requireAuth(session)) return;
         await _onResolve(session, request);
+      case final ConnectLibraryPage request:
+        if (!_requireAuth(session)) return;
+        await _onLibraryPage(session, request);
       case final ConnectPing ping:
         _send(session, ConnectPong(sentAtMs: ping.sentAtMs));
       default:
@@ -902,6 +906,55 @@ class ConnectHostController extends Notifier<ConnectHostState> {
         ConnectResolved(requestId: request.requestId, error: _message(error)),
       );
     }
+  }
+
+  Future<void> _onLibraryPage(
+    _HostSession session,
+    ConnectLibraryPage request,
+  ) async {
+    // Validate limit per protocol limits (clamp 1..200, default 100).
+    final limit = request.limit.clamp(1, 200);
+
+    // Validate query length (max 64 chars per protocol limits).
+    final query = request.query.length > 64
+        ? request.query.substring(0, 64)
+        : request.query;
+
+    // Fetch the page from the database.
+    final db = ref.read(databaseProvider);
+    final (total, items, nextCursor) = await db.fetchLibraryPage(
+      cursor: request.cursor,
+      limit: limit,
+      query: query,
+    );
+
+    // Only send total on the first page (cursor == null).
+    final replyTotal = request.cursor == null ? total : 0;
+
+    // Convert Track objects to ConnectLibraryItem (no file paths!).
+    final libraryItems = items
+        .map(
+          (track) => ConnectLibraryItem(
+            id: track.id,
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            durationMs: track.durationMs,
+            sizeBytes: track.sizeBytes,
+            mimeType: track.mimeType,
+          ),
+        )
+        .toList(growable: false);
+
+    _send(
+      session,
+      ConnectLibraryPageResult(
+        requestId: request.requestId,
+        total: replyTotal,
+        nextCursor: nextCursor,
+        items: libraryItems,
+      ),
+    );
   }
 
   // ── State broadcast ─────────────────────────────────────────────────────

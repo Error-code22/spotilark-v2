@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
@@ -623,6 +625,84 @@ class AppDatabase extends _$AppDatabase {
     return inner.watch();
   }
 
+  // ── M12: paged library for remote browsing ──────────────────────────────────
+
+  /// A page of library items for remote browsing.
+  ///
+  /// [cursor] is an opaque base64-encoded offset. Null means the first page.
+  /// [limit] is clamped to 1..200. [query] filters on title/artist/album (case-insensitive).
+  /// Returns (totalCount, items, nextCursor) where nextCursor is null at the end.
+  Future<(int, List<Track>, String?)> fetchLibraryPage({
+    String? cursor,
+    int limit = 100,
+    String query = '',
+  }) async {
+    // Clamp limit to 1..200 per protocol limits.
+    final clampedLimit = limit.clamp(1, 200);
+
+    // Decode cursor (base64 of offset integer).
+    int offset = 0;
+    if (cursor != null && cursor.isNotEmpty) {
+      try {
+        final decoded = base64Url.decode(cursor);
+        final offsetStr = utf8.decode(decoded);
+        offset = int.tryParse(offsetStr) ?? 0;
+      } on FormatException {
+        // Invalid cursor → treat as first page (defensive).
+        offset = 0;
+      }
+    }
+
+    // The same visibility rule the Songs tab uses: nothing deleted, no videos,
+    // nothing user-hidden, and scanner-hidden rows only when the user restored
+    // them (`isHiddenSuppressed`).
+    Expression<bool> visible(Tracks t) =>
+        t.isDeleted.equals(false) &
+        t.isVideo.equals(false) &
+        t.isUserHidden.equals(false) &
+        (t.isHidden.equals(false) | t.isHiddenSuppressed.equals(true));
+
+    // Empty query means "no filter" — browsing, not searching.
+    final needle = query.trim();
+    Expression<bool> matches(Tracks t) => needle.isEmpty
+        ? visible(t)
+        : visible(t) &
+              (t.title.like('%$needle%') |
+                  t.artist.like('%$needle%') |
+                  t.album.like('%$needle%'));
+
+    // Total count (only meaningful on the first page; the caller decides
+    // whether to send it).
+    final countExpr = countAll();
+    final countQuery = selectOnly(tracks)
+      ..addColumns([countExpr])
+      ..where(matches(tracks));
+    final total = (await countQuery.getSingle()).read(countExpr) ?? 0;
+
+    // Fetch one extra row to detect whether another page exists. Title sort
+    // with an id tiebreak keeps paging stable across equal titles.
+    final pageQuery = select(tracks)
+      ..where(matches)
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.title.collate(Collate.noCase)),
+        (t) => OrderingTerm(expression: t.id),
+      ])
+      ..limit(clampedLimit + 1, offset: offset);
+    final rows = await pageQuery.get();
+
+    // Determine next cursor.
+    String? nextCursor;
+    final items = rows.length > clampedLimit
+        ? rows.sublist(0, clampedLimit)
+        : rows;
+    if (rows.length > clampedLimit) {
+      final nextOffset = offset + clampedLimit;
+      nextCursor = base64Url.encode(utf8.encode(nextOffset.toString()));
+    }
+
+    return (total, items, nextCursor);
+  }
+
   /// Called by the playback handler when a track starts (M4 play counting).
   /// v7 also stamps the Recently-played clock in the same statement.
   Future<void> recordPlay(int trackId) {
@@ -1145,8 +1225,7 @@ class AppDatabase extends _$AppDatabase {
   /// Local-track compatibility wrapper: removes every local row for [trackId].
   Future<void> removePlaylistTrack(int playlistId, int trackId) {
     return (delete(playlistEntries)..where(
-          (pe) =>
-              pe.playlistId.equals(playlistId) & pe.trackId.equals(trackId),
+          (pe) => pe.playlistId.equals(playlistId) & pe.trackId.equals(trackId),
         ))
         .go();
   }

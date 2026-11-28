@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:spotilark/features/connect/domain/connect_models.dart';
@@ -400,5 +402,195 @@ void main() {
       expect(decoded, pairing);
       expect(decoded.copyWith(port: 9000).port, 9000);
     });
+  });
+
+  group('ConnectLibraryPage / ConnectLibraryPageResult', () {
+    test('round-trips libraryPage request with all fields', () {
+      const request = ConnectLibraryPage(
+        requestId: 'lp-1',
+        cursor: 'dGl0bGU6ODEyMw',
+        limit: 50,
+        query: 'beatles',
+      );
+      final decoded =
+          ConnectMessage.decode(request.toJson()) as ConnectLibraryPage;
+      expect(decoded.requestId, 'lp-1');
+      expect(decoded.cursor, 'dGl0bGU6ODEyMw');
+      expect(decoded.limit, 50);
+      expect(decoded.query, 'beatles');
+    });
+
+    test(
+      'round-trips libraryPage request with defaults (cursor null, limit 100, empty query)',
+      () {
+        const request = ConnectLibraryPage(requestId: 'lp-2');
+        final decoded =
+            ConnectMessage.decode(request.toJson()) as ConnectLibraryPage;
+        expect(decoded.requestId, 'lp-2');
+        expect(decoded.cursor, isNull);
+        expect(decoded.limit, 100);
+        expect(decoded.query, '');
+      },
+    );
+
+    test(
+      'missing cursor decodes as null, missing limit defaults to 100, missing query defaults to empty',
+      () {
+        final json = {
+          'v': connectProtocolVersion,
+          'type': 'libraryPage',
+          'payload': {'requestId': 'lp-3'},
+        };
+        final decoded = ConnectMessage.decode(json) as ConnectLibraryPage;
+        expect(decoded.requestId, 'lp-3');
+        expect(decoded.cursor, isNull);
+        expect(decoded.limit, 100);
+        expect(decoded.query, '');
+      },
+    );
+
+    test('wrong-typed cursor/limit/query decodes defensively (no throw)', () {
+      final json = {
+        'v': connectProtocolVersion,
+        'type': 'libraryPage',
+        'payload': {
+          'requestId': 'lp-4',
+          'cursor': 123, // wrong type
+          'limit': 'fifty', // wrong type
+          'query': 42, // wrong type
+        },
+      };
+      final decoded = ConnectMessage.decode(json) as ConnectLibraryPage;
+      expect(decoded.requestId, 'lp-4');
+      expect(decoded.cursor, isNull); // wrong type -> treated as missing
+      expect(decoded.limit, 100); // wrong type -> default
+      expect(decoded.query, ''); // wrong type -> default
+    });
+
+    test('round-trips libraryPageResult with items', () {
+      const item = ConnectLibraryItem(
+        id: 8123,
+        title: 'Song Title',
+        artist: 'Artist Name',
+        album: 'Album Name',
+        durationMs: 214000,
+        sizeBytes: 8341234,
+        mimeType: 'audio/mpeg',
+      );
+      const result = ConnectLibraryPageResult(
+        requestId: 'lp-1',
+        total: 15000,
+        nextCursor: 'dGl0bGU6ODEyMw',
+        items: [item],
+      );
+      final decoded =
+          ConnectMessage.decode(result.toJson()) as ConnectLibraryPageResult;
+      expect(decoded.requestId, 'lp-1');
+      expect(decoded.total, 15000);
+      expect(decoded.nextCursor, 'dGl0bGU6ODEyMw');
+      expect(decoded.items, hasLength(1));
+      expect(decoded.items.first.id, 8123);
+      expect(decoded.items.first.title, 'Song Title');
+      expect(decoded.items.first.mimeType, 'audio/mpeg');
+    });
+
+    test(
+      'round-trips libraryPageResult with empty items and null nextCursor (end of list)',
+      () {
+        const result = ConnectLibraryPageResult(
+          requestId: 'lp-2',
+          total: 100,
+          nextCursor: null,
+          items: [],
+        );
+        final decoded =
+            ConnectMessage.decode(result.toJson()) as ConnectLibraryPageResult;
+        expect(decoded.requestId, 'lp-2');
+        expect(decoded.total, 100);
+        expect(decoded.nextCursor, isNull);
+        expect(decoded.items, isEmpty);
+      },
+    );
+
+    test('missing items/total decodes to safe defaults (empty list, 0)', () {
+      final json = {
+        'v': connectProtocolVersion,
+        'type': 'libraryPageResult',
+        'payload': {'requestId': 'lp-3'},
+      };
+      final decoded = ConnectMessage.decode(json) as ConnectLibraryPageResult;
+      expect(decoded.requestId, 'lp-3');
+      expect(decoded.total, 0);
+      expect(decoded.nextCursor, isNull);
+      expect(decoded.items, isEmpty);
+    });
+
+    test('wrong-typed items array decodes to empty list (no throw)', () {
+      final json = {
+        'v': connectProtocolVersion,
+        'type': 'libraryPageResult',
+        'payload': {
+          'requestId': 'lp-4',
+          'items': 'not-a-list',
+          'total': 'many',
+        },
+      };
+      final decoded = ConnectMessage.decode(json) as ConnectLibraryPageResult;
+      expect(decoded.requestId, 'lp-4');
+      expect(decoded.total, 0); // wrong type -> default
+      expect(decoded.items, isEmpty);
+    });
+
+    test('missing item fields decode to safe defaults', () {
+      final json = {
+        'v': connectProtocolVersion,
+        'type': 'libraryPageResult',
+        'payload': {
+          'requestId': 'lp-5',
+          'total': 1,
+          'items': [{}],
+        },
+      };
+      final decoded = ConnectMessage.decode(json) as ConnectLibraryPageResult;
+      expect(decoded.items, hasLength(1));
+      expect(decoded.items.first.id, 0);
+      expect(decoded.items.first.title, '');
+      expect(decoded.items.first.artist, '');
+      expect(decoded.items.first.album, '');
+      expect(decoded.items.first.durationMs, 0);
+      expect(decoded.items.first.sizeBytes, 0);
+      expect(decoded.items.first.mimeType, 'audio/mpeg');
+    });
+
+    test('encoded cursor is opaque base64, not a raw integer string', () {
+      // The cursor encoding is an implementation detail of the host.
+      // Here we just verify it's base64url and not a plain number.
+      const cursor = 'dGl0bGU6ODEyMw=='; // base64 of "title:8123"
+      expect(base64Url.decode(cursor), isNot(equals(utf8.encode('8123'))));
+      expect(int.tryParse(cursor), isNull); // not a raw integer
+    });
+
+    test(
+      'ConnectLibraryItem.fromJson handles missing/wrong-typed fields defensively',
+      () {
+        final json = {
+          'id': '8123', // string instead of int
+          'title': 123, // wrong type
+          'artist': null,
+          'album': '',
+          'durationMs': 'long', // wrong type
+          'sizeBytes': -1, // negative (should still parse)
+          'mimeType': 'audio/flac',
+        };
+        final item = ConnectLibraryItem.fromJson(json);
+        expect(item.id, 8123); // string number parsed
+        expect(item.title, ''); // wrong type -> default
+        expect(item.artist, ''); // null -> default
+        expect(item.album, '');
+        expect(item.durationMs, 0); // wrong type -> default
+        expect(item.sizeBytes, -1); // negative parsed as-is
+        expect(item.mimeType, 'audio/flac');
+      },
+    );
   });
 }
