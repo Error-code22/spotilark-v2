@@ -417,8 +417,4 @@ class _TestPlaybackHandler extends PlaybackHandler {
   Future<void> seek(Duration position) async {
     onSeek(position);
   }
-
-  // Avoid binding to the real audio player in tests.
-  @override
-  void _bindPlayerToSession() {}
 }

@@ -127,8 +127,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                       );
                   }
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
                     value: _PlaylistAction.cover,
                     child: ListTile(
                       leading: Icon(Icons.image_outlined),
@@ -136,7 +136,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                       contentPadding: EdgeInsets.zero,
                     ),
                   ),
-                  PopupMenuItem(
+                  const PopupMenuItem(
                     value: _PlaylistAction.rename,
                     child: ListTile(
                       leading: Icon(Icons.edit_outlined),
@@ -144,7 +144,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                       contentPadding: EdgeInsets.zero,
                     ),
                   ),
-                  PopupMenuItem(
+                  const PopupMenuItem(
                     value: _PlaylistAction.add,
                     child: ListTile(
                       leading: Icon(Icons.add),
@@ -155,11 +155,12 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                   // M3U export writes plain files to the user's disk, which is
                   // meaningful only on desktop (Android has no shared "folder to
                   // write to" the user picks here, and MediaStore is not a file
-                  // the user can point another player at).
+                  // the user can point another player at). `Platform.isWindows`
+                  // is not a constant, so this list cannot be `const`.
                   if (Platform.isWindows ||
                       Platform.isLinux ||
                       Platform.isMacOS)
-                    PopupMenuItem(
+                    const PopupMenuItem(
                       value: _PlaylistAction.export,
                       child: ListTile(
                         leading: Icon(Icons.file_download_outlined),
@@ -167,7 +168,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                         contentPadding: EdgeInsets.zero,
                       ),
                     ),
-                  PopupMenuItem(
+                  const PopupMenuItem(
                     value: _PlaylistAction.delete,
                     child: ListTile(
                       leading: Icon(Icons.delete_outline),
