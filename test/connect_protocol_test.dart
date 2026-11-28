@@ -214,6 +214,153 @@ void main() {
       expect(play.quality, 'dataSaver64');
       expect(play.durationMs, 90000);
     });
+
+    test('missing capabilities field decodes to legacy trio', () {
+      final helloJson = {
+        'v': connectProtocolVersion,
+        'type': 'hello',
+        'payload': {
+          'deviceId': 'phone-1',
+          'deviceName': 'Pixel',
+          'deviceType': 'mobile',
+        },
+      };
+      final hello = ConnectMessage.decode(helloJson) as ConnectHello;
+      expect(hello.capabilities, ConnectCapabilities.legacy);
+      expect(hello.capabilities.length, 3);
+      expect(
+        hello.capabilities,
+        containsAll([
+          ConnectCapabilities.remoteControl,
+          ConnectCapabilities.playOnHost,
+          ConnectCapabilities.resolveDelegate,
+        ]),
+      );
+
+      final welcomeJson = {
+        'v': connectProtocolVersion,
+        'type': 'welcome',
+        'payload': {
+          'hostId': 'host-1',
+          'hostName': 'Studio PC',
+          'playback': ConnectPlaybackSnapshot.idle.toJson(),
+        },
+      };
+      final welcome = ConnectMessage.decode(welcomeJson) as ConnectWelcome;
+      expect(welcome.capabilities, ConnectCapabilities.legacy);
+      expect(welcome.capabilities.length, 3);
+    });
+
+    test('explicit empty capabilities list stays empty', () {
+      final helloJson = {
+        'v': connectProtocolVersion,
+        'type': 'hello',
+        'payload': {
+          'deviceId': 'phone-1',
+          'deviceName': 'Pixel',
+          'deviceType': 'mobile',
+          'capabilities': <String>[],
+        },
+      };
+      final hello = ConnectMessage.decode(helloJson) as ConnectHello;
+      expect(hello.capabilities, isEmpty);
+
+      final welcomeJson = {
+        'v': connectProtocolVersion,
+        'type': 'welcome',
+        'payload': {
+          'hostId': 'host-1',
+          'hostName': 'Studio PC',
+          'capabilities': <String>[],
+          'playback': ConnectPlaybackSnapshot.idle.toJson(),
+        },
+      };
+      final welcome = ConnectMessage.decode(welcomeJson) as ConnectWelcome;
+      expect(welcome.capabilities, isEmpty);
+    });
+
+    test('explicit capabilities list round-trips unchanged', () {
+      const customCaps = [ConnectCapabilities.remoteControl, 'custom-cap'];
+      final helloJson = {
+        'v': connectProtocolVersion,
+        'type': 'hello',
+        'payload': {
+          'deviceId': 'phone-1',
+          'deviceName': 'Pixel',
+          'deviceType': 'mobile',
+          'capabilities': customCaps,
+        },
+      };
+      final hello = ConnectMessage.decode(helloJson) as ConnectHello;
+      expect(hello.capabilities, customCaps);
+
+      final welcomeJson = {
+        'v': connectProtocolVersion,
+        'type': 'welcome',
+        'payload': {
+          'hostId': 'host-1',
+          'hostName': 'Studio PC',
+          'capabilities': customCaps,
+          'playback': ConnectPlaybackSnapshot.idle.toJson(),
+        },
+      };
+      final welcome = ConnectMessage.decode(welcomeJson) as ConnectWelcome;
+      expect(welcome.capabilities, customCaps);
+    });
+
+    test('ConnectCapabilities.all includes identify and remote-library', () {
+      expect(ConnectCapabilities.all, contains(ConnectCapabilities.identify));
+      expect(
+        ConnectCapabilities.all,
+        contains(ConnectCapabilities.remoteLibrary),
+      );
+      expect(ConnectCapabilities.all.length, 5);
+    });
+
+    test('unknown capability strings from newer peer are preserved', () {
+      const futureCaps = [
+        ConnectCapabilities.remoteControl,
+        'future-capability-xyz',
+        ConnectCapabilities.identify,
+      ];
+      final helloJson = {
+        'v': connectProtocolVersion,
+        'type': 'hello',
+        'payload': {
+          'deviceId': 'phone-1',
+          'deviceName': 'Pixel',
+          'deviceType': 'mobile',
+          'capabilities': futureCaps,
+        },
+      };
+      final hello = ConnectMessage.decode(helloJson) as ConnectHello;
+      expect(hello.capabilities, futureCaps);
+      expect(hello.capabilities, contains('future-capability-xyz'));
+    });
+
+    test('ConnectCapabilities.supports helper works', () {
+      expect(
+        ConnectCapabilities.supports(
+          ConnectCapabilities.all,
+          ConnectCapabilities.identify,
+        ),
+        isTrue,
+      );
+      expect(
+        ConnectCapabilities.supports(
+          ConnectCapabilities.legacy,
+          ConnectCapabilities.identify,
+        ),
+        isFalse,
+      );
+      expect(
+        ConnectCapabilities.supports(
+          <String>[],
+          ConnectCapabilities.remoteControl,
+        ),
+        isFalse,
+      );
+    });
   });
 
   group('Connect models', () {

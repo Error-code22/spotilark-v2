@@ -21,8 +21,26 @@ abstract final class ConnectCapabilities {
   static const remoteControl = 'remote-control';
   static const playOnHost = 'play-on-host';
   static const resolveDelegate = 'resolve-delegate';
+  static const identify = 'identify';
+  static const remoteLibrary = 'remote-library';
 
-  static const all = <String>[remoteControl, playOnHost, resolveDelegate];
+  /// All capabilities known to this build.
+  static const all = <String>[
+    remoteControl,
+    playOnHost,
+    resolveDelegate,
+    identify,
+    remoteLibrary,
+  ];
+
+  /// The three capabilities every v1 build understands. Used as the fallback
+  /// when a peer omits the `capabilities` field entirely.
+  static const legacy = <String>[remoteControl, playOnHost, resolveDelegate];
+
+  /// Returns true if [offered] contains [capability].
+  static bool supports(Iterable<String> offered, String capability) {
+    return offered.contains(capability);
+  }
 }
 
 /// One Connect protocol message.
@@ -131,6 +149,7 @@ class ConnectHello extends ConnectMessage {
   factory ConnectHello.fromPayload(Map<String, dynamic> json) {
     final deviceId = _requireString(json, 'deviceId');
     final deviceName = json['deviceName'] as String? ?? 'Device';
+    final hasCapabilitiesField = json.containsKey('capabilities');
     final capabilities = (json['capabilities'] as List?)
         ?.whereType<String>()
         .toList(growable: false);
@@ -141,7 +160,9 @@ class ConnectHello extends ConnectMessage {
       token: (json['token'] as String?)?.trim().isEmpty ?? true
           ? null
           : (json['token'] as String).trim(),
-      capabilities: capabilities ?? ConnectCapabilities.all,
+      capabilities: hasCapabilitiesField
+          ? (capabilities ?? <String>[])
+          : ConnectCapabilities.legacy,
     );
   }
 }
@@ -284,14 +305,16 @@ class ConnectWelcome extends ConnectMessage {
   };
 
   factory ConnectWelcome.fromPayload(Map<String, dynamic> json) {
+    final hasCapabilitiesField = json.containsKey('capabilities');
+    final capabilities = (json['capabilities'] as List?)
+        ?.whereType<String>()
+        .toList(growable: false);
     return ConnectWelcome(
       hostId: _requireString(json, 'hostId'),
       hostName: json['hostName'] as String? ?? 'PC',
-      capabilities:
-          (json['capabilities'] as List?)?.whereType<String>().toList(
-            growable: false,
-          ) ??
-          ConnectCapabilities.all,
+      capabilities: hasCapabilitiesField
+          ? (capabilities ?? <String>[])
+          : ConnectCapabilities.legacy,
       playback: ConnectPlaybackSnapshot.fromJson(_map(json['playback'])),
     );
   }

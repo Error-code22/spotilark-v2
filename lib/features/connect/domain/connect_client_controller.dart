@@ -90,8 +90,12 @@ class ConnectClientState {
   bool get canPlayOnHost => _supports(ConnectCapabilities.playOnHost);
   bool get canResolve => _supports(ConnectCapabilities.resolveDelegate);
 
+  /// Capabilities arrive with `welcome`. Before that the list is empty and
+  /// means "not known yet" — stay optimistic so an action is not hidden while
+  /// the connection is still being set up. Once connected, an empty list means
+  /// the host advertised nothing and must be respected.
   bool _supports(String capability) =>
-      capabilities.isEmpty || capabilities.contains(capability);
+      !isConnected || ConnectCapabilities.supports(capabilities, capability);
 
   ConnectClientState copyWith({
     ConnectClientStatus? status,
