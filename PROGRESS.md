@@ -2542,3 +2542,42 @@ the slice test alone.
 
 **Next.** M12 P1 (paged browse of the PC library, no audio), M11 R1 (protocol +
 fake recognizer), and still open: the niche song's "no lyrics found" diagnosis.
+
+## Session 44 — M12 P1a (host browse) and lyrics query cleanup
+
+**Context.** Two free Nemotron agents wrote the slices; the parent verified and
+repaired. Baseline was 572 green, 600 now.
+
+**Landed.**
+- `b441616` **M12 P1a.** `ConnectLibraryPage` / `ConnectLibraryPageResult` /
+  `ConnectLibraryItem` plus `AppDatabase.fetchLibraryPage`. The cursor is an
+  opaque base64 offset, paging is title-sorted with an id tiebreak, the limit
+  clamps to 1..200, and `total` rides only on the first page. Items carry
+  display metadata only — **no file paths ever**. A malformed result cannot
+  throw on the phone: wrong-typed fields fall back to defaults, a wrong-typed
+  `items` becomes empty, and numeric ids are accepted as strings.
+- `153785e` **Lyrics query cleanup.** `cleanLyricsQuery` strips
+  `(Official Video)` / `[HD]`, `feat.` clauses, `| Lyric Video` suffixes and
+  `- Remastered`/`- Live` suffixes. LRCLIB now tries the raw pair first (a
+  database entry may legitimately contain `(Remastered)`), then the cleaned
+  pair, then a single search — the raw search is skipped when it collapses to
+  the cleaned one. Sources `debugPrint` what they asked for under `kDebugMode`.
+
+**What the models got wrong (caught before push).**
+- `fetchLibraryPage` was written against an API that does not exist
+  (`QueryRow.read<int>(0)`, `readTable` on a raw row, `db.tracks.companion`,
+  positional `_seedTracks(count)`). Rewritten as a typed drift query.
+- Defensive decoding was advertised but not implemented: `as String?`,
+  `as List?` and `as num?` casts throw, so a malformed host would have taken
+  out the client's message loop. Added lenient helpers.
+- The cursor test used a base64 string with the wrong length (15 chars).
+- The lyrics cleaner's hand-rolled `_escapeRe` did not escape `-`, so the
+  punctuation class became a `!`–`—` range and blanked whole fields. Worse, the
+  empty-title fallback silently returned the *raw* title, so three tests looked
+  like "cleaning did nothing". `RegExp.escape` still leaves `-` alone; dash is
+  now escaped explicitly.
+- Clean tracks paid for two identical LRCLIB searches; deduped.
+
+**Next.** M12 P1b (phone-side browse screen, no audio), then M11 R1
+(`recognize`/`recognized`/`recognizeFailed`, `Recognizer` seam, fake).
+
