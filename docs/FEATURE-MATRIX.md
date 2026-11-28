@@ -55,11 +55,12 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · 🚫 deliberately not taki
 | Search — local library | ✅ | `features/search` |
 | Search — YouTube (NewPipe / yt-dlp) | ✅ | `features/streaming` |
 | Playlist import — YouTube + Spotify | ✅ | `yt_dlp_online_playlist.dart`, `spotify_playlist.dart` |
-| Playlist import — local `.m3u` / `.m3u8` | ✅ | `m3u_import.dart` (desktop; scans music folders) |
+| Playlist import - local `.m3u` / `.m3u8` | ✅ | `m3u_import.dart` (desktop; scans music folders) |
+| Playlist export - playlist → `.m3u8` file | ✅ | `m3u_export.dart` (desktop; Playlist ⋮ → Export as M3U) |
 | Device handoff (phone remote → desktop plays) | ✅ | `features/connect` (LAN + Supabase relay) |
 | Identify - recognize music via the paired PC (shazamio) | ❌ | designed: [`M11-recognize-design.md`](M11-recognize-design.md) |
 | Remote library - stream the PC's files on the phone, no copy | ❌ | designed: [`M12-remote-library.md`](M12-remote-library.md) |
-| Word-level lyrics (SyncLRC / TTML) + LRC fallback + online lookup | ✅ | `features/lyrics` |
+| Word-level lyrics (SyncLRC / TTML) + karaoke rendering + LRC fallback + online lookup | ✅ | `features/lyrics`, `lyrics_page.dart` |
 | **Save YouTube audio for offline** | ✅ | `features/downloads` (desktop) |
 | Discovery / recommendations / "made for you" | 🚫 | deliberately no algorithm; see below |
 | "More from this artist" (uploader search) | ✅ | online action sheet → `/search?q=` |
@@ -190,7 +191,7 @@ against the tracks the scanner already indexed, and skips what is not there:
 | 3 | **Discovery-lite** | ✅ shipped — "More from <artist>" is an uploader search, no profile |
 | 4 | **Desktop polish** | Media keys/SMTC, tray, drag-and-drop folders |
 | 5 | **Publish hygiene** | ✅ GPLv3 `LICENSE`, `docs/PLATFORMS.md`, installer licence page |
-| 6 | **v1.1 extras** | ✅ M3U import + duplicate finder + smart lyrics chain; M3U export and AI lyrics sync (BYOK) still open |
+| 6 | **v1.1 extras** | ✅ M3U import + M3U export + duplicate finder + smart lyrics chain; AI lyrics sync (BYOK) still open |
 
 ## Maintenance rule
 

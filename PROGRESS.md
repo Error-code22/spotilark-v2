@@ -2502,3 +2502,43 @@ absolute path on Windows; real throughput for a 60 MB FLAC on 2.4 GHz.
 **Next:** P1 (capability + paged browse, no audio) is demoable without any
 streaming code. Note M11's missing-`capabilities` fallback fix must land before
 either capability is advertised.
+
+## Session 43 — Three slices built by subagents, verified and committed
+
+**Context.** The user asked for autonomous progress using free NVIDIA Nemotron
+models as subagents. Baseline was 551 tests green; the session ends at 572 green.
+
+**Landed.**
+- `823c9d1` **Connect capabilities.** Added `identify` and `remote-library`,
+  plus `legacy` (the v1 trio). A peer that *omits* `capabilities` now decodes to
+  `legacy` instead of `all`, so an older host cannot look like it can serve
+  audio. Found and fixed a follow-on: `ConnectClientState._supports` treated an
+  empty list as "supports everything", which the old decoder had been masking.
+  Now empty means "not known yet" only while disconnected.
+- `5bc793e` **M3U export.** `buildM3u8` (pure) + `exportM3u8ToFolder` (creates
+  the folder, forces the `.m3u8` suffix, forward slashes) and a desktop-only
+  Playlist ⋮ → Export as M3U dialog. "Save queue as playlist" turned out to
+  already exist in `queue_panel.dart`, so only the docs were stale.
+- `064f712` **Karaoke rendering.** The active line draws sung / current / unsung
+  words when the document has Enhanced LRC words; tapping a word seeks to it.
+  Inactive and plain-LRC lines keep the cheap `Text` path.
+
+**What the models got wrong (all caught before push).**
+- The M3U agent left a `Platform.isWindows` guard inside a `const [...]` popup
+  list — a *constant evaluation* error that only surfaced when the full suite
+  compiled the screens that import that file. Targeted tests did not catch it.
+- The karaoke agent created a `TapGestureRecognizer` per word inside `build`.
+  A `TextSpan` does not own its recognizer, and this widget rebuilds at the
+  position tick rate, so it leaked steadily. Rewritten as a `StatefulWidget`
+  that owns and disposes them.
+- Smaller: a missing `.dart` on an import, a dead `@override` member, an
+  unnecessary import.
+
+**Lesson.** Free 550B/120B agents write plausible, well-commented code and
+follow file-scope rules, but *"do not run the tests"* moves all verification to
+the parent, and **the full suite is mandatory** — two of the four defects were
+invisible to the slice's own tests. Budget for a fix-up pass, and never push on
+the slice test alone.
+
+**Next.** M12 P1 (paged browse of the PC library, no audio), M11 R1 (protocol +
+fake recognizer), and still open: the niche song's "no lyrics found" diagnosis.
