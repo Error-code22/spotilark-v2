@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../playback/data/playback_providers.dart';
 import '../../../lyrics/lrc_parser.dart';
-import '../../../lyrics/lyrics_fetcher.dart';
+import '../../../lyrics/lyrics_fetcher.dart'
+    show LyricsFetchResult, LyricsFetchStatus;
 import '../../../lyrics/lyrics_providers.dart';
 
 /// The lyrics page — Lark's `MotionLyricsFragment` / `lyrics_root_container`
@@ -444,28 +447,63 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
                         // rowCount > 0 only when a document is present.
                         final LrcDocument d = doc!;
                         final isActive = synced && index == active;
-                        final text = synced
-                            ? d.lines[index].text
-                            : d.plainLines[index];
-                        return InkWell(
-                          // Seeking an untimed document is meaningless.
-                          onTap: synced ? () => _seekTo(d.lines[index]) : null,
-                          child: Center(
-                            child: Text(
-                              text,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodyLarge?.copyWith(
-                                fontSize: isActive ? 20 : 16,
-                                fontWeight: isActive
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                                color: isActive
-                                    ? theme.colorScheme.primary
-                                    : theme.colorScheme.onSurface.withValues(
-                                        alpha: 0.55,
+                        if (synced) {
+                          final line = d.lines[index];
+                          if (isActive && line.hasWords) {
+                            return _WordKaraokeLine(
+                              line: line,
+                              positionMs: position.inMilliseconds,
+                              offsetMs: _offsetMs,
+                              onSeekWord: (int timeMs) {
+                                final target = timeMs + _offsetMs;
+                                ref
+                                    .read(audioHandlerProvider)
+                                    .seek(
+                                      Duration(
+                                        milliseconds: target < 0 ? 0 : target,
                                       ),
+                                    );
+                              },
+                              onSeekLine: () => _seekTo(line),
+                            );
+                          }
+                          final text = line.text;
+                          return InkWell(
+                            onTap: () => _seekTo(line),
+                            child: Center(
+                              child: Text(
+                                text,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.bodyLarge?.copyWith(
+                                  fontSize: isActive ? 20 : 16,
+                                  fontWeight: isActive
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                  color: isActive
+                                      ? theme.colorScheme.primary
+                                      : theme.colorScheme.onSurface.withValues(
+                                          alpha: 0.55,
+                                        ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+                        // Plain (non-synced) document.
+                        final text = d.plainLines[index];
+                        return Center(
+                          child: Text(
+                            text,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w400,
+                              color: theme.colorScheme.onSurface.withValues(
+                                alpha: 0.55,
                               ),
                             ),
                           ),
@@ -475,6 +513,154 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
                   ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Renders a single lyric line word-by-word (Enhanced LRC karaoke).
+/// Only the active line uses this; inactive lines stay cheap [Text].
+///
+/// Stateful on purpose: a [TapGestureRecognizer] attached to a [TextSpan] is
+/// not owned by the span, so one created in `build` would leak — and this
+/// widget rebuilds on every position tick. One recognizer per word, created
+/// once per line and disposed here.
+class _WordKaraokeLine extends StatefulWidget {
+  const _WordKaraokeLine({
+    required this.line,
+    required this.positionMs,
+    required this.offsetMs,
+    required this.onSeekWord,
+    required this.onSeekLine,
+  });
+
+  final LrcLine line;
+  final int positionMs;
+  final int offsetMs;
+  final void Function(int timeMs) onSeekWord;
+  final VoidCallback onSeekLine;
+
+  @override
+  State<_WordKaraokeLine> createState() => _WordKaraokeLineState();
+}
+
+class _WordKaraokeLineState extends State<_WordKaraokeLine> {
+  final List<TapGestureRecognizer> _recognizers = [];
+
+  @override
+  void didUpdateWidget(covariant _WordKaraokeLine oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The slot at this index is reused when the active line moves on.
+    if (!identical(oldWidget.line, widget.line)) _disposeRecognizers();
+    _ensureRecognizers();
+  }
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  void _disposeRecognizers() {
+    for (final recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  void _ensureRecognizers() {
+    while (_recognizers.length < widget.line.words.length) {
+      _recognizers.add(TapGestureRecognizer());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _ensureRecognizers();
+    final theme = Theme.of(context);
+    final effectivePos = widget.positionMs - widget.offsetMs;
+    final primary = theme.colorScheme.primary;
+    final dimmed = theme.colorScheme.onSurface.withValues(alpha: 0.55);
+    final sung = theme.colorScheme.onSurface;
+
+    // Find the active word index (the one currently being sung).
+    int activeWordIndex = -1;
+    for (var i = 0; i < widget.line.words.length; i++) {
+      final w = widget.line.words[i];
+      if (effectivePos >= w.timeMs && effectivePos < w.endMs) {
+        activeWordIndex = i;
+        break;
+      }
+    }
+
+    // Build spans: words before active = sung (full), active = primary,
+    // words after = dimmed.
+    final spans = <InlineSpan>[];
+    for (var i = 0; i < widget.line.words.length; i++) {
+      final w = widget.line.words[i];
+      final isActive = i == activeWordIndex;
+      final isSung = i < activeWordIndex;
+      final color = isActive ? primary : (isSung ? sung : dimmed);
+      final weight = isActive ? FontWeight.w700 : FontWeight.w400;
+      spans.add(
+        TextSpan(
+          text: w.text,
+          style: theme.textTheme.bodyLarge?.copyWith(
+            fontSize: 20,
+            fontWeight: weight,
+            color: color,
+          ),
+          recognizer: _recognizers[i]
+            ..onTap = () => widget.onSeekWord(w.timeMs),
+        ),
+      );
+      // Preserve the space between words (the parser joins with single space).
+      if (i < widget.line.words.length - 1) {
+        spans.add(
+          TextSpan(
+            text: ' ',
+            style: theme.textTheme.bodyLarge?.copyWith(
+              fontSize: 20,
+              fontWeight: weight,
+              color: color,
+            ),
+          ),
+        );
+      }
+    }
+
+    // If no word matched (position before first word or after last),
+    // fall back to line-level seek but keep word rendering.
+    if (spans.isEmpty) {
+      return InkWell(
+        onTap: widget.onSeekLine,
+        child: Center(
+          child: Text(
+            widget.line.text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyLarge?.copyWith(
+              fontSize: 20,
+              fontWeight: FontWeight.w600,
+              color: primary,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return GestureDetector(
+      // Tap on whitespace seeks to line start.
+      onTap: widget.onSeekLine,
+      behavior: HitTestBehavior.opaque,
+      child: Center(
+        child: RichText(
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          text: TextSpan(children: spans, style: theme.textTheme.bodyLarge),
+        ),
       ),
     );
   }
