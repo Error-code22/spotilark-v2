@@ -8,9 +8,11 @@ library;
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/db/app_database.dart';
+import 'lyrics_metadata.dart';
 import 'ttml_parser.dart';
 
 enum LyricsSync { plain, line, word }
@@ -39,6 +41,23 @@ abstract class LyricsSource {
 }
 
 const _headers = {'User-Agent': 'Spotilark/0.1'};
+
+/// One-line debug log for missing-lyrics diagnosis (debug mode only). Records
+/// the source, whether a candidate was found, and the query pair used — nothing
+/// beyond the track metadata already passed in.
+void _logQuery(
+  String source,
+  bool found,
+  LyricsQuery raw,
+  LyricsQuery cleaned,
+) {
+  if (kDebugMode) {
+    debugPrint(
+      'Lyrics[$source] found=$found raw="${raw.title} ${raw.artist}" '
+      'cleaned="${cleaned.title} ${cleaned.artist}"',
+    );
+  }
+}
 
 final RegExp _wordTag = RegExp(r'<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>');
 final RegExp _lineTag = RegExp(r'\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]');
@@ -76,30 +95,88 @@ class LrclibSource implements LyricsSource {
 
   @override
   Future<LyricsCandidate?> fetch(Track track) async {
-    final title = track.title.trim();
-    final artist = track.artist.trim();
     final album = track.album.trim();
     final durationSec = (track.durationMs / 1000).round();
 
     // Exact endpoint needs album + duration; without them it 400s.
-    if (artist.isNotEmpty && album.isNotEmpty && durationSec > 0) {
-      final json = await _getJson(
-        _client,
-        Uri.https('lrclib.net', '/api/get', {
-          'artist_name': artist,
-          'track_name': title,
-          'album_name': album,
-          'duration': '$durationSec',
-        }),
-        timeout,
-      );
-      if (json is Map) {
-        final candidate = _fromEntry(json);
-        if (candidate != null) return candidate;
+    final canExact =
+        track.artist.trim().isNotEmpty && album.isNotEmpty && durationSec > 0;
+
+    final raw = LyricsQuery(
+      title: track.title.trim(),
+      artist: track.artist.trim(),
+    );
+    final cleaned = cleanLyricsQuery(raw.title, raw.artist);
+
+    // 1. Exact endpoint with the RAW title/artist — a database entry may
+    //    legitimately contain "(Remastered)".
+    if (canExact) {
+      final candidate = await _exact(raw.title, raw.artist, album, durationSec);
+      if (candidate != null) {
+        _logQuery(name, true, raw, cleaned);
+        return candidate;
       }
     }
 
-    return _search('$title $artist'.trim());
+    // 2. Exact endpoint with the cleaned pair, if it differs.
+    if (canExact &&
+        (cleaned.title != raw.title || cleaned.artist != raw.artist)) {
+      final candidate = await _exact(
+        cleaned.title,
+        cleaned.artist,
+        album,
+        durationSec,
+      );
+      if (candidate != null) {
+        _logQuery(name, true, raw, cleaned);
+        return candidate;
+      }
+    }
+
+    // 3. Search with the cleaned pair. A clean track repeats the raw query in
+    //    step 4, so that step is skipped when the two collapse to the same
+    //    string — one search is enough.
+    final cleanedSearchQuery = '${cleaned.title} ${cleaned.artist}'.trim();
+    final cleanedSearch = await _search(cleanedSearchQuery);
+    if (cleanedSearch != null) {
+      _logQuery(name, true, raw, cleaned);
+      return cleanedSearch;
+    }
+
+    // 4. Search with the raw pair.
+    final rawSearchQuery = '${raw.title} ${raw.artist}'.trim();
+    if (rawSearchQuery != cleanedSearchQuery) {
+      final rawSearch = await _search(rawSearchQuery);
+      if (rawSearch != null) {
+        _logQuery(name, true, raw, cleaned);
+        return rawSearch;
+      }
+    }
+
+    _logQuery(name, false, raw, cleaned);
+    return null;
+  }
+
+  Future<LyricsCandidate?> _exact(
+    String title,
+    String artist,
+    String album,
+    int durationSec,
+  ) async {
+    final json = await _getJson(
+      _client,
+      Uri.https('lrclib.net', '/api/get', {
+        'artist_name': artist,
+        'track_name': title,
+        'album_name': album,
+        'duration': '$durationSec',
+      }),
+      timeout,
+    );
+    if (json is Map) {
+      return _fromEntry(json);
+    }
+    return null;
   }
 
   Future<LyricsCandidate?> _search(String query) async {
@@ -154,35 +231,59 @@ class SyncLrcSource implements LyricsSource {
 
   @override
   Future<LyricsCandidate?> fetch(Track track) async {
-    final title = track.title.trim();
-    final artist = track.artist.trim();
-    if (title.isEmpty) return null;
+    final raw = LyricsQuery(
+      title: track.title.trim(),
+      artist: track.artist.trim(),
+    );
+    if (raw.title.isEmpty) {
+      _logQuery(name, false, raw, raw);
+      return null;
+    }
+
+    final cleaned = cleanLyricsQuery(raw.title, raw.artist);
+    final query =
+        cleaned.title.isNotEmpty &&
+            (cleaned.title != raw.title || cleaned.artist != raw.artist)
+        ? cleaned
+        : raw;
 
     final album = track.album.trim();
     final durationSec = (track.durationMs / 1000).round();
     final json = await _getJson(
       _client,
       Uri.https('api.synclrc.dev', '/lyrics', {
-        'track': title,
-        'artist': artist,
+        'track': query.title,
+        'artist': query.artist,
         if (album.isNotEmpty) 'album': album,
         if (durationSec > 0) 'duration': '$durationSec',
       }),
       timeout,
     );
-    if (json is! Map) return null;
-    if (json['instrumental'] == true) return null;
+    if (json is! Map) {
+      _logQuery(name, false, raw, cleaned);
+      return null;
+    }
+    if (json['instrumental'] == true) {
+      _logQuery(name, false, raw, cleaned);
+      return null;
+    }
 
     final karaoke = json['karaoke'];
     if (karaoke is String && karaoke.trim().isNotEmpty) {
-      return candidateFromText(karaoke, name, word: true);
+      final candidate = candidateFromText(karaoke, name, word: true);
+      _logQuery(name, true, raw, cleaned);
+      return candidate;
     }
     final synced = json['synced'];
     if (synced is String && synced.trim().isNotEmpty) {
-      return candidateFromText(synced, name);
+      final candidate = candidateFromText(synced, name);
+      _logQuery(name, true, raw, cleaned);
+      return candidate;
     }
     final plain = json['plain'];
-    return candidateFromText(plain is String ? plain : null, name);
+    final candidate = candidateFromText(plain is String ? plain : null, name);
+    _logQuery(name, candidate != null, raw, cleaned);
+    return candidate;
   }
 }
 
