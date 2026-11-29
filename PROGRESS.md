@@ -2620,4 +2620,33 @@ Baseline 600 green, 640 now.
 **Next.** M12 P2 (`/media/` + Range + playback) or M11 R2 (host runner +
 `shazamio` opt-in). Both need device verification.
 
+## Session 46 — M12 P2a (`/media/` building blocks)
+
+**Landed (uncommitted at time of writing, then committed).**
+- `media_access.dart`: `MediaGrant` + `MediaTokenStore` — 256-bit base64url
+  (43 chars, no padding), peer-bound, 12 h TTL, injectable clock/random,
+  revoke by peer or token, token redacted from `toString`.
+- `media_stream_handler.dart`: the §5.4 Range grammar (`parseRangeHeader`),
+  `contentTypeForPath`, `sanitizeDownloadName`, and `serveMedia`
+  (GET/HEAD, 200/206/416/405, exact `Content-Length`, `no-store`,
+  `?download=1`, streams with `openRead`, never `readAsBytes`).
+- `ConnectMediaGrant` (`mediaGrant`) in the protocol, decoded leniently.
+- 73 tests across range, token lifecycle, handler integration (real loopback
+  server on an ephemeral port) and the grant message.
+
+**Deliberately not done:** no transport/host wiring and no client playback yet.
+That is P2b, so the working browse path cannot regress from this slice.
+
+**Agent defects fixed.** The token factory emitted base64 padding (44 chars);
+the sanitizer collapsed `_`/`-` although the spec allows them; the integration
+tests re-listened to one `HttpServer` stream per test ("Stream was already
+listened to"); the token-store test's factory was clock-derived so two mints
+were identical; `ConnectMediaGrant` had no `toString`/equality.
+
+**Agent lineup (decided this session).** Nemotron Ultra 550B (heavy code),
+Nemotron Super VL 120B (mechanical/multimodal), Mistral Large 4 (third).
+Kimi K3.1 Pro was probed and is accurate but far too slow (~1.3 tok/s,
+~9 min per read-only probe), so it is out.
+
+
 
