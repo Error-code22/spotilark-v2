@@ -22,6 +22,7 @@ abstract final class ConnectCapabilities {
   static const playOnHost = 'play-on-host';
   static const resolveDelegate = 'resolve-delegate';
   static const identify = 'identify';
+  static const recognize = 'recognize';
   static const remoteLibrary = 'remote-library';
 
   /// All capabilities known to this build.
@@ -30,6 +31,7 @@ abstract final class ConnectCapabilities {
     playOnHost,
     resolveDelegate,
     identify,
+    recognize,
     remoteLibrary,
   ];
 
@@ -97,6 +99,11 @@ sealed class ConnectMessage {
         ConnectLibraryPage.typeName => ConnectLibraryPage.fromPayload(payload),
         ConnectLibraryPageResult.typeName =>
           ConnectLibraryPageResult.fromPayload(payload),
+        ConnectRecognize.typeName => ConnectRecognize.fromPayload(payload),
+        ConnectRecognized.typeName => ConnectRecognized.fromPayload(payload),
+        ConnectRecognizeFailed.typeName => ConnectRecognizeFailed.fromPayload(
+          payload,
+        ),
         _ => ConnectUnknown(type, payload),
       };
     } on ConnectProtocolException {
@@ -713,6 +720,148 @@ class ConnectLibraryItem {
       Object.hash(id, title, artist, album, durationMs, sizeBytes, mimeType);
 }
 
+/// Client → host: ask the paired host to identify the music in [audio].
+///
+/// [id] correlates the reply; the client ignores replies with an unknown id.
+/// A missing [id] is malformed and throws [ConnectProtocolException];
+/// wrong-typed optional fields fall back to their defaults.
+class ConnectRecognize extends ConnectMessage {
+  const ConnectRecognize({
+    required this.id,
+    this.format = 'pcm16',
+    this.sampleRate = 16000,
+    this.durationMs = 0,
+    this.audio = '',
+  });
+
+  static const typeName = 'recognize';
+
+  final String id;
+  final String format;
+  final int sampleRate;
+  final int durationMs;
+  final String audio;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'id': id,
+    'format': format,
+    'sampleRate': sampleRate,
+    'durationMs': durationMs,
+    'audio': audio,
+  };
+
+  factory ConnectRecognize.fromPayload(Map<String, dynamic> json) {
+    return ConnectRecognize(
+      id: _requireString(json, 'id'),
+      format: _lenientString(json['format'], 'pcm16'),
+      sampleRate: _lenientInt(json['sampleRate'], 16000),
+      durationMs: _lenientInt(json['durationMs'], 0),
+      audio: _lenientString(json['audio'], ''),
+    );
+  }
+}
+
+/// Host → client: a recognition match. Never throws on a malformed payload —
+/// every field is decoded leniently to a safe default.
+class ConnectRecognized extends ConnectMessage {
+  const ConnectRecognized({
+    required this.id,
+    this.key = '',
+    this.title = '',
+    this.artist = '',
+    this.album = '',
+    this.artworkUrl,
+    this.score = 0,
+    this.matchedTrackId,
+  });
+
+  static const typeName = 'recognized';
+
+  final String id;
+  final String key;
+  final String title;
+  final String artist;
+  final String album;
+  final String? artworkUrl;
+  final double score;
+  final int? matchedTrackId;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'id': id,
+    'key': key,
+    'title': title,
+    'artist': artist,
+    'album': album,
+    if (artworkUrl != null) 'artworkUrl': artworkUrl,
+    'score': score,
+    if (matchedTrackId != null) 'matchedTrackId': matchedTrackId,
+  };
+
+  factory ConnectRecognized.fromPayload(Map<String, dynamic> json) {
+    return ConnectRecognized(
+      id: _lenientString(json['id']),
+      key: _lenientString(json['key']),
+      title: _lenientString(json['title']),
+      artist: _lenientString(json['artist']),
+      album: _lenientString(json['album']),
+      artworkUrl: _lenientStringOrNull(json['artworkUrl']),
+      score: _lenientDouble(json['score']),
+      matchedTrackId: _lenientIntOrNull(json['matchedTrackId']),
+    );
+  }
+}
+
+/// Host → client: recognition failed. Never throws on a malformed payload.
+class ConnectRecognizeFailed extends ConnectMessage {
+  const ConnectRecognizeFailed({
+    required this.id,
+    this.code = 'upstream',
+    this.message = '',
+  });
+
+  static const typeName = 'recognizeFailed';
+
+  /// Failure codes, mirroring [RecognitionFailure] codes on the host.
+  static const noMatch = 'noMatch';
+  static const lowScore = 'lowScore';
+  static const notAllowed = 'notAllowed';
+  static const unavailable = 'unavailable';
+  static const busy = 'busy';
+  static const tooLarge = 'tooLarge';
+  static const timeout = 'timeout';
+  static const upstream = 'upstream';
+
+  final String id;
+  final String code;
+  final String message;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'id': id,
+    'code': code,
+    'message': message,
+  };
+
+  factory ConnectRecognizeFailed.fromPayload(Map<String, dynamic> json) {
+    return ConnectRecognizeFailed(
+      id: _lenientString(json['id']),
+      code: _lenientString(json['code'], 'upstream'),
+      message: _lenientString(json['message']),
+    );
+  }
+}
+
 /// A newer peer sent a type this build does not know. Services ignore it.
 class ConnectUnknown extends ConnectMessage {
   const ConnectUnknown(this.type, this.payload);
@@ -755,4 +904,20 @@ String? _lenientStringOrNull(Object? value) =>
 
 Map<String, dynamic> _map(Object? raw) {
   return raw is Map ? raw.cast<String, dynamic>() : <String, dynamic>{};
+}
+
+/// Never throws on a wrong-typed field. Numeric strings are accepted because
+/// a peer may serialise numbers loosely.
+double _lenientDouble(Object? value, [double fallback = 0]) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value) ?? fallback;
+  return fallback;
+}
+
+/// Never throws; [num] and numeric strings are accepted, anything else is null.
+int? _lenientIntOrNull(Object? value) {
+  if (value == null) return null;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value);
+  return null;
 }

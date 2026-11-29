@@ -310,13 +310,14 @@ void main() {
       expect(welcome.capabilities, customCaps);
     });
 
-    test('ConnectCapabilities.all includes identify and remote-library', () {
+    test('ConnectCapabilities.all includes identify, recognize, remote-library', () {
       expect(ConnectCapabilities.all, contains(ConnectCapabilities.identify));
+      expect(ConnectCapabilities.all, contains(ConnectCapabilities.recognize));
       expect(
         ConnectCapabilities.all,
         contains(ConnectCapabilities.remoteLibrary),
       );
-      expect(ConnectCapabilities.all.length, 5);
+      expect(ConnectCapabilities.all.length, 6);
     });
 
     test('unknown capability strings from newer peer are preserved', () {
