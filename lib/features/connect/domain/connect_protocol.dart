@@ -104,6 +104,7 @@ sealed class ConnectMessage {
         ConnectRecognizeFailed.typeName => ConnectRecognizeFailed.fromPayload(
           payload,
         ),
+        ConnectMediaGrant.typeName => ConnectMediaGrant.fromPayload(payload),
         _ => ConnectUnknown(type, payload),
       };
     } on ConnectProtocolException {
@@ -860,6 +861,52 @@ class ConnectRecognizeFailed extends ConnectMessage {
       message: _lenientString(json['message']),
     );
   }
+}
+
+/// Host → client: media access grant for the /media/ endpoint.
+///
+/// Sent once per connection after welcome. Token is 256-bit base64url,
+/// bound to this peer, valid for up to 12 hours. Malformed payloads
+/// decode to safe defaults (empty token, 0 expiry) without throwing.
+class ConnectMediaGrant extends ConnectMessage {
+  const ConnectMediaGrant({required this.token, required this.expiresAtMs});
+
+  static const typeName = 'mediaGrant';
+
+  /// 256-bit base64url token (43 chars, no padding).
+  final String token;
+
+  /// Expiry as milliseconds since epoch (UTC).
+  final int expiresAtMs;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'token': token,
+    'expiresAtMs': expiresAtMs,
+  };
+
+  factory ConnectMediaGrant.fromPayload(Map<String, dynamic> json) {
+    return ConnectMediaGrant(
+      token: _lenientString(json['token']),
+      expiresAtMs: _lenientInt(json['expiresAtMs']),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ConnectMediaGrant &&
+      other.token == token &&
+      other.expiresAtMs == expiresAtMs;
+
+  @override
+  int get hashCode => Object.hash(token, expiresAtMs);
+
+  @override
+  String toString() =>
+      'ConnectMediaGrant(token: ***, expiresAtMs: $expiresAtMs)';
 }
 
 /// A newer peer sent a type this build does not know. Services ignore it.
