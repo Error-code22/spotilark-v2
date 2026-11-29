@@ -89,6 +89,8 @@ class ConnectClientState {
 
   bool get canPlayOnHost => _supports(ConnectCapabilities.playOnHost);
   bool get canResolve => _supports(ConnectCapabilities.resolveDelegate);
+  bool get canBrowseRemoteLibrary =>
+      _supports(ConnectCapabilities.remoteLibrary);
 
   /// Capabilities arrive with `welcome`. Before that the list is empty and
   /// means "not known yet" — stay optimistic so an action is not hidden while
@@ -140,6 +142,8 @@ class ConnectClientController extends Notifier<ConnectClientState> {
   StreamSubscription<AccountUser?>? _accountSubscription;
   final Map<String, Completer<ConnectMediaResolution>> _pendingResolves =
       <String, Completer<ConnectMediaResolution>>{};
+  final Map<String, Completer<ConnectLibraryPageResult>> _pendingLibraryPages =
+      <String, Completer<ConnectLibraryPageResult>>{};
 
   String? _pendingCode;
   String? _targetHost;
@@ -595,6 +599,62 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       onTimeout: () {
         _pendingResolves.remove(requestId);
         throw TimeoutException('The PC did not resolve the video in time.');
+      },
+    );
+  }
+
+  /// Requests a page of the host's library. Correlated by [requestId]; stale
+  /// results (unknown id) are ignored. Rejects on [ConnectError] or after
+  /// [timeout] (10 s default).
+  Future<ConnectLibraryPageResult> fetchLibraryPage({
+    String? cursor,
+    int limit = 100,
+    String query = '',
+    Duration timeout = const Duration(seconds: 10),
+  }) {
+    if (!state.isConnected) {
+      return Future<ConnectLibraryPageResult>.error(
+        const ConnectProtocolException('Connect to a PC first.'),
+      );
+    }
+    if (!state.canBrowseRemoteLibrary) {
+      return Future<ConnectLibraryPageResult>.error(
+        const ConnectProtocolException(
+          'This PC does not offer library browsing.',
+        ),
+      );
+    }
+    final transport = _transport;
+    if (transport == null) {
+      return Future<ConnectLibraryPageResult>.error(
+        const ConnectProtocolException('Connect to a PC first.'),
+      );
+    }
+
+    final requestId =
+        'lp${ref.read(connectClockProvider)().microsecondsSinceEpoch}-'
+        '${_requestCounter++}';
+    final completer = Completer<ConnectLibraryPageResult>();
+    _pendingLibraryPages[requestId] = completer;
+    try {
+      transport.send(
+        ConnectLibraryPage(
+          requestId: requestId,
+          cursor: cursor,
+          limit: limit.clamp(1, 200),
+          query: query,
+        ).toJson(),
+      );
+    } catch (error) {
+      _pendingLibraryPages.remove(requestId);
+      return Future<ConnectLibraryPageResult>.error(error);
+    }
+
+    return completer.future.timeout(
+      timeout,
+      onTimeout: () {
+        _pendingLibraryPages.remove(requestId);
+        throw TimeoutException('Your PC took too long to answer.');
       },
     );
   }
@@ -1272,6 +1332,8 @@ class ConnectClientController extends Notifier<ConnectClientState> {
         _onState(snapshot);
       case final ConnectResolved resolved:
         _onResolved(resolved);
+      case final ConnectLibraryPageResult result:
+        _onLibraryPageResult(result);
       case final ConnectError error:
         await _onError(error);
       case final ConnectPing ping:
@@ -1279,6 +1341,12 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       default:
         break;
     }
+  }
+
+  void _onLibraryPageResult(ConnectLibraryPageResult result) {
+    final completer = _pendingLibraryPages.remove(result.requestId);
+    if (completer == null || completer.isCompleted) return;
+    completer.complete(result);
   }
 
   Future<void> _onPairRequired(ConnectPairRequired request) async {
@@ -1445,9 +1513,14 @@ class ConnectClientController extends Notifier<ConnectClientState> {
 
   Future<void> _onError(ConnectError error) async {
     if (error.requestId != null) {
-      final completer = _pendingResolves.remove(error.requestId);
-      if (completer != null && !completer.isCompleted) {
-        completer.completeError(ConnectProtocolException(error.message));
+      final resolve = _pendingResolves.remove(error.requestId);
+      if (resolve != null && !resolve.isCompleted) {
+        resolve.completeError(ConnectProtocolException(error.message));
+        return;
+      }
+      final page = _pendingLibraryPages.remove(error.requestId);
+      if (page != null && !page.isCompleted) {
+        page.completeError(ConnectProtocolException(error.message));
         return;
       }
     }
@@ -1542,6 +1615,14 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       }
     }
     _pendingResolves.clear();
+    for (final completer in _pendingLibraryPages.values) {
+      if (!completer.isCompleted) {
+        completer.completeError(
+          const ConnectProtocolException('The connection to the PC closed.'),
+        );
+      }
+    }
+    _pendingLibraryPages.clear();
 
     if (!wasActive) return;
     if (wasRelay) {
@@ -1602,6 +1683,14 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       }
     }
     _pendingResolves.clear();
+    for (final completer in _pendingLibraryPages.values) {
+      if (!completer.isCompleted) {
+        completer.completeError(
+          const ConnectProtocolException('Connect was closed.'),
+        );
+      }
+    }
+    _pendingLibraryPages.clear();
   }
 
   /// Cancels every transient remote attempt without touching the saved pairing.

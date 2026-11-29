@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/connect/presentation/connect_screen.dart';
+import '../../features/connect/presentation/remote_library_page.dart';
 import '../../features/library/presentation/continue_listening_screen.dart';
 import '../../features/library/presentation/duplicate_finder_screen.dart';
 import '../../features/library/presentation/group_tracks_screen.dart';
@@ -168,6 +169,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: 'connect',
             name: 'settings-connect',
             builder: (_, _) => const ConnectScreen(),
+            routes: [
+              // M12 P1b — browse paired host's library (phone-side).
+              GoRoute(
+                path: 'remote-library',
+                name: 'settings-connect-remote-library',
+                builder: (_, _) => const RemoteLibraryPage(),
+              ),
+            ],
           ),
           GoRoute(
             path: 'about',

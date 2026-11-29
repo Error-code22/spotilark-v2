@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/auth/account_providers.dart';
 import '../../../core/theme/app_theme.dart';
@@ -23,6 +24,7 @@ import '../domain/connect_qr.dart';
 import 'connect_qr_image.dart';
 import 'connect_qr_scanner.dart';
 import 'connect_sign_in.dart';
+import 'remote_library_page.dart';
 
 enum ConnectMode { auto, host, client }
 
@@ -1009,6 +1011,7 @@ class _ConnectedCard extends ConsumerWidget {
         SpotilarkPalette.defaultAccent;
     final playback = state.playback;
     final controller = ref.read(connectClientProvider.notifier);
+    final canBrowse = state.canBrowseRemoteLibrary;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1108,6 +1111,20 @@ class _ConnectedCard extends ConsumerWidget {
                 )
               : const Text('Nothing is playing on the PC.'),
         ),
+        if (canBrowse) ...[
+          const SizedBox(height: 16),
+          _SectionCard(
+            title: 'Remote library',
+            child: FilledButton.icon(
+              icon: const Icon(Icons.library_music_outlined),
+              label: const Text('Browse PC library'),
+              onPressed: () => context.pushNamed(RemoteLibraryPage.routeName),
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
         Row(
           children: [
