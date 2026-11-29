@@ -2581,3 +2581,43 @@ repaired. Baseline was 572 green, 600 now.
 **Next.** M12 P1b (phone-side browse screen, no audio), then M11 R1
 (`recognize`/`recognized`/`recognizeFailed`, `Recognizer` seam, fake).
 
+## Session 45 — M12 P1b (phone browse) and M11 R1 (Identify protocol)
+
+**Context.** Two free Nemotron agents, verified and repaired by the parent.
+Baseline 600 green, 640 now.
+
+**Landed.**
+- `34a53d2` **M12 P1b.** `fetchLibraryPage` on the client correlates by
+  request id, rejects on a matching `ConnectError`, and ignores stale replies.
+  The notifier holds pages/cursor/query with a 300 ms search debounce, and the
+  screen renders rows with a "PC" badge, infinite scroll, end-of-list, the
+  doc's exact empty/error copy, and a Retry. Entry on Connect appears only when
+  the host advertises `remote-library`. Rows are read-only until P2.
+- `235a772` **M11 R1.** `recognize`/`recognized`/`recognizeFailed` + the
+  `recognize` capability. Replies decode leniently so a malformed match cannot
+  throw on the phone. `RecognitionRequest` normalises bytes and compares by
+  content; `FakeRecognizer` is the test/demo seam. No UI, capture or host
+  runner yet.
+
+**What the models got wrong (caught before push).**
+- The P1b agent wrote a 700-line test file against a harness that does not
+  exist (`messagesOfType` on the real fake transport, `connectRandomProvider`,
+  `NativeDatabase`, a `Random` subclass with no import). Rewritten around the
+  real `ConnectClientTransport` interface and the existing `ConnectStore`
+  shape.
+- `RemoteLibraryState.copyWith` could never set `nextCursor` back to null, so
+  the last page would loop forever. Added `clearNextCursor`.
+- A `ConnectError` carrying a library `requestId` was only matched against
+  resolve requests, so a refused page waited the full 10 s. Now correlated.
+- The end-of-list footer was never in `itemCount`, so "End of list" never
+  appeared.
+- M11: a `const` constructor initialising a field-formal, `ListEquality`
+  imported from `dart:collection` (it is in `package:collection`), a missing
+  import in `fake_recognizer.dart`, and `Future.error(Object?)`.
+- `ConnectCapabilities.all` gained `recognize`, so the capability-count test
+  needed updating (5 → 6).
+
+**Next.** M12 P2 (`/media/` + Range + playback) or M11 R2 (host runner +
+`shazamio` opt-in). Both need device verification.
+
+
