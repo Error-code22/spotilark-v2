@@ -54,6 +54,16 @@ void main() {
       expect(tables, isNotNull);
     });
 
+    test('fresh DB creates the created_at_ms index', () async {
+      final index = await db
+          .customSelect(
+            "SELECT name FROM sqlite_master WHERE type = 'index' "
+            "AND name = 'idx_recognitions_created_at_ms_desc'",
+          )
+          .getSingleOrNull();
+      expect(index, isNotNull);
+    });
+
     test(
       'insert/list round-trip preserves every field including nulls',
       () async {

@@ -231,14 +231,6 @@ class Recognitions extends Table {
   TextColumn get deviceLabel => text().withDefault(const Constant(''))();
   IntColumn get clipMs => integer().withDefault(const Constant(0))();
   IntColumn get createdAtMs => integer()();
-
-  @override
-  List<Index> get indexes => [
-    Index(
-      'recognitions',
-      'CREATE INDEX idx_recognitions_created_at_ms_desc ON recognitions (created_at_ms DESC)',
-    ),
-  ];
 }
 
 @DriftDatabase(
@@ -274,7 +266,10 @@ class AppDatabase extends _$AppDatabase {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) => m.createAll(),
+    onCreate: (m) async {
+      await m.createAll();
+      await _createRecognitionIndex(m);
+    },
     onUpgrade: (m, from, to) async {
       if (from < 2) {
         // Drop the placeholder, create the real tables + indexes.
@@ -282,6 +277,7 @@ class AppDatabase extends _$AppDatabase {
         // below must not run afterwards (they'd duplicate columns/tables).
         await m.deleteTable('library_items');
         await m.createAll();
+        await _createRecognitionIndex(m);
       } else {
         if (from < 3) {
           // Additive: the scanned library survives.
@@ -353,10 +349,7 @@ class AppDatabase extends _$AppDatabase {
           // Pruning is handled at insert time; the index supports newest-first
           // ordering and the 100-row cap.
           await m.createTable(recognitions);
-          await customStatement(
-            'CREATE INDEX idx_recognitions_created_at_ms_desc '
-            'ON recognitions (created_at_ms DESC)',
-          );
+          await _createRecognitionIndex(m);
         }
       }
     },
@@ -366,6 +359,17 @@ class AppDatabase extends _$AppDatabase {
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
     },
+  );
+
+  /// Creates the Identify-history index. [Migrator.createAll] only creates
+  /// entities in `allSchemaEntities`; indexes are not part of that list, so
+  /// fresh installs need this explicit call (the v11 upgrade does the same).
+  Future<void> _createRecognitionIndex(Migrator m) => m.createIndex(
+    Index(
+      'idx_recognitions_created_at_ms_desc',
+      'CREATE INDEX idx_recognitions_created_at_ms_desc '
+          'ON recognitions (created_at_ms DESC)',
+    ),
   );
 
   static QueryExecutor _open() => driftDatabase(name: 'spotilark');
