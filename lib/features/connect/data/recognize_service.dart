@@ -77,7 +77,6 @@ class RecognizeService {
   int _consecutiveUpstreamFailures = 0;
   Duration _currentBackoff = Duration.zero;
   DateTime? _backoffUntil;
-  RecognitionResult? _lastResult;
 
   /// Handles a `recognize` request and returns the appropriate reply message.
   ///
@@ -212,7 +211,6 @@ class RecognizeService {
             },
           );
 
-      _lastResult = result;
       // A returned failure is still a failure: upstream/timeout codes must
       // count toward backoff just like a thrown error does.
       if (result is RecognitionFailure) {
@@ -305,6 +303,5 @@ class RecognizeService {
     _consecutiveUpstreamFailures = 0;
     _currentBackoff = Duration.zero;
     _backoffUntil = null;
-    _lastResult = null;
   }
 }

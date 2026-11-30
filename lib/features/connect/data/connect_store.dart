@@ -135,8 +135,9 @@ class ConnectStore {
   /// while the feature is tested. Blank/garbage stored values fall back to `true`.
   Future<bool> loadShareLibrary() async {
     final raw = await _settings.get(_shareLibraryKey);
-    if (raw == null || raw.trim().isEmpty)
+    if (raw == null || raw.trim().isEmpty) {
       return true; // default ON while testing
+    }
     final v = raw.trim();
     if (v == 'true') return true;
     if (v == 'false') return false;

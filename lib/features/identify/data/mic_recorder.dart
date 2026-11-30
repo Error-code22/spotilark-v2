@@ -4,8 +4,6 @@
 /// the WAV header, so audio is never written to disk on the phone.
 library;
 
-import 'dart:typed_data';
-
 import 'package:flutter/services.dart';
 
 abstract class MicRecorder {

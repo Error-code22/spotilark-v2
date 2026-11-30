@@ -53,7 +53,7 @@ class _LazyRecognizer implements Recognizer {
           message: 'Identify is not enabled on this host.',
         );
       }
-      return _resolved!.recognize(request);
+      return await _resolved!.recognize(request);
     } finally {
       _resolving = false;
     }
