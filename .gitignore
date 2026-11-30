@@ -35,3 +35,7 @@ test_out.txt
 eq_test.txt
 sanity.txt
 out*.txt
+
+# Python helper bytecode
+__pycache__/
+*.pyc

@@ -2648,5 +2648,56 @@ Nemotron Super VL 120B (mechanical/multimodal), Mistral Large 4 (third).
 Kimi K3.1 Pro was probed and is accurate but far too slow (~1.3 tok/s,
 ~9 min per read-only probe), so it is out.
 
+## Session 47 — M12 P2b (host media) and M11 R2 (shazamio runner)
+
+**Context.** Two free agents in parallel on disjoint files: Nemotron Ultra for
+P2b, Mistral Large 4 for R2 (its first real slice as the third agent).
+Baseline 713 green, 747 now; analyzer clean.
+
+**Landed.**
+- `5c7fc7a` **M12 P2b.** `ConnectMediaHostTransport` is an optional transport
+  capability, so existing fakes still compile. `LanConnectHostTransport`
+  routes `/media` and `/media/*` to a handler before the WebSocket path;
+  `CompositeConnectHostTransport` forwards it to LAN. `MediaRequestRouter`
+  implements the §5.1/§5.3 order — path → token → track id → visibility lookup
+  → file exists → `serveMedia` — and never echoes the token.
+  `AppDatabase.fetchTrackLocation` uses the same visibility predicate as
+  browsing, so deleted/hidden rows cannot be streamed. The host controller
+  mints one grant per connection after `welcome` (LAN peers only) and revokes
+  it on disconnect, unpair, stop and dispose.
+- `cc2c1bf` **M11 R2.** `tools/shazamio_helper.py` prints one JSON object and
+  always exits 0; the import-error branch was verified live on a machine
+  without shazamio. `ShazamioRecognizer` takes an injectable `ProcessRunner`,
+  builds a WAV we own (44-byte RIFF header for PCM16), deletes it in `finally`
+  even on timeout, and maps helper errors to `RecognitionFailure` codes.
+  A low score stays a `RecognitionSuccess` so the UI renders the "best guess"
+  copy; `RecognitionFailure` gained no title fields. `IdentifySettings` adds
+  `identify.pythonPath` / `identify.enabled` (off by default).
+
+**What the models got wrong (caught before push).**
+- P2b read the token store through `ref.read` inside `onDispose` and in late
+  stream callbacks → Riverpod assertion. Captured it in `build()`.
+- Grants were minted under `session.peer.id` but revoked under `deviceId`, so
+  they never revoked. All call sites now use the peer id.
+- The fake transport used `peer-${_hosts.length}`, so a second connection
+  reused `peer-1`; a constant test token then hid the key mismatch. Both fixed
+  (counter ids, unique 43-char tokens).
+- The router test re-listened to one `HttpServer` per test ("Stream was already
+  listened to") — the same defect P2a had.
+- R2: `ProcessException` now takes a `List<String>` as its second positional
+  argument in this SDK; a test helper's `track ??` fallback silently replaced
+  the missing-track case with a valid track.
+- Commit message quoting broke on an escaped `\"`, leaving files staged but
+  uncommitted; amended with `-F` from a file. `.gitignore` now covers
+  `__pycache__/`.
+
+**Known caveat.** A timed-out helper process is abandoned, not killed: the
+temp file is deleted best-effort, but Windows may keep the child alive briefly
+holding the handle. A `Process.start`/kill seam is the fix if it ever matters.
+
+**Next.** M12 P2c (client plays the granted URL; `just_audio` over HTTP),
+then M11 R3/R4 (host controller wiring for `recognize`, result actions), then
+R2's Kotlin recorder. All need on-device verification.
+
 
 
