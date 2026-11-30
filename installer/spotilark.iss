@@ -66,6 +66,11 @@ Source: "seed-ytdlp.ps1"; DestDir: "{app}\tool"; Flags: ignoreversion
 Source: "..\tool\rtss-exclude.ps1"; DestDir: "{app}\tool"; Flags: ignoreversion
 Source: "..\tool\fix-afterburner-overlay.bat"; DestDir: "{app}\tool"; Flags: ignoreversion
 
+; Shazamio "Identify" helper: the app loads <exe dir>\tools\shazamio_helper.py
+; at runtime (with a parent-directory walk as a dev fallback). shazamio itself
+; is user-installed and never bundled.
+Source: "..\tools\shazamio_helper.py"; DestDir: "{app}\tools"; Flags: ignoreversion
+
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{group}\{#MyAppName} tools"; Filename: "{app}\tool"

@@ -48,6 +48,19 @@ the first build as a test, not a release.
   the setup shows that licence once and requires accepting it. yt-dlp is
   fetched separately and keeps its own license.
 
+## Identify (Shazamio helper)
+
+- The helper `tools/shazamio_helper.py` ships into `{app}\tools\`, next to
+  `spotilark.exe`, so the app can resolve `<exe dir>\tools\shazamio_helper.py`
+  at runtime (with a parent-directory walk as a dev fallback).
+- Python 3 must be on `PATH` and the user must run `pip install shazamio`
+  themselves: shazamio is user-installed, never bundled, and not a repo
+  dependency. Without it, Identify reports an `import` error and fails soft.
+- Identify is off by default and no audio is stored: the helper prints exactly
+  one JSON line and exits 0.
+- A future build must keep `tools/shazamio_helper.py` in the installed tree
+  (the `[Files]` entry in `spotilark.iss`).
+
 ## Signing
 
 The setup is unsigned, so SmartScreen shows "Windows protected your PC" until
