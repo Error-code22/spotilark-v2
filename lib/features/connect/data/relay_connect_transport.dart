@@ -727,7 +727,10 @@ class _RelayHostPeer implements ConnectPeer, ConnectTrustedPeer {
 /// best-effort and starts in the background, so the host UI and local control
 /// never wait on the network or an account sign-in.
 class CompositeConnectHostTransport
-    implements ConnectHostTransport, ConnectRelayHostInfo {
+    implements
+        ConnectHostTransport,
+        ConnectRelayHostInfo,
+        ConnectMediaHostTransport {
   CompositeConnectHostTransport({
     required ConnectHostTransport lan,
     required ConnectHostTransport Function() createRelay,
@@ -783,6 +786,13 @@ class CompositeConnectHostTransport
 
   @override
   Stream<void> get relayChanges => _changes.stream;
+
+  @override
+  void setMediaHandler(ConnectMediaRequestHandler? handler) {
+    if (_lan is ConnectMediaHostTransport) {
+      (_lan as ConnectMediaHostTransport).setMediaHandler(handler);
+    }
+  }
 
   @override
   Future<void> start({int port = 8787}) async {

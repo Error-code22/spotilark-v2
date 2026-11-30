@@ -67,7 +67,8 @@ class _ConnectPeer implements ConnectPeer {
 }
 
 /// Desktop-side WebSocket listener.
-class LanConnectHostTransport implements ConnectHostTransport {
+class LanConnectHostTransport
+    implements ConnectHostTransport, ConnectMediaHostTransport {
   LanConnectHostTransport()
     : _peersController = StreamController<ConnectPeer>.broadcast();
 
@@ -77,6 +78,8 @@ class LanConnectHostTransport implements ConnectHostTransport {
   List<String>? _addresses;
   int _port = 0;
   bool _stopped = false;
+
+  ConnectMediaRequestHandler? _mediaHandler;
 
   @override
   Stream<ConnectPeer> get peers => _peersController.stream;
@@ -115,6 +118,11 @@ class LanConnectHostTransport implements ConnectHostTransport {
     return found.toList(growable: false);
   }
 
+  @override
+  void setMediaHandler(ConnectMediaRequestHandler? handler) {
+    _mediaHandler = handler;
+  }
+
   void _onRequest(HttpRequest request) {
     if (_stopped) {
       request.response
@@ -123,6 +131,27 @@ class LanConnectHostTransport implements ConnectHostTransport {
       return;
     }
     final path = request.uri.path;
+    if (path == '/media' || path.startsWith('/media/')) {
+      final handler = _mediaHandler;
+      if (handler == null) {
+        request.response
+          ..statusCode = HttpStatus.notFound
+          ..close();
+        return;
+      }
+      unawaited(
+        handler(request).catchError((error) {
+          try {
+            request.response
+              ..statusCode = HttpStatus.internalServerError
+              ..close();
+          } catch (_) {
+            // Response already committed.
+          }
+        }),
+      );
+      return;
+    }
     if (path != _connectPath) {
       request.response
         ..statusCode = HttpStatus.notFound

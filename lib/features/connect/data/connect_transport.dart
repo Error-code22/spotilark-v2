@@ -5,7 +5,24 @@
 /// usable for service tests without opening a socket.
 library;
 
+import 'dart:io';
+
 import '../domain/connect_relay_models.dart';
+
+/// Handler for incoming HTTP /media/ requests.
+///
+/// The handler receives the raw [HttpRequest] and is responsible for writing
+/// the response. It must not throw; errors should be handled internally and
+/// result in an appropriate HTTP status code.
+typedef ConnectMediaRequestHandler = Future<void> Function(HttpRequest request);
+
+/// Optional host-transport capability: serve GET/HEAD /media/...
+abstract interface class ConnectMediaHostTransport {
+  /// Sets the handler for /media/ requests.
+  ///
+  /// Pass `null` to clear the handler (the transport will 404 on /media/).
+  void setMediaHandler(ConnectMediaRequestHandler? handler);
+}
 
 /// One client connected to a host.
 abstract interface class ConnectPeer {

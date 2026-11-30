@@ -103,6 +103,27 @@ class MediaTokenStore {
     }
   }
 
+  /// Returns the [peerId] for a valid, unexpired [token], or null if the
+  /// token is unknown, expired, or revoked.
+  ///
+  /// Never exposes the token itself.
+  String? peerForToken(String token) {
+    final grant = _grantsByToken[token];
+    if (grant == null) return null;
+    if (grant.expiresAtMs < _now().millisecondsSinceEpoch) return null;
+    // Find the peerId for this grant (reverse lookup)
+    for (final entry in _grantsByPeer.entries) {
+      if (entry.value.token == token) return entry.key;
+    }
+    return null;
+  }
+
+  /// Revokes all grants for all peers.
+  void revokeAll() {
+    _grantsByPeer.clear();
+    _grantsByToken.clear();
+  }
+
   @override
   String toString() => 'MediaTokenStore(grants: ${_grantsByPeer.length})';
 }

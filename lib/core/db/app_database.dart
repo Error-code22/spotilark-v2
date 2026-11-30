@@ -703,6 +703,28 @@ class AppDatabase extends _$AppDatabase {
     return (total, items, nextCursor);
   }
 
+  /// Absolute folder + file name for streaming one visible library row.
+  /// Returns null when the row is missing, deleted, a video, or user-hidden.
+  Future<({String folderPath, String fileName})?> fetchTrackLocation(
+    int id,
+  ) async {
+    final query = select(tracks)
+      ..where(
+        (t) =>
+            t.id.equals(id) &
+            t.isDeleted.equals(false) &
+            t.isVideo.equals(false) &
+            t.isUserHidden.equals(false) &
+            (t.isHidden.equals(false) | t.isHiddenSuppressed.equals(true)),
+      );
+    final row = await query.getSingleOrNull();
+    if (row == null) return null;
+    final folderPath = row.folderPath;
+    final fileName = row.fileName;
+    if (folderPath.isEmpty || fileName.isEmpty) return null;
+    return (folderPath: folderPath, fileName: fileName);
+  }
+
   /// Called by the playback handler when a track starts (M4 play counting).
   /// v7 also stamps the Recently-played clock in the same statement.
   Future<void> recordPlay(int trackId) {

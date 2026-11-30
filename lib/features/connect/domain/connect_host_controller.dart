@@ -18,10 +18,12 @@ import '../../../core/db/database_provider.dart';
 import '../data/connect_providers.dart';
 import '../data/connect_store.dart';
 import '../data/connect_transport.dart';
+import '../data/media_request_router.dart';
 import 'connect_models.dart';
 import 'connect_playback_bridge.dart';
 import 'connect_protocol.dart';
 import 'connect_relay_models.dart';
+import 'media_access.dart';
 
 /// How often the host pushes a playback snapshot to authenticated LAN peers.
 const Duration connectStateTick = Duration(seconds: 1);
@@ -198,8 +200,13 @@ class ConnectHostController extends Notifier<ConnectHostState> {
   int _pairedReloadGeneration = 0;
   String _hostId = '';
 
+  /// Captured in [build] because [_disposeSync] and late stream callbacks may
+  /// run after the provider is disposed, where `ref.read` is illegal.
+  MediaTokenStore _mediaTokens = MediaTokenStore();
+
   @override
   ConnectHostState build() {
+    _mediaTokens = ref.read(connectMediaTokenStoreProvider);
     ref.onDispose(_disposeSync);
     _subscribeAccountChanges();
     return const ConnectHostState();
@@ -219,9 +226,11 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     _transport = null;
     if (transport != null) unawaited(transport.stop());
     for (final session in _sessions.values) {
+      _mediaTokens.revokePeer(session.peer.id);
       unawaited(session.subscription?.cancel());
       unawaited(_closeQuietly(session.peer));
     }
+    _mediaTokens.revokeAll();
     _sessions.clear();
   }
 
@@ -309,6 +318,15 @@ class ConnectHostController extends Notifier<ConnectHostState> {
 
       _transport = transport;
       _hostId = hostId;
+      // Set up the /media/ handler if the transport supports it.
+      if (transport case ConnectMediaHostTransport mediaTransport) {
+        mediaTransport.setMediaHandler(
+          MediaRequestRouter(
+            tokens: _mediaTokens,
+            lookup: (id) => ref.read(databaseProvider).fetchTrackLocation(id),
+          ).handle,
+        );
+      }
       final relay = transport is ConnectRelayHostInfo
           ? transport as ConnectRelayHostInfo
           : null;
@@ -402,9 +420,11 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     final sessions = _sessions.values.toList(growable: false);
     _sessions.clear();
     for (final session in sessions) {
+      _mediaTokens.revokePeer(session.peer.id);
       await session.subscription?.cancel();
       await _closeQuietly(session.peer);
     }
+    _mediaTokens.revokeAll();
     await transport?.stop();
 
     _code = null;
@@ -529,6 +549,7 @@ class ConnectHostController extends Notifier<ConnectHostState> {
         .toList(growable: false);
     for (final session in doomed) {
       _sessions.remove(session.peer.id);
+      _mediaTokens.revokePeer(session.peer.id);
       await session.subscription?.cancel();
       _send(
         session,
@@ -686,6 +707,8 @@ class ConnectHostController extends Notifier<ConnectHostState> {
 
   void _dropSession(_HostSession session) {
     if (_sessions.remove(session.peer.id) == null) return;
+    // The grant is per connection, keyed by the peer id that minted it.
+    _mediaTokens.revokePeer(session.peer.id);
     unawaited(session.subscription?.cancel());
     unawaited(_closeQuietly(session.peer));
     _publishPeers();
@@ -860,6 +883,16 @@ class ConnectHostController extends Notifier<ConnectHostState> {
         playback: _snapshot(),
       ),
     );
+    // Mint and send a media grant for authenticated LAN peers (not relay).
+    // The grant is per connection, so it is keyed by the peer id, not the
+    // paired device id: revocation must target the same key.
+    if (session.authenticated && !session.relay) {
+      final grant = _mediaTokens.mint(session.peer.id);
+      _send(
+        session,
+        ConnectMediaGrant(token: grant.token, expiresAtMs: grant.expiresAtMs),
+      );
+    }
   }
 
   // ── Commands / delegation ───────────────────────────────────────────────

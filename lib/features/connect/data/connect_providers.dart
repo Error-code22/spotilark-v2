@@ -25,6 +25,7 @@ import '../domain/connect_client_controller.dart';
 import '../domain/connect_host_controller.dart';
 import '../domain/connect_playback_bridge.dart';
 import '../domain/connect_relay_models.dart';
+import '../domain/media_access.dart';
 
 /// Injectable clock for code expiry and protocol request ids. Tests move it
 /// forward instead of sleeping.
@@ -45,6 +46,13 @@ final connectDeviceNameProvider = Provider<String>((ref) {
 /// Source of pairing codes. Tests override with a seeded [Random] so code
 /// rotation is deterministic; production uses a secure source.
 final connectRandomProvider = Provider<Random>((ref) => Random.secure());
+
+/// In-memory store for media access tokens (M12 §5/§11).
+///
+/// Minted after welcome, revoked on disconnect/unpair, memory only, never logged.
+final connectMediaTokenStoreProvider = Provider<MediaTokenStore>((ref) {
+  return MediaTokenStore(now: () => ref.read(connectClockProvider)());
+});
 
 final connectStoreProvider = Provider<ConnectStore>((ref) {
   return ConnectStore(AppSettingsStore(ref.watch(databaseProvider)));

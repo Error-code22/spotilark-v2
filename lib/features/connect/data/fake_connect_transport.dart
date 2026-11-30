@@ -11,6 +11,7 @@ library;
 import 'dart:async';
 
 import 'connect_transport.dart';
+import '../domain/connect_protocol.dart';
 
 /// One end of a fake link. `send` delivers to the counterpart; `deliver` is
 /// what the counterpart calls to push an incoming message to this end.
@@ -23,12 +24,17 @@ class _LinkEnd {
   final StreamController<void> _closed = StreamController<void>.broadcast();
   bool _closedFlag = false;
 
+  /// Incoming messages kept for post-hoc assertions (broadcast streams do not
+  /// replay to a listener attached after the frame arrived).
+  final List<Map<String, dynamic>> received = <Map<String, dynamic>>[];
+
   Stream<Map<String, dynamic>> get messages => _messages.stream;
   Stream<void> get closed => _closed.stream;
 
   /// An incoming message from the counterpart.
   void deliver(Map<String, dynamic> message) {
     if (_closedFlag) return;
+    received.add(message);
     _messages.add(message);
   }
 
@@ -91,6 +97,7 @@ class FakeConnectNetwork {
   FakeConnectNetwork();
 
   final List<FakeConnectHostTransport> _hosts = <FakeConnectHostTransport>[];
+  int _peerSeq = 0;
 
   /// Creates a host transport registered with this network.
   FakeConnectHostTransport createHost() {
@@ -116,7 +123,7 @@ class FakeConnectNetwork {
     _Link(client._end, hostEnd);
     client._connected = true;
     final peer = FakeConnectPeer._(
-      'peer-${_hosts.length}',
+      'peer-${++_peerSeq}',
       'fake-client',
       hostEnd,
     );
@@ -125,7 +132,8 @@ class FakeConnectNetwork {
 }
 
 /// Fake host transport.
-class FakeConnectHostTransport implements ConnectHostTransport {
+class FakeConnectHostTransport
+    implements ConnectHostTransport, ConnectMediaHostTransport {
   FakeConnectHostTransport._();
 
   final StreamController<ConnectPeer> _peersController =
@@ -133,6 +141,8 @@ class FakeConnectHostTransport implements ConnectHostTransport {
   final Set<FakeConnectPeer> _peers = <FakeConnectPeer>{};
   int _port = 0;
   bool _stopped = false;
+
+  ConnectMediaRequestHandler? _mediaHandler;
 
   @override
   Stream<ConnectPeer> get peers => _peersController.stream;
@@ -159,6 +169,14 @@ class FakeConnectHostTransport implements ConnectHostTransport {
     await _peersController.close();
   }
 
+  @override
+  void setMediaHandler(ConnectMediaRequestHandler? handler) {
+    _mediaHandler = handler;
+  }
+
+  /// Test hook to access the currently set media handler.
+  ConnectMediaRequestHandler? get mediaHandler => _mediaHandler;
+
   void _addPeer(FakeConnectPeer peer) {
     if (_stopped) return;
     _peers.add(peer);
@@ -175,6 +193,9 @@ class FakeConnectClientTransport implements ConnectClientTransport {
   int? _port;
   bool _connected = false;
   bool _closed = false;
+
+  /// Sent messages, for test assertions.
+  final List<Map<String, dynamic>> sent = <Map<String, dynamic>>[];
 
   /// Last target passed to [connect], remembered for test assertions.
   String? get host => _host;
@@ -199,6 +220,7 @@ class FakeConnectClientTransport implements ConnectClientTransport {
   @override
   void send(Map<String, dynamic> message) {
     if (_closed || !_connected) return;
+    sent.add(message);
     _end.send(message);
   }
 
@@ -210,5 +232,22 @@ class FakeConnectClientTransport implements ConnectClientTransport {
     _closed = true;
     _connected = false;
     await _end.close();
+  }
+
+  /// Returns all sent messages of type [T].
+  List<T> messagesOfType<T extends ConnectMessage>() {
+    return sent
+        .map(ConnectMessage.decode)
+        .whereType<T>()
+        .toList(growable: false);
+  }
+
+  /// Returns all received messages of type [T], including frames that arrived
+  /// before the test attached a listener.
+  List<T> receivedOfType<T extends ConnectMessage>() {
+    return _end.received
+        .map(ConnectMessage.decode)
+        .whereType<T>()
+        .toList(growable: false);
   }
 }
