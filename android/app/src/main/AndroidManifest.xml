@@ -39,6 +39,8 @@
          required=false keeps the app installable without a camera; manual
          IP + pairing code remains the fallback. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- M11 Identify: mic clip for on-device recognition; requested at the tap. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />

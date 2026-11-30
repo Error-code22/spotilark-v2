@@ -8,6 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.media.RingtoneManager
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.BassBoost
@@ -43,12 +46,14 @@ class MainActivity : AudioServiceActivity() {
     private val eqChannelName = "spotilark/equalizer"
     private val systemChannelName = "spotilark/system"
     private val filesChannelName = "spotilark/files"
+    private val identifyMicChannelName = "spotilark/identify_mic"
     private val reqAudioPermission = 4242
     private val reqVideoPermission = 4243
     private val reqNotificationPermission = 4244
     private val reqExportText = 4245
     private val reqImportText = 4246
     private val reqPickCover = 4247
+    private val reqRecordAudio = 4248
 
     /** Held while a permission dialog is on screen, resolved in the callback. */
     private var pendingAudioResult: MethodChannel.Result? = null
@@ -58,6 +63,11 @@ class MainActivity : AudioServiceActivity() {
     /** One SAF operation at a time; its result/args are kept across the picker. */
     private var pendingFileResult: MethodChannel.Result? = null
     private var pendingExportText: String? = null
+
+    /** Active mic capture, if any; released on [onDestroy]. One capture at a time. */
+    private var identifyRecorder: AudioRecord? = null
+    /** Result awaiting the RECORD_AUDIO dialog requested from [startIdentifyMic]. */
+    private var identifyMicPermissionResult: MethodChannel.Result? = null
 
     // ── M6 audiofx stack — attached to just_audio's session id (from Dart) ──
     private var eq: Equalizer? = null
@@ -149,6 +159,18 @@ class MainActivity : AudioServiceActivity() {
                     pendingFileResult = null
                     pendingExportText = null
                     result.error("file_error", t.message, null)
+                }
+            }
+
+        // M11 R2 — identify mic capture (spotilark/identify_mic): raw PCM16
+        // mono 16 kHz, 10 s hard cap, permission granted at the tap. Dart adds
+        // the WAV header; nothing is written to disk on the phone.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, identifyMicChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "start" -> startIdentifyMic(result)
+                    "isAvailable" -> result.success(isIdentifyMicAvailable())
+                    else -> result.notImplemented()
                 }
             }
 
@@ -281,8 +303,129 @@ class MainActivity : AudioServiceActivity() {
                 pendingNotificationResult = null
                 return
             }
+            reqRecordAudio -> {
+                identifyMicPermissionResult?.let { res ->
+                    if (granted) {
+                        captureIdentifyMic(res)
+                    } else {
+                        res.error(
+                            "permission",
+                            "RECORD_AUDIO not granted — cannot capture audio.",
+                            null,
+                        )
+                    }
+                }
+                identifyMicPermissionResult = null
+                return
+            }
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    // ── M11 R2: identify mic capture ───────────────────────────────────────
+
+    private fun hasRecordAudioPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    /** True when the device has a microphone and RECORD_AUDIO is granted. */
+    private fun isIdentifyMicAvailable(): Boolean =
+        packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE) &&
+            hasRecordAudioPermission()
+
+    private fun startIdentifyMic(result: MethodChannel.Result) {
+        // One capture at a time.
+        if (identifyRecorder != null) {
+            result.error("busy", "A capture is already in progress.", null)
+            return
+        }
+        if (identifyMicPermissionResult != null) {
+            result.error("busy", "A permission request is already in progress.", null)
+            return
+        }
+        if (!hasRecordAudioPermission()) {
+            identifyMicPermissionResult = result
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                reqRecordAudio,
+            )
+            return
+        }
+        captureIdentifyMic(result)
+    }
+
+    /**
+     * Captures PCM16 mono 16 kHz for up to 10 s on a worker thread and
+     * completes [result] exactly once on the platform main thread. The platform
+     * hard-cap is 10 s regardless of what Dart asks for. Never writes audio to
+     * disk; [AudioRecord.stop]/[release] always run in `finally`.
+     */
+    private fun captureIdentifyMic(result: MethodChannel.Result) {
+        val maxBytes = 16000 * 2 * 10 // 10 s of PCM16 mono
+        var bufferSize = AudioRecord.getMinBufferSize(
+            16000,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        )
+        if (bufferSize == AudioRecord.ERROR_BAD_VALUE ||
+            bufferSize == AudioRecord.ERROR_INVALID_OPERATION
+        ) {
+            bufferSize = 4096
+        }
+        val recorder = AudioRecord(
+            MediaRecorder.AudioSource.MIC,
+            16000,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            bufferSize,
+        )
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+            recorder.release()
+            runOnUiThread {
+                result.error("capture_failed", "AudioRecord could not initialize.", null)
+            }
+            return
+        }
+        identifyRecorder = recorder
+        Thread {
+            var bytes: ByteArray? = null
+            try {
+                recorder.startRecording()
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(bufferSize)
+                var total = 0
+                while (total < maxBytes) {
+                    val read = recorder.read(buffer, 0, buffer.size)
+                    if (read <= 0) break // end of stream or error
+                    out.write(buffer, 0, read)
+                    total += read
+                }
+                bytes = out.toByteArray()
+            } catch (t: Throwable) {
+                // Partial audio is not delivered on failure.
+            } finally {
+                identifyRecorder = null
+                try { recorder.stop() } catch (_: Throwable) {}
+                try { recorder.release() } catch (_: Throwable) {}
+            }
+            runOnUiThread {
+                if (bytes == null) {
+                    result.error("capture_failed", "Microphone capture failed.", null)
+                } else {
+                    result.success(bytes)
+                }
+            }
+        }.start()
+    }
+
+    /** Stops and releases an in-flight capture, e.g. when the activity dies. */
+    private fun releaseIdentifyRecorder() {
+        identifyRecorder?.let { rec ->
+            try { rec.stop() } catch (_: Throwable) {}
+            try { rec.release() } catch (_: Throwable) {}
+        }
+        identifyRecorder = null
     }
 
     // ── M8f: system integration ────────────────────────────────────────────
@@ -980,6 +1123,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onDestroy() {
         releaseEffects()
+        releaseIdentifyRecorder()
         super.onDestroy()
     }
 
