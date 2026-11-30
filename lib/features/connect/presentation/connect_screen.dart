@@ -272,6 +272,7 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
         Card(
           margin: EdgeInsets.zero,
           child: SwitchListTile(
+            key: const ValueKey('connect-enable'),
             secondary: Icon(Icons.wifi_tethering, color: accent),
             title: const Text('Enable Connect'),
             subtitle: Text(switch (state.status) {

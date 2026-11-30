@@ -9,6 +9,7 @@ import 'package:supabase/supabase.dart';
 
 import 'package:spotilark/core/auth/account_gateway.dart';
 import 'package:spotilark/core/auth/account_providers.dart';
+import 'package:spotilark/core/db/app_settings_store.dart';
 import 'package:spotilark/features/connect/data/connect_providers.dart';
 import 'package:spotilark/features/connect/data/connect_relay.dart';
 import 'package:spotilark/features/connect/data/connect_store.dart';
@@ -45,7 +46,7 @@ void main() {
     expect(find.text('Enable Connect'), findsOneWidget);
     expect(find.text('Not listening'), findsOneWidget);
 
-    await tester.tap(find.byType(SwitchListTile));
+    await tester.tap(find.byKey(const ValueKey('connect-enable')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
@@ -81,7 +82,7 @@ void main() {
     );
     expect(rotatedPayload.code, isNot(firstCode));
 
-    await tester.tap(find.byType(SwitchListTile));
+    await tester.tap(find.byKey(const ValueKey('connect-enable')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(
@@ -109,7 +110,7 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.byType(SwitchListTile));
+    await tester.tap(find.byKey(const ValueKey('connect-enable')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
@@ -150,7 +151,7 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.byType(SwitchListTile));
+    await tester.tap(find.byKey(const ValueKey('connect-enable')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
@@ -613,6 +614,9 @@ class _MemoryConnectStore implements ConnectStore {
   final Map<String, ConnectPairedDevice> devices = {};
   String id = 'test-device';
   int port = connectDefaultPort;
+  bool shareLibrary = true;
+  bool allowOfflineSaves = false;
+  final AppSettingsStore settingsStore = _MemorySettings();
 
   @override
   Future<ConnectClientPairing?> loadClientPairing() async => pairing;
@@ -671,6 +675,40 @@ class _MemoryConnectStore implements ConnectStore {
   @override
   Future<void> clearRelayHostChannel() async {
     relayHost = null;
+  }
+
+  @override
+  Future<bool> loadShareLibrary() async => shareLibrary;
+
+  @override
+  Future<void> setShareLibrary(bool value) async {
+    shareLibrary = value;
+  }
+
+  @override
+  Future<bool> loadAllowOfflineSaves() async => allowOfflineSaves;
+
+  @override
+  Future<void> setAllowOfflineSaves(bool value) async {
+    allowOfflineSaves = value;
+  }
+}
+
+/// Minimal in-memory [AppSettingsStore] so widget tests never open drift.
+class _MemorySettings implements AppSettingsStore {
+  final Map<String, String> _values = <String, String>{};
+
+  @override
+  Future<String?> get(String key) async => _values[key];
+
+  @override
+  Future<void> set(String key, String value) async {
+    _values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    _values.remove(key);
   }
 }
 

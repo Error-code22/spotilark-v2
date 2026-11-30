@@ -6,10 +6,12 @@
 //   3. `RemoteLibraryNotifier` + `RemoteLibraryPage` (paging and states)
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:spotilark/core/db/app_settings_store.dart';
 import 'package:spotilark/features/connect/data/connect_providers.dart';
 import 'package:spotilark/features/connect/data/connect_store.dart';
 import 'package:spotilark/features/connect/data/connect_transport.dart';
@@ -419,20 +421,27 @@ void main() {
       expect(find.text('Song 5'), findsOneWidget);
     });
 
-    testWidgets('tapping a row explains that playback is next', (tester) async {
+    testWidgets('tapping a row on desktop explains playback is Android-only', (
+      tester,
+    ) async {
       client.pages.add((cursor, query) => _page([_item(3)], total: 1));
 
-      await tester.pumpWidget(app());
-      await tester.pump();
-      await tester.pump();
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      try {
+        await tester.pumpWidget(app());
+        await tester.pump();
+        await tester.pump();
 
-      await tester.tap(find.text('Song 3'));
-      await tester.pump();
+        await tester.tap(find.text('Song 3'));
+        await tester.pump();
 
-      expect(
-        find.text('Playback from your PC is coming next.'),
-        findsOneWidget,
-      );
+        expect(
+          find.text('Playing from your PC works on Android for now.'),
+          findsOneWidget,
+        );
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
   });
 }
@@ -532,6 +541,9 @@ class _MemoryConnectStore implements ConnectStore {
   final Map<String, ConnectPairedDevice> devices = {};
   String id = 'test-device';
   int port = connectDefaultPort;
+  bool shareLibrary = true;
+  bool allowOfflineSaves = false;
+  final AppSettingsStore settingsStore = _MemorySettings();
 
   @override
   Future<ConnectClientPairing?> loadClientPairing() async => pairing;
@@ -590,5 +602,39 @@ class _MemoryConnectStore implements ConnectStore {
   @override
   Future<void> clearRelayHostChannel() async {
     relayHost = null;
+  }
+
+  @override
+  Future<bool> loadShareLibrary() async => shareLibrary;
+
+  @override
+  Future<void> setShareLibrary(bool value) async {
+    shareLibrary = value;
+  }
+
+  @override
+  Future<bool> loadAllowOfflineSaves() async => allowOfflineSaves;
+
+  @override
+  Future<void> setAllowOfflineSaves(bool value) async {
+    allowOfflineSaves = value;
+  }
+}
+
+/// Minimal in-memory [AppSettingsStore] so widget tests never open drift.
+class _MemorySettings implements AppSettingsStore {
+  final Map<String, String> _values = <String, String>{};
+
+  @override
+  Future<String?> get(String key) async => _values[key];
+
+  @override
+  Future<void> set(String key, String value) async {
+    _values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    _values.remove(key);
   }
 }
