@@ -3230,6 +3230,651 @@ class ResumePositionsCompanion extends UpdateCompanion<ResumePosition> {
   }
 }
 
+class $RecognitionsTable extends Recognitions
+    with TableInfo<$RecognitionsTable, Recognition> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RecognitionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _shazamKeyMeta = const VerificationMeta(
+    'shazamKey',
+  );
+  @override
+  late final GeneratedColumn<String> shazamKey = GeneratedColumn<String>(
+    'shazam_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _artistMeta = const VerificationMeta('artist');
+  @override
+  late final GeneratedColumn<String> artist = GeneratedColumn<String>(
+    'artist',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _albumMeta = const VerificationMeta('album');
+  @override
+  late final GeneratedColumn<String> album = GeneratedColumn<String>(
+    'album',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _artworkUrlMeta = const VerificationMeta(
+    'artworkUrl',
+  );
+  @override
+  late final GeneratedColumn<String> artworkUrl = GeneratedColumn<String>(
+    'artwork_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _scoreMeta = const VerificationMeta('score');
+  @override
+  late final GeneratedColumn<double> score = GeneratedColumn<double>(
+    'score',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0.0),
+  );
+  static const VerificationMeta _matchedTrackIdMeta = const VerificationMeta(
+    'matchedTrackId',
+  );
+  @override
+  late final GeneratedColumn<int> matchedTrackId = GeneratedColumn<int>(
+    'matched_track_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _deviceLabelMeta = const VerificationMeta(
+    'deviceLabel',
+  );
+  @override
+  late final GeneratedColumn<String> deviceLabel = GeneratedColumn<String>(
+    'device_label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _clipMsMeta = const VerificationMeta('clipMs');
+  @override
+  late final GeneratedColumn<int> clipMs = GeneratedColumn<int>(
+    'clip_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    shazamKey,
+    title,
+    artist,
+    album,
+    artworkUrl,
+    score,
+    matchedTrackId,
+    deviceLabel,
+    clipMs,
+    createdAtMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'recognitions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Recognition> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('shazam_key')) {
+      context.handle(
+        _shazamKeyMeta,
+        shazamKey.isAcceptableOrUnknown(data['shazam_key']!, _shazamKeyMeta),
+      );
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('artist')) {
+      context.handle(
+        _artistMeta,
+        artist.isAcceptableOrUnknown(data['artist']!, _artistMeta),
+      );
+    }
+    if (data.containsKey('album')) {
+      context.handle(
+        _albumMeta,
+        album.isAcceptableOrUnknown(data['album']!, _albumMeta),
+      );
+    }
+    if (data.containsKey('artwork_url')) {
+      context.handle(
+        _artworkUrlMeta,
+        artworkUrl.isAcceptableOrUnknown(data['artwork_url']!, _artworkUrlMeta),
+      );
+    }
+    if (data.containsKey('score')) {
+      context.handle(
+        _scoreMeta,
+        score.isAcceptableOrUnknown(data['score']!, _scoreMeta),
+      );
+    }
+    if (data.containsKey('matched_track_id')) {
+      context.handle(
+        _matchedTrackIdMeta,
+        matchedTrackId.isAcceptableOrUnknown(
+          data['matched_track_id']!,
+          _matchedTrackIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('device_label')) {
+      context.handle(
+        _deviceLabelMeta,
+        deviceLabel.isAcceptableOrUnknown(
+          data['device_label']!,
+          _deviceLabelMeta,
+        ),
+      );
+    }
+    if (data.containsKey('clip_ms')) {
+      context.handle(
+        _clipMsMeta,
+        clipMs.isAcceptableOrUnknown(data['clip_ms']!, _clipMsMeta),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMsMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Recognition map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Recognition(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      shazamKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}shazam_key'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      artist: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}artist'],
+      )!,
+      album: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}album'],
+      )!,
+      artworkUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}artwork_url'],
+      ),
+      score: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}score'],
+      )!,
+      matchedTrackId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}matched_track_id'],
+      ),
+      deviceLabel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_label'],
+      )!,
+      clipMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}clip_ms'],
+      )!,
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $RecognitionsTable createAlias(String alias) {
+    return $RecognitionsTable(attachedDatabase, alias);
+  }
+}
+
+class Recognition extends DataClass implements Insertable<Recognition> {
+  final int id;
+  final String shazamKey;
+  final String title;
+  final String artist;
+  final String album;
+  final String? artworkUrl;
+  final double score;
+  final int? matchedTrackId;
+  final String deviceLabel;
+  final int clipMs;
+  final int createdAtMs;
+  const Recognition({
+    required this.id,
+    required this.shazamKey,
+    required this.title,
+    required this.artist,
+    required this.album,
+    this.artworkUrl,
+    required this.score,
+    this.matchedTrackId,
+    required this.deviceLabel,
+    required this.clipMs,
+    required this.createdAtMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['shazam_key'] = Variable<String>(shazamKey);
+    map['title'] = Variable<String>(title);
+    map['artist'] = Variable<String>(artist);
+    map['album'] = Variable<String>(album);
+    if (!nullToAbsent || artworkUrl != null) {
+      map['artwork_url'] = Variable<String>(artworkUrl);
+    }
+    map['score'] = Variable<double>(score);
+    if (!nullToAbsent || matchedTrackId != null) {
+      map['matched_track_id'] = Variable<int>(matchedTrackId);
+    }
+    map['device_label'] = Variable<String>(deviceLabel);
+    map['clip_ms'] = Variable<int>(clipMs);
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    return map;
+  }
+
+  RecognitionsCompanion toCompanion(bool nullToAbsent) {
+    return RecognitionsCompanion(
+      id: Value(id),
+      shazamKey: Value(shazamKey),
+      title: Value(title),
+      artist: Value(artist),
+      album: Value(album),
+      artworkUrl: artworkUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(artworkUrl),
+      score: Value(score),
+      matchedTrackId: matchedTrackId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(matchedTrackId),
+      deviceLabel: Value(deviceLabel),
+      clipMs: Value(clipMs),
+      createdAtMs: Value(createdAtMs),
+    );
+  }
+
+  factory Recognition.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Recognition(
+      id: serializer.fromJson<int>(json['id']),
+      shazamKey: serializer.fromJson<String>(json['shazamKey']),
+      title: serializer.fromJson<String>(json['title']),
+      artist: serializer.fromJson<String>(json['artist']),
+      album: serializer.fromJson<String>(json['album']),
+      artworkUrl: serializer.fromJson<String?>(json['artworkUrl']),
+      score: serializer.fromJson<double>(json['score']),
+      matchedTrackId: serializer.fromJson<int?>(json['matchedTrackId']),
+      deviceLabel: serializer.fromJson<String>(json['deviceLabel']),
+      clipMs: serializer.fromJson<int>(json['clipMs']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'shazamKey': serializer.toJson<String>(shazamKey),
+      'title': serializer.toJson<String>(title),
+      'artist': serializer.toJson<String>(artist),
+      'album': serializer.toJson<String>(album),
+      'artworkUrl': serializer.toJson<String?>(artworkUrl),
+      'score': serializer.toJson<double>(score),
+      'matchedTrackId': serializer.toJson<int?>(matchedTrackId),
+      'deviceLabel': serializer.toJson<String>(deviceLabel),
+      'clipMs': serializer.toJson<int>(clipMs),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+    };
+  }
+
+  Recognition copyWith({
+    int? id,
+    String? shazamKey,
+    String? title,
+    String? artist,
+    String? album,
+    Value<String?> artworkUrl = const Value.absent(),
+    double? score,
+    Value<int?> matchedTrackId = const Value.absent(),
+    String? deviceLabel,
+    int? clipMs,
+    int? createdAtMs,
+  }) => Recognition(
+    id: id ?? this.id,
+    shazamKey: shazamKey ?? this.shazamKey,
+    title: title ?? this.title,
+    artist: artist ?? this.artist,
+    album: album ?? this.album,
+    artworkUrl: artworkUrl.present ? artworkUrl.value : this.artworkUrl,
+    score: score ?? this.score,
+    matchedTrackId: matchedTrackId.present
+        ? matchedTrackId.value
+        : this.matchedTrackId,
+    deviceLabel: deviceLabel ?? this.deviceLabel,
+    clipMs: clipMs ?? this.clipMs,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+  );
+  Recognition copyWithCompanion(RecognitionsCompanion data) {
+    return Recognition(
+      id: data.id.present ? data.id.value : this.id,
+      shazamKey: data.shazamKey.present ? data.shazamKey.value : this.shazamKey,
+      title: data.title.present ? data.title.value : this.title,
+      artist: data.artist.present ? data.artist.value : this.artist,
+      album: data.album.present ? data.album.value : this.album,
+      artworkUrl: data.artworkUrl.present
+          ? data.artworkUrl.value
+          : this.artworkUrl,
+      score: data.score.present ? data.score.value : this.score,
+      matchedTrackId: data.matchedTrackId.present
+          ? data.matchedTrackId.value
+          : this.matchedTrackId,
+      deviceLabel: data.deviceLabel.present
+          ? data.deviceLabel.value
+          : this.deviceLabel,
+      clipMs: data.clipMs.present ? data.clipMs.value : this.clipMs,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Recognition(')
+          ..write('id: $id, ')
+          ..write('shazamKey: $shazamKey, ')
+          ..write('title: $title, ')
+          ..write('artist: $artist, ')
+          ..write('album: $album, ')
+          ..write('artworkUrl: $artworkUrl, ')
+          ..write('score: $score, ')
+          ..write('matchedTrackId: $matchedTrackId, ')
+          ..write('deviceLabel: $deviceLabel, ')
+          ..write('clipMs: $clipMs, ')
+          ..write('createdAtMs: $createdAtMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    shazamKey,
+    title,
+    artist,
+    album,
+    artworkUrl,
+    score,
+    matchedTrackId,
+    deviceLabel,
+    clipMs,
+    createdAtMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Recognition &&
+          other.id == this.id &&
+          other.shazamKey == this.shazamKey &&
+          other.title == this.title &&
+          other.artist == this.artist &&
+          other.album == this.album &&
+          other.artworkUrl == this.artworkUrl &&
+          other.score == this.score &&
+          other.matchedTrackId == this.matchedTrackId &&
+          other.deviceLabel == this.deviceLabel &&
+          other.clipMs == this.clipMs &&
+          other.createdAtMs == this.createdAtMs);
+}
+
+class RecognitionsCompanion extends UpdateCompanion<Recognition> {
+  final Value<int> id;
+  final Value<String> shazamKey;
+  final Value<String> title;
+  final Value<String> artist;
+  final Value<String> album;
+  final Value<String?> artworkUrl;
+  final Value<double> score;
+  final Value<int?> matchedTrackId;
+  final Value<String> deviceLabel;
+  final Value<int> clipMs;
+  final Value<int> createdAtMs;
+  const RecognitionsCompanion({
+    this.id = const Value.absent(),
+    this.shazamKey = const Value.absent(),
+    this.title = const Value.absent(),
+    this.artist = const Value.absent(),
+    this.album = const Value.absent(),
+    this.artworkUrl = const Value.absent(),
+    this.score = const Value.absent(),
+    this.matchedTrackId = const Value.absent(),
+    this.deviceLabel = const Value.absent(),
+    this.clipMs = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+  });
+  RecognitionsCompanion.insert({
+    this.id = const Value.absent(),
+    this.shazamKey = const Value.absent(),
+    required String title,
+    this.artist = const Value.absent(),
+    this.album = const Value.absent(),
+    this.artworkUrl = const Value.absent(),
+    this.score = const Value.absent(),
+    this.matchedTrackId = const Value.absent(),
+    this.deviceLabel = const Value.absent(),
+    this.clipMs = const Value.absent(),
+    required int createdAtMs,
+  }) : title = Value(title),
+       createdAtMs = Value(createdAtMs);
+  static Insertable<Recognition> custom({
+    Expression<int>? id,
+    Expression<String>? shazamKey,
+    Expression<String>? title,
+    Expression<String>? artist,
+    Expression<String>? album,
+    Expression<String>? artworkUrl,
+    Expression<double>? score,
+    Expression<int>? matchedTrackId,
+    Expression<String>? deviceLabel,
+    Expression<int>? clipMs,
+    Expression<int>? createdAtMs,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (shazamKey != null) 'shazam_key': shazamKey,
+      if (title != null) 'title': title,
+      if (artist != null) 'artist': artist,
+      if (album != null) 'album': album,
+      if (artworkUrl != null) 'artwork_url': artworkUrl,
+      if (score != null) 'score': score,
+      if (matchedTrackId != null) 'matched_track_id': matchedTrackId,
+      if (deviceLabel != null) 'device_label': deviceLabel,
+      if (clipMs != null) 'clip_ms': clipMs,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+    });
+  }
+
+  RecognitionsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? shazamKey,
+    Value<String>? title,
+    Value<String>? artist,
+    Value<String>? album,
+    Value<String?>? artworkUrl,
+    Value<double>? score,
+    Value<int?>? matchedTrackId,
+    Value<String>? deviceLabel,
+    Value<int>? clipMs,
+    Value<int>? createdAtMs,
+  }) {
+    return RecognitionsCompanion(
+      id: id ?? this.id,
+      shazamKey: shazamKey ?? this.shazamKey,
+      title: title ?? this.title,
+      artist: artist ?? this.artist,
+      album: album ?? this.album,
+      artworkUrl: artworkUrl ?? this.artworkUrl,
+      score: score ?? this.score,
+      matchedTrackId: matchedTrackId ?? this.matchedTrackId,
+      deviceLabel: deviceLabel ?? this.deviceLabel,
+      clipMs: clipMs ?? this.clipMs,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (shazamKey.present) {
+      map['shazam_key'] = Variable<String>(shazamKey.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (artist.present) {
+      map['artist'] = Variable<String>(artist.value);
+    }
+    if (album.present) {
+      map['album'] = Variable<String>(album.value);
+    }
+    if (artworkUrl.present) {
+      map['artwork_url'] = Variable<String>(artworkUrl.value);
+    }
+    if (score.present) {
+      map['score'] = Variable<double>(score.value);
+    }
+    if (matchedTrackId.present) {
+      map['matched_track_id'] = Variable<int>(matchedTrackId.value);
+    }
+    if (deviceLabel.present) {
+      map['device_label'] = Variable<String>(deviceLabel.value);
+    }
+    if (clipMs.present) {
+      map['clip_ms'] = Variable<int>(clipMs.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RecognitionsCompanion(')
+          ..write('id: $id, ')
+          ..write('shazamKey: $shazamKey, ')
+          ..write('title: $title, ')
+          ..write('artist: $artist, ')
+          ..write('album: $album, ')
+          ..write('artworkUrl: $artworkUrl, ')
+          ..write('score: $score, ')
+          ..write('matchedTrackId: $matchedTrackId, ')
+          ..write('deviceLabel: $deviceLabel, ')
+          ..write('clipMs: $clipMs, ')
+          ..write('createdAtMs: $createdAtMs')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -3243,6 +3888,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ResumePositionsTable resumePositions = $ResumePositionsTable(
     this,
   );
+  late final $RecognitionsTable recognitions = $RecognitionsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3254,6 +3900,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     playlistEntries,
     trackLyrics,
     resumePositions,
+    recognitions,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -5321,6 +5968,322 @@ typedef $$ResumePositionsTableProcessedTableManager =
       ResumePosition,
       PrefetchHooks Function({bool trackId})
     >;
+typedef $$RecognitionsTableCreateCompanionBuilder =
+    RecognitionsCompanion Function({
+      Value<int> id,
+      Value<String> shazamKey,
+      required String title,
+      Value<String> artist,
+      Value<String> album,
+      Value<String?> artworkUrl,
+      Value<double> score,
+      Value<int?> matchedTrackId,
+      Value<String> deviceLabel,
+      Value<int> clipMs,
+      required int createdAtMs,
+    });
+typedef $$RecognitionsTableUpdateCompanionBuilder =
+    RecognitionsCompanion Function({
+      Value<int> id,
+      Value<String> shazamKey,
+      Value<String> title,
+      Value<String> artist,
+      Value<String> album,
+      Value<String?> artworkUrl,
+      Value<double> score,
+      Value<int?> matchedTrackId,
+      Value<String> deviceLabel,
+      Value<int> clipMs,
+      Value<int> createdAtMs,
+    });
+
+class $$RecognitionsTableFilterComposer
+    extends Composer<_$AppDatabase, $RecognitionsTable> {
+  $$RecognitionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get shazamKey => $composableBuilder(
+    column: $table.shazamKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get artist => $composableBuilder(
+    column: $table.artist,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get album => $composableBuilder(
+    column: $table.album,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get artworkUrl => $composableBuilder(
+    column: $table.artworkUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get score => $composableBuilder(
+    column: $table.score,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get matchedTrackId => $composableBuilder(
+    column: $table.matchedTrackId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceLabel => $composableBuilder(
+    column: $table.deviceLabel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get clipMs => $composableBuilder(
+    column: $table.clipMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$RecognitionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $RecognitionsTable> {
+  $$RecognitionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get shazamKey => $composableBuilder(
+    column: $table.shazamKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get artist => $composableBuilder(
+    column: $table.artist,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get album => $composableBuilder(
+    column: $table.album,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get artworkUrl => $composableBuilder(
+    column: $table.artworkUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get score => $composableBuilder(
+    column: $table.score,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get matchedTrackId => $composableBuilder(
+    column: $table.matchedTrackId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceLabel => $composableBuilder(
+    column: $table.deviceLabel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get clipMs => $composableBuilder(
+    column: $table.clipMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$RecognitionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RecognitionsTable> {
+  $$RecognitionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get shazamKey =>
+      $composableBuilder(column: $table.shazamKey, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get artist =>
+      $composableBuilder(column: $table.artist, builder: (column) => column);
+
+  GeneratedColumn<String> get album =>
+      $composableBuilder(column: $table.album, builder: (column) => column);
+
+  GeneratedColumn<String> get artworkUrl => $composableBuilder(
+    column: $table.artworkUrl,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get score =>
+      $composableBuilder(column: $table.score, builder: (column) => column);
+
+  GeneratedColumn<int> get matchedTrackId => $composableBuilder(
+    column: $table.matchedTrackId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get deviceLabel => $composableBuilder(
+    column: $table.deviceLabel,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get clipMs =>
+      $composableBuilder(column: $table.clipMs, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+}
+
+class $$RecognitionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RecognitionsTable,
+          Recognition,
+          $$RecognitionsTableFilterComposer,
+          $$RecognitionsTableOrderingComposer,
+          $$RecognitionsTableAnnotationComposer,
+          $$RecognitionsTableCreateCompanionBuilder,
+          $$RecognitionsTableUpdateCompanionBuilder,
+          (
+            Recognition,
+            BaseReferences<_$AppDatabase, $RecognitionsTable, Recognition>,
+          ),
+          Recognition,
+          PrefetchHooks Function()
+        > {
+  $$RecognitionsTableTableManager(_$AppDatabase db, $RecognitionsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RecognitionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RecognitionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RecognitionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> shazamKey = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> artist = const Value.absent(),
+                Value<String> album = const Value.absent(),
+                Value<String?> artworkUrl = const Value.absent(),
+                Value<double> score = const Value.absent(),
+                Value<int?> matchedTrackId = const Value.absent(),
+                Value<String> deviceLabel = const Value.absent(),
+                Value<int> clipMs = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+              }) => RecognitionsCompanion(
+                id: id,
+                shazamKey: shazamKey,
+                title: title,
+                artist: artist,
+                album: album,
+                artworkUrl: artworkUrl,
+                score: score,
+                matchedTrackId: matchedTrackId,
+                deviceLabel: deviceLabel,
+                clipMs: clipMs,
+                createdAtMs: createdAtMs,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> shazamKey = const Value.absent(),
+                required String title,
+                Value<String> artist = const Value.absent(),
+                Value<String> album = const Value.absent(),
+                Value<String?> artworkUrl = const Value.absent(),
+                Value<double> score = const Value.absent(),
+                Value<int?> matchedTrackId = const Value.absent(),
+                Value<String> deviceLabel = const Value.absent(),
+                Value<int> clipMs = const Value.absent(),
+                required int createdAtMs,
+              }) => RecognitionsCompanion.insert(
+                id: id,
+                shazamKey: shazamKey,
+                title: title,
+                artist: artist,
+                album: album,
+                artworkUrl: artworkUrl,
+                score: score,
+                matchedTrackId: matchedTrackId,
+                deviceLabel: deviceLabel,
+                clipMs: clipMs,
+                createdAtMs: createdAtMs,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$RecognitionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RecognitionsTable,
+      Recognition,
+      $$RecognitionsTableFilterComposer,
+      $$RecognitionsTableOrderingComposer,
+      $$RecognitionsTableAnnotationComposer,
+      $$RecognitionsTableCreateCompanionBuilder,
+      $$RecognitionsTableUpdateCompanionBuilder,
+      (
+        Recognition,
+        BaseReferences<_$AppDatabase, $RecognitionsTable, Recognition>,
+      ),
+      Recognition,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -5337,4 +6300,6 @@ class $AppDatabaseManager {
       $$TrackLyricsTableTableManager(_db, _db.trackLyrics);
   $$ResumePositionsTableTableManager get resumePositions =>
       $$ResumePositionsTableTableManager(_db, _db.resumePositions);
+  $$RecognitionsTableTableManager get recognitions =>
+      $$RecognitionsTableTableManager(_db, _db.recognitions);
 }

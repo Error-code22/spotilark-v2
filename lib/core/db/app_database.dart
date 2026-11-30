@@ -5,6 +5,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 
 import '../audio/resume_policy.dart';
 import 'library_sort.dart';
+import '../../features/identify/data/recognition_history.dart';
 
 part 'app_database.g.dart';
 
@@ -215,6 +216,31 @@ class ResumePositions extends Table {
   Set<Column> get primaryKey => {trackId};
 }
 
+/// M11 R5 — Identify recognition history (schema v11).
+/// Local-only cache of successful Shazam lookups. Pruned to the newest 100
+/// rows on every insert. No audio bytes, no fingerprints, no network.
+class Recognitions extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get shazamKey => text().withDefault(const Constant(''))();
+  TextColumn get title => text()();
+  TextColumn get artist => text().withDefault(const Constant(''))();
+  TextColumn get album => text().withDefault(const Constant(''))();
+  TextColumn get artworkUrl => text().nullable()();
+  RealColumn get score => real().withDefault(const Constant(0.0))();
+  IntColumn get matchedTrackId => integer().nullable()();
+  TextColumn get deviceLabel => text().withDefault(const Constant(''))();
+  IntColumn get clipMs => integer().withDefault(const Constant(0))();
+  IntColumn get createdAtMs => integer()();
+
+  @override
+  List<Index> get indexes => [
+    Index(
+      'recognitions',
+      'CREATE INDEX idx_recognitions_created_at_ms_desc ON recognitions (created_at_ms DESC)',
+    ),
+  ];
+}
+
 @DriftDatabase(
   tables: [
     Tracks,
@@ -223,6 +249,7 @@ class ResumePositions extends Table {
     PlaylistEntries,
     TrackLyrics,
     ResumePositions,
+    Recognitions,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -240,9 +267,10 @@ class AppDatabase extends _$AppDatabase {
   /// lyrics out of app-data files into the local `lyrics` table. v9 adds
   /// long-form resume checkpoints for narrations and podcasts. v10 unifies
   /// playlist membership into `playlist_entries` (local + YouTube rows) and
-  /// records an imported playlist's source URL.
+  /// records an imported playlist's source URL. v11 adds the `recognitions`
+  /// table for Identify history (M11 R5).
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -319,6 +347,16 @@ class AppDatabase extends _$AppDatabase {
             'ORDER BY playlist_id, position, track_id',
           );
           await customStatement('DROP TABLE playlist_tracks');
+        }
+        if (from < 11) {
+          // M11 R5 — additive: the recognitions table for Identify history.
+          // Pruning is handled at insert time; the index supports newest-first
+          // ordering and the 100-row cap.
+          await m.createTable(recognitions);
+          await customStatement(
+            'CREATE INDEX idx_recognitions_created_at_ms_desc '
+            'ON recognitions (created_at_ms DESC)',
+          );
         }
       }
     },
@@ -1314,6 +1352,103 @@ class AppDatabase extends _$AppDatabase {
       const TracksCompanion(isUserHidden: Value(false)),
     );
   }
+
+  // ── M11 R5: recognition history ───────────────────────────────────────────
+
+  /// Inserts a recognition record and prunes to the newest 100 rows in a single
+  /// transaction. Returns the new row's id.
+  Future<int> insertRecognition(RecognitionRecord record) {
+    return transaction(() async {
+      final id = await into(recognitions).insert(
+        RecognitionsCompanion.insert(
+          shazamKey: Value(record.shazamKey),
+          title: record.title,
+          artist: Value(record.artist),
+          album: Value(record.album),
+          artworkUrl: Value(record.artworkUrl),
+          score: Value(record.score),
+          matchedTrackId: Value(record.matchedTrackId),
+          deviceLabel: Value(record.deviceLabel),
+          clipMs: Value(record.clipMs),
+          createdAtMs: record.createdAtMs,
+        ),
+      );
+
+      // Prune to newest 100 by created_at_ms DESC, id DESC tie-break.
+      await customStatement('''
+        DELETE FROM recognitions
+        WHERE id NOT IN (
+          SELECT id FROM recognitions
+          ORDER BY created_at_ms DESC, id DESC
+          LIMIT 100
+        )
+      ''');
+
+      return id;
+    });
+  }
+
+  /// Returns recognition records, newest first (created_at_ms DESC, id DESC).
+  /// [limit] defaults to 100 and is clamped to 1..1000.
+  Future<List<RecognitionRecord>> listRecognitions({int limit = 100}) async {
+    final clamped = limit.clamp(1, 1000);
+    final rows =
+        await (select(recognitions)
+              ..orderBy([
+                (r) => OrderingTerm(
+                  expression: r.createdAtMs,
+                  mode: OrderingMode.desc,
+                ),
+                (r) => OrderingTerm(expression: r.id, mode: OrderingMode.desc),
+              ])
+              ..limit(clamped))
+            .get();
+    return rows.map((row) => _mapRecognitionRow(row)).toList(growable: false);
+  }
+
+  /// Deletes all recognition rows and resets the sqlite_sequence so the next
+  /// insert restarts at id = 1. Other tables are untouched.
+  Future<void> clearRecognitions() async {
+    await transaction(() async {
+      await delete(recognitions).go();
+      await customStatement(
+        "DELETE FROM sqlite_sequence WHERE name = 'recognitions'",
+      );
+    });
+  }
+
+  /// Returns the most recent recognition for [shazamKey], or null when absent
+  /// or when [shazamKey] is empty.
+  Future<RecognitionRecord?> latestRecognitionForKey(String shazamKey) async {
+    if (shazamKey.isEmpty) return null;
+    final row =
+        await (select(recognitions)
+              ..where((r) => r.shazamKey.equals(shazamKey))
+              ..orderBy([
+                (r) => OrderingTerm(
+                  expression: r.createdAtMs,
+                  mode: OrderingMode.desc,
+                ),
+                (r) => OrderingTerm(expression: r.id, mode: OrderingMode.desc),
+              ])
+              ..limit(1))
+            .getSingleOrNull();
+    return row != null ? _mapRecognitionRow(row) : null;
+  }
+
+  RecognitionRecord _mapRecognitionRow(Recognition row) => RecognitionRecord(
+    id: row.id,
+    shazamKey: row.shazamKey,
+    title: row.title,
+    artist: row.artist,
+    album: row.album,
+    artworkUrl: row.artworkUrl,
+    score: row.score,
+    matchedTrackId: row.matchedTrackId,
+    deviceLabel: row.deviceLabel,
+    clipMs: row.clipMs,
+    createdAtMs: row.createdAtMs,
+  );
 }
 
 AppDatabase createDatabase() => AppDatabase();

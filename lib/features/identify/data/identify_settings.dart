@@ -20,6 +20,9 @@ class IdentifySettings {
   /// Key for "allow paired devices to identify music on this host" (opt-in).
   static const allowPairedDevicesKey = 'identify.enabled';
 
+  /// Key for "save recognition history locally" (default on, local only).
+  static const saveHistoryKey = 'identify.saveHistory';
+
   /// `python` on Windows, `python3` elsewhere. [isWindows] overrides the
   /// platform check so tests are platform-independent.
   static String defaultPythonPath({bool? isWindows}) {
@@ -45,4 +48,20 @@ class IdentifySettings {
 
   Future<void> setAllowPairedDevices(bool value) =>
       _store.set(allowPairedDevicesKey, value ? 'true' : 'false');
+
+  /// Whether to persist successful recognitions to the local `recognitions`
+  /// table. Default **true** (privacy doc: default on, local only). Missing,
+  /// blank, or garbage stored values fall back to true.
+  Future<bool> saveHistory() async {
+    final raw = await _store.get(saveHistoryKey);
+    if (raw == null) return true;
+    final trimmed = raw.trim().toLowerCase();
+    if (trimmed.isEmpty) return true;
+    // Explicit 'false' (case-insensitive) means false; everything else
+    // (including 'true', garbage, '1', 'yes', etc.) means true.
+    return trimmed != 'false';
+  }
+
+  Future<void> setSaveHistory(bool value) =>
+      _store.set(saveHistoryKey, value ? 'true' : 'false');
 }
