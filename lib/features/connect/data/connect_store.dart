@@ -1,8 +1,8 @@
-/// Persistence for Connect pairings and the local device id.
+/// Persistence for Connect pairings, the local device id, and host settings.
 ///
 /// Everything goes through [AppSettingsStore] (the existing key-value table);
-/// Connect does not add a drift table. Reads are forgiving: corrupt JSON is
-/// treated as "not paired" rather than crashing startup.
+/// Connect does not add a drift table. Reads are forgiving: corrupt/missing
+/// values fall back to documented defaults.
 library;
 
 import 'dart:convert';
@@ -15,6 +15,10 @@ import '../domain/connect_relay_models.dart';
 class ConnectStore {
   const ConnectStore(this._settings);
 
+  /// The underlying settings store. Exposed for features that need direct access
+  /// (e.g., IdentifySettings which shares the same key-value table).
+  AppSettingsStore get settingsStore => _settings;
+
   final AppSettingsStore _settings;
 
   static const _clientKey = 'connect.client.pairing';
@@ -22,6 +26,8 @@ class ConnectStore {
   static const _deviceIdKey = 'connect.device.id';
   static const _portKey = 'connect.host.port';
   static const _relayHostKey = 'connect.relay.host';
+  static const _shareLibraryKey = 'connect.host.shareLibrary';
+  static const _allowOfflineSavesKey = 'connect.host.allowOfflineSaves';
 
   Future<ConnectClientPairing?> loadClientPairing() async {
     final raw = await _settings.get(_clientKey);
@@ -122,6 +128,38 @@ class ConnectStore {
   }
 
   Future<void> clearRelayHostChannel() => _settings.delete(_relayHostKey);
+
+  /// Whether the host shares its library with paired devices.
+  ///
+  /// **Defaults to `true` when unset** — deliberate deviation from the spec
+  /// while the feature is tested. Blank/garbage stored values fall back to `true`.
+  Future<bool> loadShareLibrary() async {
+    final raw = await _settings.get(_shareLibraryKey);
+    if (raw == null || raw.trim().isEmpty)
+      return true; // default ON while testing
+    final v = raw.trim();
+    if (v == 'true') return true;
+    if (v == 'false') return false;
+    return true; // garbage → default
+  }
+
+  Future<void> setShareLibrary(bool value) =>
+      _settings.set(_shareLibraryKey, value ? 'true' : 'false');
+
+  /// Whether paired devices may download (save offline) files from the host.
+  ///
+  /// Defaults to `false` when unset. Blank/garbage stored values fall back to `false`.
+  Future<bool> loadAllowOfflineSaves() async {
+    final raw = await _settings.get(_allowOfflineSavesKey);
+    if (raw == null || raw.trim().isEmpty) return false;
+    final v = raw.trim();
+    if (v == 'true') return true;
+    if (v == 'false') return false;
+    return false; // garbage → default
+  }
+
+  Future<void> setAllowOfflineSaves(bool value) =>
+      _settings.set(_allowOfflineSavesKey, value ? 'true' : 'false');
 }
 
 /// 256 bits of randomness, base64url. Used for device ids and bearer tokens.

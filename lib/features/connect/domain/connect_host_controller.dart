@@ -15,10 +15,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/auth/account_gateway.dart';
 import '../../../core/auth/account_providers.dart';
 import '../../../core/db/database_provider.dart';
+import '../../identify/data/identify_settings.dart';
 import '../data/connect_providers.dart';
 import '../data/connect_store.dart';
 import '../data/connect_transport.dart';
 import '../data/media_request_router.dart';
+import '../data/recognize_service.dart';
 import 'connect_models.dart';
 import 'connect_playback_bridge.dart';
 import 'connect_protocol.dart';
@@ -204,6 +206,18 @@ class ConnectHostController extends Notifier<ConnectHostState> {
   /// run after the provider is disposed, where `ref.read` is illegal.
   MediaTokenStore _mediaTokens = MediaTokenStore();
 
+  /// Host settings loaded at start and refreshed by [reloadHostSettings].
+  /// The router re-reads these callbacks before each request so changes apply
+  /// immediately; the advertised capability in `welcome` refreshes on the next
+  /// connection (see `_sendWelcome`).
+  bool _shareLibrary = true; // default ON while testing (matches store default)
+  bool _allowOfflineSaves = false;
+  bool _identifyAllowed = false;
+
+  /// Recognize service for handling `recognize` requests. One per controller
+  /// instance, reset on stop/dispose.
+  RecognizeService? _recognizeService;
+
   @override
   ConnectHostState build() {
     _mediaTokens = ref.read(connectMediaTokenStoreProvider);
@@ -232,6 +246,8 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     }
     _mediaTokens.revokeAll();
     _sessions.clear();
+    _recognizeService?.reset();
+    _recognizeService = null;
   }
 
   /// Watches account sign-in/out so the relay can restart without touching the
@@ -310,6 +326,16 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       port = await store.loadHostPort();
       final devices = await store.loadPairedDevices();
       final hostId = await store.deviceId();
+      // Load host settings (sharing + offline saves + identify). Re-read before
+      // each media request so changes apply immediately; welcome capabilities
+      // refresh on next connection.
+      _shareLibrary = await store.loadShareLibrary();
+      _allowOfflineSaves = await store.loadAllowOfflineSaves();
+      _identifyAllowed = await IdentifySettings(
+        store.settingsStore,
+      ).allowPairedDevices();
+      // Create recognize service for this controller instance.
+      _recognizeService = ref.read(recognizeServiceProvider);
       await transport.start(port: port);
       if (!ref.mounted) {
         await transport.stop();
@@ -324,6 +350,8 @@ class ConnectHostController extends Notifier<ConnectHostState> {
           MediaRequestRouter(
             tokens: _mediaTokens,
             lookup: (id) => ref.read(databaseProvider).fetchTrackLocation(id),
+            sharingEnabled: () => _shareLibrary,
+            downloadsAllowed: () => _allowOfflineSaves,
           ).handle,
         );
       }
@@ -431,6 +459,8 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     _codeExpiresAt = null;
     _failedAttempts = 0;
     _stateSeq = 0;
+    _recognizeService?.reset();
+    _recognizeService = null;
     if (!ref.mounted) return;
     // A fresh state clears relay channel/token/error/pending but keeps the
     // host id and paired devices for the next start.
@@ -466,6 +496,20 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     state = state.copyWith(
       pairedDevices: List<ConnectPairedDevice>.unmodifiable(devices),
     );
+  }
+
+  /// Reloads host settings (share library, allow offline saves, identify) from
+  /// the store. Called when the user toggles a setting in the UI. The router
+  /// re-reads the sharing/download callbacks before each request, so media
+  /// requests immediately reflect the new values. The `welcome` capabilities
+  /// only refresh for new connections (next `hello`/`pair`).
+  Future<void> reloadHostSettings() async {
+    final store = ref.read(connectStoreProvider);
+    _shareLibrary = await store.loadShareLibrary();
+    _allowOfflineSaves = await store.loadAllowOfflineSaves();
+    _identifyAllowed = await IdentifySettings(
+      store.settingsStore,
+    ).allowPairedDevices();
   }
 
   /// Burns the current pairing code and the relay QR token; the host UI shows
@@ -764,6 +808,21 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       case final ConnectLibraryPage request:
         if (!_requireAuth(session)) return;
         await _onLibraryPage(session, request);
+      case final ConnectRecognize request:
+        if (!_requireAuth(session)) return;
+        if (_recognizeService != null) {
+          final reply = await _recognizeService!.handle(request);
+          _send(session, reply);
+        } else {
+          _send(
+            session,
+            ConnectRecognizeFailed(
+              id: request.id,
+              code: ConnectRecognizeFailed.unavailable,
+              message: 'Recognition service not available.',
+            ),
+          );
+        }
       case final ConnectPing ping:
         _send(session, ConnectPong(sentAtMs: ping.sentAtMs));
       default:
@@ -874,12 +933,22 @@ class ConnectHostController extends Notifier<ConnectHostState> {
   }
 
   void _sendWelcome(_HostSession session) {
+    // Advertise capabilities based on current settings.
+    // - `remote-library` only when sharing is ON.
+    // - `recognize` only when Identify is enabled (IdentifySettings.allowPairedDevices).
+    // Never mutate the ConnectCapabilities constants.
+    final capabilities = <String>[
+      for (final c in ConnectCapabilities.all)
+        if (c != ConnectCapabilities.remoteLibrary || _shareLibrary)
+          if (c != ConnectCapabilities.recognize || _identifyAllowed) c,
+    ];
+
     _send(
       session,
       ConnectWelcome(
         hostId: _hostId,
         hostName: _hostName(),
-        capabilities: ConnectCapabilities.all,
+        capabilities: capabilities,
         playback: _snapshot(),
       ),
     );

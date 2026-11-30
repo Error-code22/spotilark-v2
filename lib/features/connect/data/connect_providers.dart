@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/auth/account_providers.dart';
 import '../../../core/db/app_settings_store.dart';
 import '../../../core/db/database_provider.dart';
+import '../../identify/data/identify_providers.dart';
 import '../../playback/data/playback_providers.dart';
 import '../../streaming/streaming_providers.dart';
 import '../data/connect_relay.dart';
@@ -20,6 +21,7 @@ import '../data/connect_store.dart';
 import '../data/connect_transport.dart';
 import '../data/lan_connect_transport.dart';
 import '../data/playback_handler_connect_bridge.dart';
+import '../data/recognize_service.dart';
 import '../data/relay_connect_transport.dart';
 import '../domain/connect_client_controller.dart';
 import '../domain/connect_host_controller.dart';
@@ -161,6 +163,20 @@ final connectPlaybackBridgeProvider = Provider<ConnectPlaybackBridge>((ref) {
     // A delegated online play replaces the queue, so stop any progressive
     // playlist filler exactly like a local online play does.
     onBeforeHostPlay: () => ref.read(queueSessionProvider.notifier).cancel(),
+  );
+});
+
+/// Configuration for the recognize service (rate limits, timeouts, etc.).
+final recognizeConfigProvider = Provider<RecognizeConfig>((ref) {
+  return const RecognizeConfig();
+});
+
+/// Service for handling `recognize` requests. One per host controller instance.
+final recognizeServiceProvider = Provider<RecognizeService>((ref) {
+  return RecognizeService(
+    recognizer: ref.watch(identifyRecognizerProvider),
+    config: ref.watch(recognizeConfigProvider),
+    clock: ref.watch(connectClockProvider),
   );
 });
 

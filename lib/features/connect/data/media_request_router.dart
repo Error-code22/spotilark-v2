@@ -4,6 +4,7 @@
 /// the status codes in §5.3 of M12. Never logs or echoes the token.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -19,24 +20,50 @@ import 'media_stream_handler.dart';
 typedef MediaTrackLocationLookup =
     Future<({String folderPath, String fileName})?> Function(int trackId);
 
-/// Routes /media/ requests with token validation and file serving.
+/// Clock function for injectable time in tests.
+typedef Clock = DateTime Function();
+
+/// Routes /media/ requests with token validation, sharing/download gates, and rate limiting.
 class MediaRequestRouter {
   MediaRequestRouter({
     required MediaTokenStore tokens,
     required MediaTrackLocationLookup lookup,
+    required bool Function() sharingEnabled,
+    required bool Function() downloadsAllowed,
+    Clock? clock,
+    this.maxConcurrentStreams = 8,
+    this.maxRequestsPerWindow = 200,
+    this.window = const Duration(minutes: 1),
   }) : _tokens = tokens,
-       _lookup = lookup;
+       _lookup = lookup,
+       _sharingEnabled = sharingEnabled,
+       _downloadsAllowed = downloadsAllowed,
+       _clock = clock ?? DateTime.now;
 
   final MediaTokenStore _tokens;
   final MediaTrackLocationLookup _lookup;
+  final bool Function() _sharingEnabled;
+  final bool Function() _downloadsAllowed;
+  final Clock _clock;
+  final int maxConcurrentStreams;
+  final int maxRequestsPerWindow;
+  final Duration window;
+
+  // Per-peer in-flight stream count and request timestamps
+  final Map<String, int> _inFlight = <String, int>{};
+  final Map<String, List<DateTime>> _requestTimes = <String, List<DateTime>>{};
 
   /// Handles an incoming /media/ HTTP request.
   ///
   /// Path must be exactly `/media/<token>/<trackId>` (optionally with query).
   /// Any other path → 404 without touching the filesystem or database.
   /// Unknown/expired/revoked token or wrong peer → 403.
+  /// Sharing disabled → 403 for every media request.
+  /// `?download=1` with downloads off → 403.
   /// Invalid trackId, missing row, missing file → 404.
   /// Filesystem error (vanished) → 404, other → 500.
+  /// Concurrent stream cap exceeded → 429.
+  /// Request rate cap exceeded → 429.
   /// Never logs or echoes the token.
   Future<void> handle(HttpRequest request) async {
     // Path segments must be exactly ['', 'media', <token>, <trackId>]
@@ -57,6 +84,25 @@ class MediaRequestRouter {
       return;
     }
 
+    // Sharing gate: if sharing is off, reject all media requests
+    if (!_sharingEnabled()) {
+      _send403(request);
+      return;
+    }
+
+    // Download gate: if ?download=1 and downloads are off, reject
+    final download = request.uri.queryParameters['download'] == '1';
+    if (download && !_downloadsAllowed()) {
+      _send403(request);
+      return;
+    }
+
+    // Rate limiting: check request rate (rolling window) per peer
+    if (!_checkRequestRate(peerId)) {
+      _send429(request);
+      return;
+    }
+
     // Parse trackId
     final trackId = int.tryParse(trackIdStr);
     if (trackId == null || trackId <= 0) {
@@ -64,53 +110,99 @@ class MediaRequestRouter {
       return;
     }
 
-    // Lookup track location
-    final location = await _lookup(trackId);
-    if (location == null) {
-      _send404(request);
+    // Concurrent stream limit: check before lookup to avoid unnecessary work
+    if (!_acquireStreamSlot(peerId)) {
+      _send429(request);
       return;
     }
 
-    final folderPath = location.folderPath;
-    final fileName = location.fileName;
-    if (folderPath.isEmpty || fileName.isEmpty) {
-      _send404(request);
-      return;
-    }
-
-    // Build absolute file path and verify existence
-    final filePath = p.join(folderPath, fileName);
-    final file = File(filePath);
     try {
-      if (!await file.exists()) {
+      // Lookup track location
+      final location = await _lookup(trackId);
+      if (location == null) {
         _send404(request);
         return;
       }
-    } on FileSystemException {
-      // File vanished between lookup and stat
-      _send404(request);
-      return;
-    } catch (_) {
-      // Other filesystem error
-      _send500(request);
-      return;
-    }
 
-    // Serve the file
-    final download = request.uri.queryParameters['download'] == '1';
-    try {
-      await serveMedia(
-        request,
-        file: file,
-        fileName: fileName,
-        download: download,
-      );
-    } on FileSystemException {
-      // File vanished during serve
-      _send404(request);
-    } catch (_) {
-      // Other error during serve
-      _send500(request);
+      final folderPath = location.folderPath;
+      final fileName = location.fileName;
+      if (folderPath.isEmpty || fileName.isEmpty) {
+        _send404(request);
+        return;
+      }
+
+      // Build absolute file path and verify existence
+      final filePath = p.join(folderPath, fileName);
+      final file = File(filePath);
+      try {
+        if (!await file.exists()) {
+          _send404(request);
+          return;
+        }
+      } on FileSystemException {
+        // File vanished between lookup and stat
+        _send404(request);
+        return;
+      } catch (_) {
+        // Other filesystem error
+        _send500(request);
+        return;
+      }
+
+      // Serve the file
+      try {
+        await serveMedia(
+          request,
+          file: file,
+          fileName: fileName,
+          download: download,
+        );
+      } on FileSystemException {
+        // File vanished during serve
+        _send404(request);
+      } catch (_) {
+        // Other error during serve
+        _send500(request);
+      }
+    } finally {
+      _releaseStreamSlot(peerId);
+    }
+  }
+
+  /// Checks the request rate for [peerId] against the rolling window limit.
+  /// Returns true if the request is allowed, false if rate limited.
+  bool _checkRequestRate(String peerId) {
+    final now = _clock();
+    final windowStart = now.subtract(window);
+    final times = _requestTimes[peerId] ?? <DateTime>[];
+    // Remove timestamps outside the window
+    times.removeWhere((t) => t.isBefore(windowStart));
+    if (times.length >= maxRequestsPerWindow) {
+      return false;
+    }
+    times.add(now);
+    _requestTimes[peerId] = times;
+    return true;
+  }
+
+  /// Attempts to acquire a concurrent stream slot for [peerId].
+  /// Returns true if acquired, false if at capacity.
+  bool _acquireStreamSlot(String peerId) {
+    final current = _inFlight[peerId] ?? 0;
+    if (current >= maxConcurrentStreams) {
+      return false;
+    }
+    _inFlight[peerId] = current + 1;
+    return true;
+  }
+
+  /// Releases a concurrent stream slot for [peerId].
+  void _releaseStreamSlot(String peerId) {
+    final current = _inFlight[peerId] ?? 0;
+    if (current <= 1) {
+      _inFlight.remove(peerId);
+    } else {
+      _inFlight[peerId] = current - 1;
     }
   }
 
@@ -128,6 +220,16 @@ class MediaRequestRouter {
     try {
       request.response
         ..statusCode = HttpStatus.notFound
+        ..close();
+    } catch (_) {
+      // Response already committed.
+    }
+  }
+
+  void _send429(HttpRequest request) {
+    try {
+      request.response
+        ..statusCode = HttpStatus.tooManyRequests
         ..close();
     } catch (_) {
       // Response already committed.

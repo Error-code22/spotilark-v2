@@ -233,12 +233,26 @@ class _HostPanel extends ConsumerStatefulWidget {
 }
 
 class _HostPanelState extends ConsumerState<_HostPanel> {
+  bool _shareLibrary = true;
+  bool _allowOfflineSaves = false;
+  bool _settingsLoaded = false;
+
   @override
   void initState() {
     super.initState();
     Future<void>.microtask(
       () => ref.read(connectHostProvider.notifier).loadPairings(),
     );
+    Future<void>.microtask(_loadSettings);
+  }
+
+  Future<void> _loadSettings() async {
+    if (_settingsLoaded) return;
+    final store = ref.read(connectStoreProvider);
+    _shareLibrary = await store.loadShareLibrary();
+    _allowOfflineSaves = await store.loadAllowOfflineSaves();
+    _settingsLoaded = true;
+    if (mounted) setState(() {});
   }
 
   @override
@@ -396,6 +410,48 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
                   ),
                 if (state.addresses.isEmpty)
                   const Text('No LAN address found. Check Wi-Fi/Ethernet.'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          _SectionCard(
+            title: 'Remote library',
+            child: Column(
+              children: [
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  secondary: Icon(Icons.library_music_outlined, color: accent),
+                  title: const Text('Share my library'),
+                  subtitle: const Text(
+                    'Paired devices can browse and stream it on the same Wi-Fi.',
+                  ),
+                  value: _shareLibrary,
+                  onChanged: (value) async {
+                    await ref.read(connectStoreProvider).setShareLibrary(value);
+                    await controller.reloadHostSettings();
+                    if (context.mounted) setState(() => _shareLibrary = value);
+                  },
+                ),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  secondary: Icon(Icons.download_outlined, color: accent),
+                  title: const Text('Allow saving files offline'),
+                  subtitle: const Text(
+                    'Lets a paired device download files. Off is safer.',
+                  ),
+                  value: _allowOfflineSaves,
+                  onChanged: (value) async {
+                    await ref
+                        .read(connectStoreProvider)
+                        .setAllowOfflineSaves(value);
+                    await controller.reloadHostSettings();
+                    if (context.mounted) {
+                      setState(() => _allowOfflineSaves = value);
+                    }
+                  },
+                ),
               ],
             ),
           ),
