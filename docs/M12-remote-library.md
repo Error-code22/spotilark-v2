@@ -1,6 +1,9 @@
 # M12 — Remote library (stream the other device's files over the LAN)
 
-**Status: PLANNED, not started.** Design locked 2026-11-28. Build from this file; it is meant to be skimmed, not re-discussed.
+**Status: PARTLY SHIPPED (P1, P2a-P2c).** Design locked 2026-11-28. Browse,
+the host `/media/` route, grants and Android playback work; Save offline (P4),
+desktop playback and the Android host role remain. Build from this file; it is
+meant to be skimmed, not re-discussed.
 
 ---
 

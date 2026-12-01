@@ -1,6 +1,8 @@
 # M11 — Identify (recognize music: phone mic → PC → Shazam)
 
-**Status: PLANNED, not started.** Design locked 2026-11-23. Build from this
+**Status: PARTLY SHIPPED (R1-R5, host wiring, Android mic).** Design locked
+2026-11-23. The helper, recognizer, history, host gating/limits and Android
+capture work; the Identify screen and result actions remain. Build from this
 file; it is meant to be skimmed, not re-discussed.
 
 ---

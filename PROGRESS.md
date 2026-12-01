@@ -2699,5 +2699,73 @@ holding the handle. A `Process.start`/kill seam is the fix if it ever matters.
 then M11 R3/R4 (host controller wiring for `recognize`, result actions), then
 R2's Kotlin recorder. All need on-device verification.
 
+## Session 48 - M12 P2c (Android playback) and M11 R5/host/mic
+
+**Context.** Resumed after a network outage. Free agents on disjoint slices:
+recognition history, host gating/media limits/recognize, Android mic recorder,
+installer packaging and P2c playback. Baseline 747 green; 837 now. Analyzer has
+no errors or warnings (126 infos, mostly the pre-existing material deprecation).
+
+**Landed.**
+- `81acabc` **M11 R5.** Schema v11 adds `recognitions`; inserts prune to the
+  newest 100 in the same transaction, list is newest-first with an id tie-break,
+  clear resets the sequence, and `latestRecognitionForKey` supports metadata
+  reuse. `identify.saveHistory` defaults on and is local only.
+- `dd9d03a` **M12/M11 host.** Sharing is on by default while testing (deliberate
+  deviation); off means 403 for every media request. Downloads stay off and gate
+  `?download=1`. The router allows 8 concurrent streams and 200 requests per
+  rolling minute per peer. `welcome` omits `remoteLibrary`/`recognize` when the
+  matching setting is off. `RecognizeService` enforces the M11 limits, one in
+  flight, 1 per 3 s, 20 per hour and 1-to-15 minute backoff, and never echoes
+  audio. The helper resolves next to the exe, then by walking parents, then cwd.
+- `04fbf81` **Android mic.** `spotilark/identify_mic` captures PCM16 mono
+  16 kHz for at most 10 s on a worker thread, always stops/releases in `finally`,
+  requests `RECORD_AUDIO` at the tap, allows one capture at a time, and writes
+  nothing to disk. `RECORD_AUDIO` was missing from the manifest and is now
+  declared.
+- `3f5bf1c` **Installer.** Ships only `tools/shazamio_helper.py` into
+  `{app}\tools`; README documents Python 3 + user-installed shazamio.
+- `1c3ad8f` Fresh installs now create the `recognitions` index explicitly.
+- `89b2453` Analyzer cleanup (unused field, unawaited lazy recognizer, braces,
+  import).
+- `13a2779` Existing Connect widget tests kept in step with the host toggles.
+- `a1971bc` **M12 P2c.** The client stores the media grant and builds
+  `http://host:port/media/token/trackId`, refusing expired grants. An Android
+  row tap pauses the PC, builds a queue from the tapped track capped at 200 rows
+  and starts it at index 0. Remote ids are `remote:<hostId>:<trackId>` with a
+  `streamUrl` extra and no numeric `trackId`, so remote rows never write play
+  counts, history, last-played or resume points. Desktop/iOS get the Android-only
+  copy; lost connection and refused request have their own messages.
+- `dd980f7` Older media/helper tests kept compiling (required gates, unused
+  locals, library comment).
+
+**Defects caught before push.**
+- A `Table.indexes` getter is not a drift API; `createAll` ignored it, so fresh
+  databases had the table without the index while upgraded ones had it.
+- A returned `RecognitionFailure` was treated as success, so upstream failures
+  never engaged backoff.
+- P2c tests used file-relative `../../../../lib/...` imports, which break
+  libraries with their own 4-up imports; a stale 2023 expiry made `mediaUrlFor`
+  null; the queue passed the row index to `setQueueAndPlay` (clamped to the last
+  item); a `ProviderContainer` was cast to `WidgetRef`; `MediaItem` and
+  `ConnectClientPairing` imports were missing; sync callbacks were used where
+  `Future<void>` was required.
+- The new host toggles broke the existing in-memory `ConnectStore` fakes and
+  made `find.byType(SwitchListTile)` ambiguous; the Enable Connect switch now has
+  a stable key and the fakes implement the new settings without opening drift.
+- `test/media_request_router_test.dart` predated the required sharing/downloads
+  gates. PowerShell-written tests carried a UTF-8 BOM (stripped).
+
+**Known caveats.** The installer is not compiled (no `iscc`, no Release build).
+Desktop remote playback is deferred until media_kit's Range support is verified;
+Windows stays browse-only. The Android host role still needs a `content://` range
+reader. Browsing over the relay is not explicitly refused in `fetchLibraryPage`
+(audio grants are LAN-only, so playback cannot start; metadata browse can) -
+follow-up. Everything above needs on-device verification.
+
+**Next.** Save offline (M12 P4), the Identify screen and result actions, then
+ListenBrainz, ReplayGain and an Android Auto manifest check.
+
+
 
 
