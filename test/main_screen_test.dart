@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/database_provider.dart';
@@ -125,6 +126,36 @@ Future<void> _pumpHost(WidgetTester tester, AppDatabase db) async {
   );
   // initState's post-frame rescan completes against the mocked channel and
   // re-writes the seeded rows (same values — idempotent).
+  await tester.pumpAndSettle();
+}
+
+/// Pumps MainScreen inside a minimal GoRouter so navigation-dependent
+/// callbacks (Connect, Settings, Search) can be exercised.
+Future<void> _pumpHostWithRouter(WidgetTester tester, AppDatabase db) async {
+  final router = GoRouter(
+    routes: [
+      GoRoute(path: '/', builder: (_, _) => MainScreen()),
+      GoRoute(
+        path: '/settings/connect',
+        name: 'settings-connect',
+        builder: (_, _) => const Scaffold(body: Text('CONNECT PAGE')),
+      ),
+      GoRoute(
+        path: '/settings',
+        builder: (_, _) => const Scaffold(body: Text('SETTINGS PAGE')),
+      ),
+      GoRoute(
+        path: '/search',
+        builder: (_, _) => const Scaffold(body: Text('SEARCH PAGE')),
+      ),
+    ],
+  );
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: _stubs(db),
+      child: MaterialApp.router(routerConfig: router),
+    ),
+  );
   await tester.pumpAndSettle();
 }
 
@@ -317,6 +348,24 @@ void main() {
     await tester.pump(const Duration(milliseconds: 10));
     sub.cancel().ignore();
     expect(members.single.title, 'Bohemian Rhapsody');
+
+    await _closeDb(tester, db);
+  });
+
+  testWidgets('Connect icon navigates to settings-connect route', (
+    tester,
+  ) async {
+    _mockMediaStore(tester);
+    final db = await _seededDb();
+    await _pumpHostWithRouter(tester, db);
+
+    // Tap the Connect icon (cast icon with tooltip 'Connect')
+    await tester.tap(find.byTooltip('Connect'));
+    await tester.pumpAndSettle();
+
+    // Should navigate to the Connect screen
+    expect(find.text('CONNECT PAGE'), findsOneWidget);
+    expect(tester.takeException(), isNull);
 
     await _closeDb(tester, db);
   });

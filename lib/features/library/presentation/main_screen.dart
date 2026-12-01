@@ -137,6 +137,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                     _MainHeadView(
                       onSort: () => showSortSheet(context, _tabs[_index]),
                       onSearch: () => context.push('/search'),
+                      onConnect: () => context.pushNamed('settings-connect'),
                       // Lark's playlists tab adds a `+` to the shared head
                       // (Screen-Spec §3.3) → the §17.2 create dialog.
                       onAdd: _tabs[_index] == LibraryTab.playlists
@@ -223,11 +224,13 @@ class _MainHeadView extends StatelessWidget {
   const _MainHeadView({
     required this.onSort,
     required this.onSearch,
+    required this.onConnect,
     this.onAdd,
   });
 
   final VoidCallback onSort;
   final VoidCallback onSearch;
+  final VoidCallback onConnect;
   final VoidCallback? onAdd;
 
   @override
@@ -270,6 +273,11 @@ class _MainHeadView extends StatelessWidget {
             tooltip: 'Search',
             icon: const Icon(Icons.search),
             onPressed: onSearch,
+          ),
+          IconButton(
+            tooltip: 'Connect',
+            icon: const Icon(Icons.cast),
+            onPressed: onConnect,
           ),
           IconButton(
             tooltip: 'Settings',
