@@ -8,7 +8,7 @@ Re-read before discussion: `docs/M5-lyrics-design.md` (Spotilark's current lyric
 
 ## PART A — ZYX lyrics: how it works
 
-ZYX is an Expo/React Native app. Files cited are from `C:\Users\Droner-Inventer\AppData\Local\Temp\opencode\zyx-analysis\repo`.
+ZYX is an Expo/React Native app at tag v1.2.0. Its clone lives in `research/players/zyx/repo` (git-ignored); file cites below are relative to that folder.
 
 ### 1. Source order and endpoints
 

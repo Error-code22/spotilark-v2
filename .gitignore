@@ -39,3 +39,6 @@ out*.txt
 # Python helper bytecode
 __pycache__/
 *.pyc
+
+# Cloned third-party players kept for study (notes stay tracked)
+research/players/*/repo/
