@@ -109,7 +109,12 @@ void main() {
 
     setUp(() {
       fileContent = Uint8List.fromList(List.generate(1000, (i) => i % 256));
-      tempFile = File('test_temp_${DateTime.now().millisecondsSinceEpoch}.mp3');
+      // System temp, not the working tree: a crashed run used to leave an
+      // untracked test_temp_*.mp3 in the repo root.
+      tempFile = File(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}'
+        'spotilark_test_${DateTime.now().microsecondsSinceEpoch}.mp3',
+      );
       tempFile.writeAsBytesSync(fileContent);
     });
 
