@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/format.dart';
 import '../../library/presentation/widgets/library_states.dart';
+import '../../playback/data/playback_providers.dart';
 import '../data/connect_providers.dart';
 import '../domain/connect_protocol.dart';
 import 'remote_library_provider.dart';
+import 'remote_playback.dart';
 
 /// Screen for browsing a paired host's library (phone-side).
 class RemoteLibraryPage extends ConsumerStatefulWidget {
@@ -153,7 +155,7 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
           return _LibraryItemTile(
             item: item,
             accent: accent,
-            onTap: () => _showPlaybackComingSnackBar(context),
+            onTap: () => _onItemTap(index),
           );
         },
       ),
@@ -200,13 +202,66 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
     return const SizedBox.shrink();
   }
 
-  void _showPlaybackComingSnackBar(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Playback from your PC is coming next.'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+  Future<void> _onItemTap(int index) async {
+    final clientState = ref.read(connectClientProvider);
+    final clientController = ref.read(connectClientProvider.notifier);
+    final libraryState = ref.read(remoteLibraryProvider);
+
+    // Not connected — show connection lost message
+    if (!clientState.isConnected) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Lost the connection to your PC.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    // Desktop gate: only Android plays
+    final isMobile = Theme.of(context).platform == TargetPlatform.android;
+    if (!isMobile) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Playing from your PC works on Android for now.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    // Attempt remote playback
+    try {
+      final handler = ref.read(audioHandlerProvider);
+      final success = await startRemotePlayback(
+        clientController: clientController,
+        clientState: clientState,
+        rows: libraryState.items,
+        startIndex: index,
+        isMobilePlatform: true,
+        audioHandler: handler,
+      );
+
+      if (!mounted) return;
+      if (!success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Your PC refused the request. Reconnect.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Your PC refused the request. Reconnect.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 }
 

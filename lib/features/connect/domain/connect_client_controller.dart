@@ -55,6 +55,9 @@ class ConnectClientState {
     this.targetPort,
     this.route,
     this.relay,
+    this.mediaToken,
+    this.mediaExpiresAtMs = 0,
+    this.mediaHost,
   });
 
   final ConnectClientStatus status;
@@ -80,6 +83,12 @@ class ConnectClientState {
   /// saved pairing can fall back to it later.
   final ConnectRelayChannel? relay;
 
+  /// Media access grant from the host (token, expiry, host). Null when not
+  /// granted, expired, or disconnected.
+  final String? mediaToken;
+  final int mediaExpiresAtMs;
+  final String? mediaHost;
+
   bool get isConnected => status == ConnectClientStatus.connected;
   bool get isWaitingForCode => status == ConnectClientStatus.waitingForCode;
   bool get isWaitingForApproval =>
@@ -99,6 +108,23 @@ class ConnectClientState {
   bool _supports(String capability) =>
       !isConnected || ConnectCapabilities.supports(capabilities, capability);
 
+  /// Returns the media stream URL for [trackId], or null when there is no
+  /// valid grant, the grant has expired, or host/port are unknown.
+  String? mediaUrlFor(int trackId) {
+    if (mediaToken == null || mediaToken!.isEmpty) return null;
+    if (mediaExpiresAtMs <= 0) return null;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now >= mediaExpiresAtMs) return null;
+    final host = mediaHost;
+    final port = mediaPort;
+    if (host == null || host.isEmpty || port == null) return null;
+    return 'http://$host:$port/media/$mediaToken/$trackId';
+  }
+
+  /// The effective port for media streaming: the active connection's port,
+  /// or the saved pairing's port.
+  int? get mediaPort => targetPort ?? pairing?.port;
+
   ConnectClientState copyWith({
     ConnectClientStatus? status,
     String? error,
@@ -116,6 +142,10 @@ class ConnectClientState {
     bool clearRoute = false,
     ConnectRelayChannel? relay,
     bool clearRelay = false,
+    String? mediaToken,
+    int? mediaExpiresAtMs,
+    String? mediaHost,
+    bool clearMediaGrant = false,
   }) {
     return ConnectClientState(
       status: status ?? this.status,
@@ -131,6 +161,11 @@ class ConnectClientState {
       targetPort: targetPort ?? this.targetPort,
       route: clearRoute ? null : route ?? this.route,
       relay: clearRelay ? null : relay ?? this.relay,
+      mediaToken: clearMediaGrant ? null : mediaToken ?? this.mediaToken,
+      mediaExpiresAtMs: clearMediaGrant
+          ? 0
+          : mediaExpiresAtMs ?? this.mediaExpiresAtMs,
+      mediaHost: clearMediaGrant ? null : mediaHost ?? this.mediaHost,
     );
   }
 }
@@ -444,6 +479,7 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       clearError: true,
       clearRoute: true,
       clearRelay: true,
+      clearMediaGrant: true,
     );
     await _closeTransport();
 
@@ -1334,6 +1370,8 @@ class ConnectClientController extends Notifier<ConnectClientState> {
         _onResolved(resolved);
       case final ConnectLibraryPageResult result:
         _onLibraryPageResult(result);
+      case final ConnectMediaGrant grant:
+        _onMediaGrant(grant);
       case final ConnectError error:
         await _onError(error);
       case final ConnectPing ping:
@@ -1347,6 +1385,15 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     final completer = _pendingLibraryPages.remove(result.requestId);
     if (completer == null || completer.isCompleted) return;
     completer.complete(result);
+  }
+
+  void _onMediaGrant(ConnectMediaGrant grant) {
+    if (!state.isConnected) return;
+    state = state.copyWith(
+      mediaToken: grant.token,
+      mediaExpiresAtMs: grant.expiresAtMs,
+      mediaHost: _targetHost ?? state.pairing?.hostAddress,
+    );
   }
 
   Future<void> _onPairRequired(ConnectPairRequired request) async {
@@ -1439,12 +1486,17 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     _expectedHostId = null;
 
     _lastStateSeq = -1;
+    // Record the connected host/port for media URL construction.
+    final connectedHost = _targetHost ?? state.pairing?.hostAddress;
+    final connectedPort = _targetPort;
     state = state.copyWith(
       status: ConnectClientStatus.connected,
       hostName: welcome.hostName,
       capabilities: welcome.capabilities,
       playback: welcome.playback,
       clearError: true,
+      mediaHost: connectedHost,
+      targetPort: connectedPort,
     );
 
     final relay = _pendingRelay ?? state.relay;
@@ -1542,6 +1594,7 @@ class ConnectClientController extends Notifier<ConnectClientState> {
         error: error.message,
         clearRoute: true,
         clearRelay: true,
+        clearMediaGrant: true,
       );
       return;
     }
@@ -1631,6 +1684,7 @@ class ConnectClientController extends Notifier<ConnectClientState> {
         error: wasConnected
             ? 'Remote connection to ${hostName ?? 'the PC'} was lost.'
             : _relayUnreachableMessage(hostName),
+        clearMediaGrant: true,
       );
       return;
     }
@@ -1641,6 +1695,7 @@ class ConnectClientController extends Notifier<ConnectClientState> {
           ? 'Connection to ${hostName ?? 'the PC'} was lost.'
           : 'Could not reach ${_targetHost ?? 'the PC'}. Check the IP, the '
                 'port and that Connect is on.',
+      clearMediaGrant: true,
     );
   }
 
