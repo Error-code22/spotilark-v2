@@ -9,7 +9,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
 import 'media_extractor.dart';
+import 'quickjs_downloader.dart';
 import 'stream_models.dart';
 
 /// Injectable for tests; matches the subset of [Process.run] we use.
@@ -22,6 +26,7 @@ class YtDlpMediaExtractor implements MediaExtractor {
     String? cookieFile,
     this.timeout = const Duration(seconds: 60),
     ProcessRunner? runner,
+    this._quickJsDownloader,
   }) : _binary = binary ?? Platform.environment['SPOTILARK_YTDLP'] ?? 'yt-dlp',
        _cookieFile = cookieFile ?? _environmentCookieFile(),
        _runner = runner ?? Process.run;
@@ -30,6 +35,27 @@ class YtDlpMediaExtractor implements MediaExtractor {
   final String? _cookieFile;
   final Duration timeout;
   final ProcessRunner _runner;
+  final QuickJsDownloader? _quickJsDownloader;
+
+  String? _quickJsPath;
+
+  /// Downloads QuickJS on first use and returns its executable path.
+  ///
+  /// Returns null when QuickJS isn't available (download failed or downloader
+  /// not provided). yt-dlp will then fail with a clear error instead of
+  /// silently producing no audio streams.
+  Future<String?> _quickJsExecutable() async {
+    if (_quickJsPath != null) return _quickJsPath;
+    if (_quickJsDownloader == null) return null;
+    try {
+      final appData = await getApplicationSupportDirectory();
+      final toolsDir = p.join(appData.path, 'tools');
+      _quickJsPath = await _quickJsDownloader.downloadTo(toolsDir);
+      return _quickJsPath;
+    } on QuickJsDownloadException catch (_) {
+      return null;
+    }
+  }
 
   static String? _environmentCookieFile() {
     final path = Platform.environment['SPOTILARK_COOKIES'];
@@ -43,17 +69,21 @@ class YtDlpMediaExtractor implements MediaExtractor {
   /// users never pay a big download. Until then, YouTube extraction reports a
   /// clear "runtime missing" error pointing at Settings -> Tools -> YouTube
   /// engine.
-  static const _jsRuntimeArgs = <String>[];
-
   @override
   Future<MediaExtraction> extract(String videoId) async {
+    final jsArgs = <String>[];
+    final quickJsPath = await _quickJsExecutable();
+    if (quickJsPath != null) {
+      jsArgs.addAll(['--js-runtimes', 'quickjs:$quickJsPath']);
+    }
+
     final args = <String>[
       '-J',
       '--no-playlist',
       '--no-warnings',
       '--skip-download',
       if (_cookieFile != null) ...['--cookies', _cookieFile],
-      if (_jsRuntimeArgs.isNotEmpty) ..._jsRuntimeArgs,
+      if (jsArgs.isNotEmpty) ...jsArgs,
       'https://www.youtube.com/watch?v=$videoId',
     ];
 

@@ -7,6 +7,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/db/app_settings_store.dart';
@@ -14,6 +15,7 @@ import '../../core/db/database_provider.dart';
 import 'media_extractor.dart';
 import 'online_playlist.dart';
 import 'online_search.dart';
+import 'quickjs_downloader.dart';
 import 'spotify_playlist.dart';
 import 'stream_resolver.dart';
 import 'yt_dlp_binary.dart';
@@ -106,7 +108,10 @@ class YtDlpBinaryController extends Notifier<YtDlpLocation?> {
 final mediaExtractorProvider = Provider<MediaExtractor>((ref) {
   if (Platform.isAndroid) return YtExtractorMediaExtractor();
   if (_isDesktop) {
-    return YtDlpMediaExtractor(binary: ref.watch(ytDlpBinaryProvider)?.path);
+    return YtDlpMediaExtractor(
+      binary: ref.watch(ytDlpBinaryProvider)?.path,
+      quickJsDownloader: QuickJsDownloader(client: http.Client()),
+    );
   }
   throw UnsupportedError(
     'Online streaming is not supported on ${Platform.operatingSystem}.',
