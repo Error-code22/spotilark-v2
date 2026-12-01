@@ -94,6 +94,51 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('host Identify switches persist and default off', (tester) async {
+    final store = _MemoryConnectStore();
+    final transport = _WidgetHostTransport();
+    final container = _hostContainer(store, transport);
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ConnectScreen(mode: ConnectMode.host)),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('connect-enable')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+
+    final identify = find.byKey(const ValueKey('connect-identify'));
+    await tester.ensureVisible(identify);
+    await tester.pump();
+
+    // Off by default: a paired phone must not silently turn this PC into a
+    // Shazam client.
+    expect(tester.widget<SwitchListTile>(identify).value, isFalse);
+    expect(
+      await store.settingsStore.get('identify.enabled'),
+      isNot('true'),
+    );
+
+    await tester.tap(identify);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(tester.widget<SwitchListTile>(identify).value, isTrue);
+    expect(await store.settingsStore.get('identify.enabled'), 'true');
+
+    // History stays on unless the user turns it off.
+    final history = find.byKey(const ValueKey('connect-identify-history'));
+    expect(tester.widget<SwitchListTile>(history).value, isTrue);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('host shows remote access, pending phones and a relay QR', (
     tester,
   ) async {

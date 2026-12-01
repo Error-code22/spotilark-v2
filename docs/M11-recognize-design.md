@@ -334,10 +334,14 @@ instructions ("add it from the tile editor") whenever the prompt is unavailable.
 
 ## 10. Settings
 
-**Host (desktop) → Settings → Identify**
-- Allow paired devices to identify music here — **off by default**, with the warning.
-- Python path + **Check** (Ready / Not found / Error, shows version).
-- Advanced: "Keep raw helper JSON in logs" (debug only).
+**Host (desktop) → Connect → Identify card** (shown while hosting)
+- Let paired devices identify music — **off by default**, with the warning.
+- Keep recognition history — local SQLite only, **on by default**.
+- Python path + **Check** are designed but not built yet; the helper uses
+  `python` (Windows) / `python3` elsewhere.
+
+Toggling Identify re-sends `welcome` to connected phones, so the card appears
+without unpairing or reconnecting.
 
 Warning copy (both ends, shortened on the phone):
 > Audio is sent to your PC, which sends a fingerprint of it to Shazam through an

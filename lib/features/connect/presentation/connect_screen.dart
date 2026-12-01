@@ -16,6 +16,7 @@ import '../../../core/auth/account_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
 import '../data/connect_providers.dart';
+import '../../identify/data/identify_settings.dart';
 import '../domain/connect_client_controller.dart';
 import '../domain/connect_host_controller.dart';
 import '../domain/connect_models.dart';
@@ -236,6 +237,8 @@ class _HostPanel extends ConsumerStatefulWidget {
 class _HostPanelState extends ConsumerState<_HostPanel> {
   bool _shareLibrary = true;
   bool _allowOfflineSaves = false;
+  bool _allowIdentify = false;
+  bool _saveIdentifyHistory = true;
   bool _settingsLoaded = false;
 
   @override
@@ -252,6 +255,9 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
     final store = ref.read(connectStoreProvider);
     _shareLibrary = await store.loadShareLibrary();
     _allowOfflineSaves = await store.loadAllowOfflineSaves();
+    final identify = IdentifySettings(store.settingsStore);
+    _allowIdentify = await identify.allowPairedDevices();
+    _saveIdentifyHistory = await identify.saveHistory();
     _settingsLoaded = true;
     if (mounted) setState(() {});
   }
@@ -451,6 +457,56 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
                     await controller.reloadHostSettings();
                     if (context.mounted) {
                       setState(() => _allowOfflineSaves = value);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          _SectionCard(
+            title: 'Identify',
+            child: Column(
+              children: [
+                SwitchListTile(
+                  key: const ValueKey('connect-identify'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  secondary: Icon(Icons.graphic_eq, color: accent),
+                  title: const Text('Let paired devices identify music'),
+                  subtitle: const Text(
+                    'The phone records a short clip; this PC runs your own '
+                    'shazamio install on it. Off is safer.',
+                  ),
+                  value: _allowIdentify,
+                  onChanged: (value) async {
+                    final store = ref.read(connectStoreProvider);
+                    await IdentifySettings(
+                      store.settingsStore,
+                    ).setAllowPairedDevices(value);
+                    // Re-send welcome so a connected phone sees the new
+                    // capability without reconnecting.
+                    await controller.reloadHostSettings();
+                    if (context.mounted) setState(() => _allowIdentify = value);
+                  },
+                ),
+                SwitchListTile(
+                  key: const ValueKey('connect-identify-history'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  secondary: Icon(Icons.history, color: accent),
+                  title: const Text('Keep recognition history'),
+                  subtitle: const Text(
+                    'Stored in this PC\'s local database only. Audio is never saved.',
+                  ),
+                  value: _saveIdentifyHistory,
+                  onChanged: (value) async {
+                    final store = ref.read(connectStoreProvider);
+                    await IdentifySettings(
+                      store.settingsStore,
+                    ).setSaveHistory(value);
+                    if (context.mounted) {
+                      setState(() => _saveIdentifyHistory = value);
                     }
                   },
                 ),

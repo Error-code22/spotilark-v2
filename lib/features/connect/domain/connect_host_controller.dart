@@ -208,8 +208,8 @@ class ConnectHostController extends Notifier<ConnectHostState> {
 
   /// Host settings loaded at start and refreshed by [reloadHostSettings].
   /// The router re-reads these callbacks before each request so changes apply
-  /// immediately; the advertised capability in `welcome` refreshes on the next
-  /// connection (see `_sendWelcome`).
+  /// immediately; [reloadHostSettings] also re-sends `welcome` so live sessions
+  /// pick up the new capabilities.
   bool _shareLibrary = true; // default ON while testing (matches store default)
   bool _allowOfflineSaves = false;
   bool _identifyAllowed = false;
@@ -503,6 +503,10 @@ class ConnectHostController extends Notifier<ConnectHostState> {
   /// re-reads the sharing/download callbacks before each request, so media
   /// requests immediately reflect the new values. The `welcome` capabilities
   /// only refresh for new connections (next `hello`/`pair`).
+  /// Reloads the toggles the router reads before each request.
+  ///
+  /// Also re-sends `welcome` to every live session so the advertised
+  /// capabilities (sharing, Identify) change without a reconnect.
   Future<void> reloadHostSettings() async {
     final store = ref.read(connectStoreProvider);
     _shareLibrary = await store.loadShareLibrary();
@@ -510,6 +514,10 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     _identifyAllowed = await IdentifySettings(
       store.settingsStore,
     ).allowPairedDevices();
+    if (!ref.mounted) return;
+    for (final session in _sessions.values) {
+      _sendWelcome(session);
+    }
   }
 
   /// Burns the current pairing code and the relay QR token; the host UI shows
