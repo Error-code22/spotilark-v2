@@ -241,6 +241,11 @@ class ConnectClientController extends Notifier<ConnectClientState> {
   /// before `welcome`, even though both handlers await storage.
   Future<void> _frameQueue = Future<void>.value();
 
+  /// Clears [state.error] so a new error can be shown.
+  void clearError() {
+    state = state.copyWith(clearError: true);
+  }
+
   @override
   ConnectClientState build() {
     unawaited(_accountSubscription?.cancel());
@@ -622,10 +627,15 @@ class ConnectClientController extends Notifier<ConnectClientState> {
   ///
   /// Returns false if not connected, on relay, the host lacks the
   /// `play-local-track` capability, or sending fails.
-  bool playTrackOnHost({
+  /// Sends a track to the PC for playback.
+  ///
+  /// Returns true when the message was sent, false if it couldn't be sent.
+  /// The result (success or failure) arrives asynchronously via
+  /// [_onPlayTrackFailed] — listen to [state.error] for the failure message.
+  Future<bool> playTrackOnHost({
     required Map<String, dynamic> trackRef,
     String quality = 'balanced128',
-  }) {
+  }) async {
     if (!state.canPlayTrackOnHost) return false;
     final transport = _transport;
     if (transport == null) return false;
@@ -643,12 +653,11 @@ class ConnectClientController extends Notifier<ConnectClientState> {
   /// Asks the host (or client) to open a track detail page.
   ///
   /// [target] must be `'host'` (open on PC) or `'client'` (open on phone).
-  /// Returns false if not connected, on relay, the host lacks the
-  /// `open-track` capability, or sending fails.
-  bool openTrack({
+  /// Returns true when the message was sent, false if it couldn't be sent.
+  Future<bool> openTrack({
     required Map<String, dynamic> trackRef,
     required String target,
-  }) {
+  }) async {
     if (!state.canOpenTrack) return false;
     final transport = _transport;
     if (transport == null) return false;

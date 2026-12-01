@@ -388,8 +388,25 @@ class _ResultActions extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final result = this.result;
     final controller = ref.read(connectClientProvider.notifier);
     final state = ref.watch(connectClientProvider);
+
+    // Show any error from the PC (e.g., "YouTube blocked this video").
+    if (state.error != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(state.error!),
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+          );
+          ref.read(connectClientProvider.notifier).clearError();
+        }
+      });
+    }
+
     final actions = <Widget>[];
 
     // Find on YouTube — always available.
@@ -409,28 +426,57 @@ class _ResultActions extends ConsumerWidget {
       ),
     );
 
-    const SizedBox(height: 8);
+    actions.add(const SizedBox(height: 8));
 
     // Play on PC — shown when host supports play-local-track.
     // For v1 MVP: host searches YouTube for "artist title" and plays first result.
     if (state.canPlayTrackOnHost) {
       actions.add(
-        FilledButton.icon(
-          icon: const Icon(Icons.computer),
-          label: const Text('Play on PC'),
-          onPressed: () {
-            final query = '${result.artist} ${result.title}'.trim();
-            if (query.isNotEmpty) {
-              final trackRef = <String, dynamic>{
-                'kind': 'youtube-search',
-                'query': query,
-              };
-              controller.playTrackOnHost(trackRef: trackRef);
-            }
+        StatefulBuilder(
+          builder: (context, setState) {
+            bool isSending = false;
+            return FilledButton.icon(
+              icon: const Icon(Icons.computer),
+              label: isSending
+                  ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Play on PC'),
+              onPressed: isSending
+                  ? null
+                  : () async {
+                      final query =
+                          '${result.artist} ${result.title}'.trim();
+                      if (query.isEmpty) return;
+
+                      setState(() => isSending = true);
+                      final trackRef = <String, dynamic>{
+                        'kind': 'youtube-search',
+                        'query': query,
+                      };
+
+                      try {
+                        final sent =
+                            await controller.playTrackOnHost(trackRef: trackRef);
+                        if (sent && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Sent to your PC.'),
+                              backgroundColor: Colors.green,
+                            ),
+                          );
+                        }
+                      } finally {
+                        if (context.mounted) setState(() => isSending = false);
+                      }
+                    },
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(double.infinity, 48),
+              ),
+            );
           },
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(double.infinity, 48),
-          ),
         ),
       );
       actions.add(const SizedBox(height: 8));
@@ -443,12 +489,33 @@ class _ResultActions extends ConsumerWidget {
         OutlinedButton.icon(
           icon: const Icon(Icons.open_in_new),
           label: const Text('Open track on PC'),
-          onPressed: () {
+          onPressed: () async {
             final trackRef = <String, dynamic>{
               'kind': 'local',
               'id': result.matchedTrackId,
             };
-            controller.openTrack(trackRef: trackRef, target: 'host');
+
+            try {
+              final sent =
+                  await controller.openTrack(trackRef: trackRef, target: 'host');
+              if (sent && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Opening track on your PC.'),
+                    backgroundColor: Colors.green,
+                  ),
+                );
+              }
+            } catch (_) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Failed to open track on PC.'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+              }
+            }
           },
           style: OutlinedButton.styleFrom(
             minimumSize: const Size(double.infinity, 48),
