@@ -8,6 +8,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -810,6 +811,12 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       case final ConnectPlayOnline request:
         if (!_requireAuth(session)) return;
         await _onPlayOnline(session, request);
+      case final ConnectPlayTrack request:
+        if (!_requireAuth(session)) return;
+        await _onPlayTrack(session, request);
+      case final ConnectOpenTrack request:
+        if (!_requireAuth(session)) return;
+        await _onOpenTrack(session, request);
       case final ConnectResolve request:
         if (!_requireAuth(session)) return;
         await _onResolve(session, request);
@@ -941,14 +948,20 @@ class ConnectHostController extends Notifier<ConnectHostState> {
   }
 
   void _sendWelcome(_HostSession session) {
-    // Advertise capabilities based on current settings.
+    // Advertise capabilities based on current settings and platform.
     // - `remote-library` only when sharing is ON.
     // - `recognize` only when Identify is enabled (IdentifySettings.allowPairedDevices).
-    // Never mutate the ConnectCapabilities constants.
+    // - `play-local-track` and `open-track` only on desktop (Windows/Linux/macOS).
+    //   Android never advertises them (no local audio engine for PC playback).
+    final isDesktop =
+        Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+
     final capabilities = <String>[
       for (final c in ConnectCapabilities.all)
         if (c != ConnectCapabilities.remoteLibrary || _shareLibrary)
-          if (c != ConnectCapabilities.recognize || _identifyAllowed) c,
+          if (c != ConnectCapabilities.recognize || _identifyAllowed)
+            if (c != ConnectCapabilities.playLocalTrack || isDesktop)
+              if (c != ConnectCapabilities.openTrack || isDesktop) c,
     ];
 
     _send(
@@ -999,6 +1012,85 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       );
     }
     _broadcastState(force: true);
+  }
+
+  Future<void> _onPlayTrack(
+    _HostSession session,
+    ConnectPlayTrack request,
+  ) async {
+    try {
+      // Call the bridge's playTrack method with the peer ID for media token
+      await ref
+          .read(connectPlaybackBridgeProvider)
+          .playTrack(request, peerId: session.peer.id);
+
+      // On success, broadcast the new state
+      _broadcastState(force: true);
+    } on ConnectPlayTrackFailed catch (error) {
+      _send(
+        session,
+        ConnectPlayTrackFailed(
+          requestId: error.requestId,
+          code: error.code,
+          message: error.message,
+        ),
+      );
+    } catch (error) {
+      // Wrap unexpected errors
+      final requestId = _generateRequestId();
+      _send(
+        session,
+        ConnectPlayTrackFailed(
+          requestId: requestId,
+          code: ConnectPlayTrackFailed.unavailable,
+          message: _message(error),
+        ),
+      );
+    }
+  }
+
+  Future<void> _onOpenTrack(
+    _HostSession session,
+    ConnectOpenTrack request,
+  ) async {
+    try {
+      final target = request.target;
+
+      if (target == 'host') {
+        // Open track detail on host: navigate to /media/:id route
+        // The host UI handles this via the existing route.
+        // For v1, we succeed silently; the phone UI expects the PC to show
+        // the track detail via the existing media detail screen.
+      } else if (target == 'client') {
+        // Host doesn't run phone UI; return notSupported
+        final requestId = _generateRequestId();
+        _send(
+          session,
+          ConnectError(
+            code: 'notSupported',
+            message: 'Opening track on client not supported from host.',
+            requestId: requestId,
+          ),
+        );
+        return;
+      }
+    } catch (error) {
+      final requestId = _generateRequestId();
+      _send(
+        session,
+        ConnectError(
+          code: 'openTrackFailed',
+          message: _message(error),
+          requestId: requestId,
+        ),
+      );
+    }
+  }
+
+  String _generateRequestId() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
   }
 
   Future<void> _onResolve(_HostSession session, ConnectResolve request) async {

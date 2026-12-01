@@ -160,6 +160,8 @@ final connectPlaybackBridgeProvider = Provider<ConnectPlaybackBridge>((ref) {
   return PlaybackHandlerConnectBridge(
     handler: ref.watch(audioHandlerProvider),
     resolver: ref.watch(streamResolverProvider),
+    database: ref.watch(databaseProvider),
+    mediaTokens: ref.watch(connectMediaTokenStoreProvider),
     // A delegated online play replaces the queue, so stop any progressive
     // playlist filler exactly like a local online play does.
     onBeforeHostPlay: () => ref.read(queueSessionProvider.notifier).cancel(),

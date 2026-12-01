@@ -265,8 +265,8 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
   }
 }
 
-/// Individual library item row with "PC" badge.
-class _LibraryItemTile extends StatelessWidget {
+/// Individual library item row with "PC" badge and long-press menu.
+class _LibraryItemTile extends ConsumerWidget {
   const _LibraryItemTile({
     required this.item,
     required this.accent,
@@ -278,10 +278,11 @@ class _LibraryItemTile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       onTap: onTap,
+      onLongPress: () => _showContextMenu(context, ref),
       leading: Container(
         width: 48,
         height: 48,
@@ -332,6 +333,37 @@ class _LibraryItemTile extends StatelessWidget {
       trailing: Text(
         formatDurationMs(item.durationMs),
         style: Theme.of(context).textTheme.bodySmall,
+      ),
+    );
+  }
+
+  void _showContextMenu(BuildContext context, WidgetRef ref) {
+    final controller = ref.read(connectClientProvider.notifier);
+    final state = ref.read(connectClientProvider);
+
+    // Only show "Open track" on PC library rows (hide "Play on PC" since already on PC)
+    if (!state.canOpenTrack) return;
+
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.open_in_new),
+              title: const Text('Open track on PC'),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                final trackRef = <String, dynamic>{
+                  'kind': 'local',
+                  'id': item.id,
+                };
+                controller.openTrack(trackRef: trackRef, target: 'host');
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

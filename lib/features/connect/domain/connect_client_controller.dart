@@ -104,6 +104,20 @@ class ConnectClientState {
   bool get canBrowseRemoteLibrary =>
       _supports(ConnectCapabilities.remoteLibrary);
 
+  /// Whether the phone can cast any track reference to the PC.
+  ///
+  /// Requires a live LAN connection and the host advertising the
+  /// `play-local-track` capability. Mirrors [canRecognize]'s optimistic-before-
+  /// welcome behavior via [_supports].
+  bool get canPlayTrackOnHost =>
+      isConnected && !isRelay && _supports('play-local-track');
+
+  /// Whether the phone can ask the PC (or phone) to open a track detail.
+  ///
+  /// Requires a live LAN connection and the host advertising the `open-track`
+  /// capability.
+  bool get canOpenTrack => isConnected && !isRelay && _supports('open-track');
+
   /// Whether the phone can start an Identify recognition.
   ///
   /// Requires a live connection, the local (LAN) route and the host
@@ -597,6 +611,51 @@ class ConnectClientController extends Notifier<ConnectClientState> {
           durationMs: duration.inMilliseconds,
           thumbnailUrl: thumbnailUrl,
         ).toJson(),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Casts any track reference to the PC.
+  ///
+  /// Returns false if not connected, on relay, the host lacks the
+  /// `play-local-track` capability, or sending fails.
+  bool playTrackOnHost({
+    required Map<String, dynamic> trackRef,
+    String quality = 'balanced128',
+  }) {
+    if (!state.canPlayTrackOnHost) return false;
+    final transport = _transport;
+    if (transport == null) return false;
+
+    try {
+      transport.send(
+        ConnectPlayTrack(trackRef: trackRef, quality: quality).toJson(),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Asks the host (or client) to open a track detail page.
+  ///
+  /// [target] must be `'host'` (open on PC) or `'client'` (open on phone).
+  /// Returns false if not connected, on relay, the host lacks the
+  /// `open-track` capability, or sending fails.
+  bool openTrack({
+    required Map<String, dynamic> trackRef,
+    required String target,
+  }) {
+    if (!state.canOpenTrack) return false;
+    final transport = _transport;
+    if (transport == null) return false;
+
+    try {
+      transport.send(
+        ConnectOpenTrack(trackRef: trackRef, target: target).toJson(),
       );
       return true;
     } catch (_) {
@@ -1479,6 +1538,8 @@ class ConnectClientController extends Notifier<ConnectClientState> {
         _onRecognized(recognized);
       case final ConnectRecognizeFailed failed:
         _onRecognizeFailed(failed);
+      case final ConnectPlayTrackFailed failed:
+        _onPlayTrackFailed(failed);
       case final ConnectMediaGrant grant:
         _onMediaGrant(grant);
       case final ConnectError error:
@@ -1512,6 +1573,13 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     completer.complete(
       RecognitionFailure(code: failed.code, message: failed.message),
     );
+  }
+
+  void _onPlayTrackFailed(ConnectPlayTrackFailed failed) {
+    // Fire-and-forget send: no pending completer. Surface the error to the UI
+    // so it can show a snackbar/toast.
+    if (!ref.mounted) return;
+    state = state.copyWith(error: failed.message);
   }
 
   void _onLibraryPageResult(ConnectLibraryPageResult result) {

@@ -24,6 +24,8 @@ abstract final class ConnectCapabilities {
   static const identify = 'identify';
   static const recognize = 'recognize';
   static const remoteLibrary = 'remote-library';
+  static const playLocalTrack = 'play-local-track';
+  static const openTrack = 'open-track';
 
   /// All capabilities known to this build.
   static const all = <String>[
@@ -33,6 +35,8 @@ abstract final class ConnectCapabilities {
     identify,
     recognize,
     remoteLibrary,
+    playLocalTrack,
+    openTrack,
   ];
 
   /// The three capabilities every v1 build understands. Used as the fallback
@@ -90,6 +94,8 @@ sealed class ConnectMessage {
         ConnectWelcome.typeName => ConnectWelcome.fromPayload(payload),
         ConnectCommand.typeName => ConnectCommand.fromPayload(payload),
         ConnectPlayOnline.typeName => ConnectPlayOnline.fromPayload(payload),
+        ConnectPlayTrack.typeName => ConnectPlayTrack.fromPayload(payload),
+        ConnectOpenTrack.typeName => ConnectOpenTrack.fromPayload(payload),
         ConnectState.typeName => ConnectState.fromPayload(payload),
         ConnectResolve.typeName => ConnectResolve.fromPayload(payload),
         ConnectResolved.typeName => ConnectResolved.fromPayload(payload),
@@ -102,6 +108,9 @@ sealed class ConnectMessage {
         ConnectRecognize.typeName => ConnectRecognize.fromPayload(payload),
         ConnectRecognized.typeName => ConnectRecognized.fromPayload(payload),
         ConnectRecognizeFailed.typeName => ConnectRecognizeFailed.fromPayload(
+          payload,
+        ),
+        ConnectPlayTrackFailed.typeName => ConnectPlayTrackFailed.fromPayload(
           payload,
         ),
         ConnectMediaGrant.typeName => ConnectMediaGrant.fromPayload(payload),
@@ -419,6 +428,77 @@ class ConnectPlayOnline extends ConnectMessage {
       durationMs: _int(json, 'durationMs', 0),
       thumbnailUrl: json['thumbnailUrl'] as String?,
     );
+  }
+}
+
+/// Client → host: play a track on the host from any source.
+///
+/// [trackRef] is a JSON map identifying the track. Supported kinds:
+/// - `local`: `id` = host library track id (int). Host resolves via drift DB →
+///   `/media/<token>/<id>` URL.
+/// - `youtube`: `id` = YouTube videoId. Host uses existing yt-dlp path.
+/// - `spotify`: `id` = Spotify track id. Returns notSupported for v1.
+/// - `url`: `id` = direct HTTP audio URL.
+class ConnectPlayTrack extends ConnectMessage {
+  const ConnectPlayTrack({
+    required this.trackRef,
+    this.quality = 'balanced128',
+  });
+
+  static const typeName = 'playTrack';
+
+  final Map<String, dynamic> trackRef;
+  final String quality;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'trackRef': trackRef,
+    'quality': quality,
+  };
+
+  factory ConnectPlayTrack.fromPayload(Map<String, dynamic> json) {
+    final trackRefRaw = json['trackRef'];
+    final trackRef = trackRefRaw is Map
+        ? trackRefRaw.cast<String, dynamic>()
+        : <String, dynamic>{};
+    return ConnectPlayTrack(
+      trackRef: trackRef,
+      quality: json['quality'] as String? ?? 'balanced128',
+    );
+  }
+}
+
+/// Bidirectional: open a track detail page on the target device.
+///
+/// - Phone → host: open track detail on PC (`trackRef` identifies PC library track).
+/// - Host → phone: open track detail on phone (`trackRef` identifies phone library track).
+class ConnectOpenTrack extends ConnectMessage {
+  const ConnectOpenTrack({
+    required this.trackRef,
+    required this.target, // 'host' | 'client'
+  });
+
+  static const typeName = 'openTrack';
+
+  final Map<String, dynamic> trackRef;
+  final String target;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {'trackRef': trackRef, 'target': target};
+
+  factory ConnectOpenTrack.fromPayload(Map<String, dynamic> json) {
+    final trackRefRaw = json['trackRef'];
+    final trackRef = trackRefRaw is Map
+        ? trackRefRaw.cast<String, dynamic>()
+        : <String, dynamic>{};
+    final target = json['target'] as String? ?? 'host';
+    return ConnectOpenTrack(trackRef: trackRef, target: target);
   }
 }
 
@@ -858,6 +938,44 @@ class ConnectRecognizeFailed extends ConnectMessage {
     return ConnectRecognizeFailed(
       id: _lenientString(json['id']),
       code: _lenientString(json['code'], 'upstream'),
+      message: _lenientString(json['message']),
+    );
+  }
+}
+
+/// Host → client: playTrack request failed.
+class ConnectPlayTrackFailed extends ConnectMessage {
+  const ConnectPlayTrackFailed({
+    required this.requestId,
+    required this.code,
+    this.message = '',
+  });
+
+  static const typeName = 'playTrackFailed';
+
+  /// Failure codes.
+  static const notSupported = 'notSupported';
+  static const notFound = 'notFound';
+  static const unavailable = 'unavailable';
+
+  final String requestId;
+  final String code;
+  final String message;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'requestId': requestId,
+    'code': code,
+    'message': message,
+  };
+
+  factory ConnectPlayTrackFailed.fromPayload(Map<String, dynamic> json) {
+    return ConnectPlayTrackFailed(
+      requestId: _lenientString(json['requestId']),
+      code: _lenientString(json['code'], 'unavailable'),
       message: _lenientString(json['message']),
     );
   }

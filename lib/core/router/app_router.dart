@@ -16,6 +16,7 @@ import '../../features/library/presentation/smart_tracks_screen.dart';
 import '../../features/library/presentation/video_folders_screen.dart';
 import '../../features/downloads/presentation/downloads_screen.dart';
 import '../../features/identify/presentation/identify_page.dart';
+import '../../features/identify/presentation/track_detail_page.dart';
 import '../../features/search/presentation/search_screen.dart';
 import '../../features/settings/presentation/about_screen.dart';
 import '../../features/settings/presentation/hidden_files_screen.dart';
@@ -158,6 +159,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/identify',
         name: IdentifyPage.routeName,
         builder: (_, _) => const IdentifyPage(),
+      ),
+      // M11 — Phone track detail page (from remote library or identify match).
+      GoRoute(
+        path: '/track/:id',
+        name: 'track',
+        builder: (_, state) => TrackDetailPage(
+          trackId: int.tryParse(state.pathParameters['id'] ?? '') ?? -1,
+        ),
       ),
       GoRoute(
         path: '/settings',

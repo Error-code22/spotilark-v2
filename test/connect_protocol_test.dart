@@ -317,7 +317,15 @@ void main() {
         ConnectCapabilities.all,
         contains(ConnectCapabilities.remoteLibrary),
       );
-      expect(ConnectCapabilities.all.length, 6);
+      expect(ConnectCapabilities.all.length, 8);
+      expect(
+        ConnectCapabilities.all,
+        contains(ConnectCapabilities.playLocalTrack),
+      );
+      expect(
+        ConnectCapabilities.all,
+        contains(ConnectCapabilities.openTrack),
+      );
     });
 
     test('unknown capability strings from newer peer are preserved', () {

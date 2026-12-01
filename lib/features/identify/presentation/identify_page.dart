@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/db/database_provider.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../connect/data/connect_providers.dart';
 import '../data/identify_flow.dart';
 import '../data/identify_providers.dart';
 import '../data/recognition_history.dart';
@@ -380,13 +381,15 @@ class _ResultCard extends StatelessWidget {
 }
 
 /// Action buttons for a successful recognition.
-class _ResultActions extends StatelessWidget {
+class _ResultActions extends ConsumerWidget {
   const _ResultActions({required this.result});
 
   final RecognitionSuccess result;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final controller = ref.read(connectClientProvider.notifier);
+    final state = ref.watch(connectClientProvider);
     final actions = <Widget>[];
 
     // Find on YouTube — always available.
@@ -406,9 +409,53 @@ class _ResultActions extends StatelessWidget {
       ),
     );
 
-    // Play on PC and Open track are intentionally absent today: playOnHost only
-    // accepts a YouTube videoId, and matchedTrackId is the *host's* library id,
-    // so it cannot address a track in this phone's own database.
+    const SizedBox(height: 8);
+
+    // Play on PC — shown when host supports play-local-track.
+    // For v1 MVP: host searches YouTube for "artist title" and plays first result.
+    if (state.canPlayTrackOnHost) {
+      actions.add(
+        FilledButton.icon(
+          icon: const Icon(Icons.computer),
+          label: const Text('Play on PC'),
+          onPressed: () {
+            final query = '${result.artist} ${result.title}'.trim();
+            if (query.isNotEmpty) {
+              final trackRef = <String, dynamic>{
+                'kind': 'youtube-search',
+                'query': query,
+              };
+              controller.playTrackOnHost(trackRef: trackRef);
+            }
+          },
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(double.infinity, 48),
+          ),
+        ),
+      );
+      actions.add(const SizedBox(height: 8));
+    }
+
+    // Open track — shown when matchedTrackId exists and host supports open-track.
+    // Sends openTrack with trackRef: {kind: 'local', id: matchedTrackId}, target: 'host'
+    if (result.matchedTrackId != null && state.canOpenTrack) {
+      actions.add(
+        OutlinedButton.icon(
+          icon: const Icon(Icons.open_in_new),
+          label: const Text('Open track on PC'),
+          onPressed: () {
+            final trackRef = <String, dynamic>{
+              'kind': 'local',
+              'id': result.matchedTrackId,
+            };
+            controller.openTrack(trackRef: trackRef, target: 'host');
+          },
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(double.infinity, 48),
+          ),
+        ),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

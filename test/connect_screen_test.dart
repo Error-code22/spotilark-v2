@@ -1076,6 +1076,13 @@ class _FakeBridge implements ConnectPlaybackBridge {
   Future<void> playOnline(ConnectPlayOnline request) async {}
 
   @override
+  Future<String> playTrack(
+    ConnectPlayTrack request, {
+    required String peerId,
+  }) async =>
+      'request-id';
+
+  @override
   Future<ConnectMediaResolution> resolve(ConnectResolve request) async {
     return ConnectMediaResolution(
       videoId: request.videoId,

@@ -5,9 +5,12 @@
 /// notification/lock-screen state stays consistent.
 library;
 
+import 'dart:math';
+
 import 'package:audio_service/audio_service.dart';
 
 import '../../../core/audio/audio_handler.dart';
+import '../../../core/db/app_database.dart';
 import '../../streaming/online_playback.dart';
 import '../../streaming/online_search.dart';
 import '../../streaming/stream_models.dart';
@@ -15,16 +18,21 @@ import '../../streaming/stream_resolver.dart';
 import '../domain/connect_models.dart';
 import '../domain/connect_playback_bridge.dart';
 import '../domain/connect_protocol.dart';
+import '../domain/media_access.dart';
 
 class PlaybackHandlerConnectBridge implements ConnectPlaybackBridge {
   PlaybackHandlerConnectBridge({
     required this.handler,
     required this.resolver,
+    required this.database,
+    required this.mediaTokens,
     this.onBeforeHostPlay,
   });
 
   final PlaybackHandler handler;
   final StreamResolver resolver;
+  final AppDatabase database;
+  final MediaTokenStore mediaTokens;
 
   /// Called before a delegated online play starts. Used to invalidate the
   /// progressive playlist filler, exactly like a local online play.
@@ -96,6 +104,39 @@ class PlaybackHandlerConnectBridge implements ConnectPlaybackBridge {
   }
 
   @override
+  Future<String> playTrack(
+    ConnectPlayTrack request, {
+    required String peerId,
+  }) async {
+    final requestId = _generateRequestId();
+    final trackRef = request.trackRef;
+    final kind = trackRef['kind'] as String? ?? '';
+    final quality = _audioQuality(request.quality);
+
+    switch (kind) {
+      case 'local':
+        await _playLocalTrack(requestId, trackRef, peerId);
+      case 'youtube':
+        await _playYouTubeTrack(requestId, trackRef, quality);
+      case 'spotify':
+        throw ConnectPlayTrackFailed(
+          requestId: requestId,
+          code: ConnectPlayTrackFailed.notSupported,
+          message: 'Spotify import not yet supported on PC.',
+        );
+      case 'url':
+        await _playUrlTrack(requestId, trackRef);
+      default:
+        throw ConnectPlayTrackFailed(
+          requestId: requestId,
+          code: ConnectPlayTrackFailed.notSupported,
+          message: 'Unknown track kind: $kind',
+        );
+    }
+    return requestId;
+  }
+
+  @override
   Future<ConnectMediaResolution> resolve(ConnectResolve request) async {
     final videoId = normalizeVideoId(request.videoId);
     final resolved = await resolver.resolveAudio(
@@ -116,6 +157,164 @@ class PlaybackHandlerConnectBridge implements ConnectPlaybackBridge {
       durationMs: extraction.duration.inMilliseconds,
       thumbnailUrl: extraction.thumbnailUrl,
     );
+  }
+
+  Future<void> _playLocalTrack(
+    String requestId,
+    Map<String, dynamic> trackRef,
+    String peerId,
+  ) async {
+    final id = trackRef['id'];
+    final trackId = switch (id) {
+      final int i => i,
+      final String s => int.tryParse(s),
+      final num n => n.toInt(),
+      _ => null,
+    };
+    if (trackId == null || trackId <= 0) {
+      throw ConnectPlayTrackFailed(
+        requestId: requestId,
+        code: ConnectPlayTrackFailed.notFound,
+        message: 'Invalid local track id.',
+      );
+    }
+
+    // Look up track location in host database
+    final location = await database.fetchTrackLocation(trackId);
+    if (location == null) {
+      throw ConnectPlayTrackFailed(
+        requestId: requestId,
+        code: ConnectPlayTrackFailed.notFound,
+        message: 'Track not found in library.',
+      );
+    }
+
+    // Get the media token for this peer
+    final grant = mediaTokens.grantForPeer(peerId);
+    if (grant == null) {
+      throw ConnectPlayTrackFailed(
+        requestId: requestId,
+        code: ConnectPlayTrackFailed.unavailable,
+        message: 'Media access not granted for this peer.',
+      );
+    }
+
+    // Build media URL: /media/<token>/<trackId>
+    final mediaUrl = '/media/${grant.token}/$trackId';
+
+    final item = MediaItem(
+      id: 'local:$trackId',
+      title: trackRef['title'] as String? ?? 'Unknown',
+      artist: trackRef['artist'] as String? ?? '',
+      album: trackRef['album'] as String? ?? '',
+      duration: Duration(milliseconds: trackRef['durationMs'] as int? ?? 0),
+      artUri: trackRef['artworkUrl'] != null
+          ? Uri.tryParse(trackRef['artworkUrl'] as String)
+          : null,
+      extras: <String, dynamic>{
+        'source': 'local',
+        'trackId': trackId,
+        'streamUrl': mediaUrl,
+        'folderPath': location.folderPath,
+        'fileName': location.fileName,
+      },
+    );
+
+    await handler.setShuffleMode(AudioServiceShuffleMode.none);
+    await handler.setQueueAndPlay([item]);
+  }
+
+  Future<void> _playYouTubeTrack(
+    String requestId,
+    Map<String, dynamic> trackRef,
+    AudioQuality quality,
+  ) async {
+    final videoId = trackRef['id'] as String? ?? '';
+    if (videoId.isEmpty) {
+      throw ConnectPlayTrackFailed(
+        requestId: requestId,
+        code: ConnectPlayTrackFailed.notFound,
+        message: 'Missing YouTube videoId.',
+      );
+    }
+
+    try {
+      final item = await onlineMediaItemFor(
+        resolver,
+        videoId,
+        hint: OnlineTrack(
+          videoId: videoId,
+          title: trackRef['title'] as String? ?? '',
+          uploader: trackRef['artist'] as String? ?? '',
+          duration: Duration(milliseconds: trackRef['durationMs'] as int? ?? 0),
+          thumbnailUrl: trackRef['thumbnailUrl'] as String?,
+        ),
+        quality: quality,
+      );
+      await handler.setShuffleMode(AudioServiceShuffleMode.none);
+      await handler.setQueueAndPlay([item]);
+    } on StreamResolutionException catch (e) {
+      throw ConnectPlayTrackFailed(
+        requestId: requestId,
+        code: ConnectPlayTrackFailed.unavailable,
+        message: 'Could not resolve YouTube track: $e',
+      );
+    }
+  }
+
+  Future<void> _playUrlTrack(
+    String requestId,
+    Map<String, dynamic> trackRef,
+  ) async {
+    final url = trackRef['id'] as String? ?? '';
+    if (url.isEmpty) {
+      throw ConnectPlayTrackFailed(
+        requestId: requestId,
+        code: ConnectPlayTrackFailed.notFound,
+        message: 'Missing direct URL.',
+      );
+    }
+
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        !uri.hasScheme ||
+        (uri.scheme != 'http' && uri.scheme != 'https')) {
+      throw ConnectPlayTrackFailed(
+        requestId: requestId,
+        code: ConnectPlayTrackFailed.notSupported,
+        message: 'Invalid URL scheme. Only http/https supported.',
+      );
+    }
+
+    final item = MediaItem(
+      id: 'url:${_hashUrl(url)}',
+      title: trackRef['title'] as String? ?? 'Stream',
+      artist: trackRef['artist'] as String? ?? '',
+      album: trackRef['album'] as String? ?? '',
+      duration: Duration(milliseconds: trackRef['durationMs'] as int? ?? 0),
+      artUri: trackRef['artworkUrl'] != null
+          ? Uri.tryParse(trackRef['artworkUrl'] as String)
+          : null,
+      extras: <String, dynamic>{'source': 'url', 'streamUrl': url},
+    );
+
+    await handler.setShuffleMode(AudioServiceShuffleMode.none);
+    await handler.setQueueAndPlay([item]);
+  }
+
+  static String _generateRequestId() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  static String _hashUrl(String url) {
+    // Simple hash for ID generation
+    int hash = 0;
+    for (final codeUnit in url.codeUnits) {
+      hash = (hash * 31 + codeUnit) & 0x7fffffff;
+    }
+    return hash.toRadixString(16);
   }
 
   static AudioQuality _audioQuality(String name) {

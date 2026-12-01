@@ -165,6 +165,13 @@ class _FakeBridge implements ConnectPlaybackBridge {
   }
 
   @override
+  Future<String> playTrack(
+    ConnectPlayTrack request, {
+    required String peerId,
+  }) async =>
+      'request-id';
+
+  @override
   Future<ConnectMediaResolution> resolve(ConnectResolve request) async {
     resolves.add(request);
     return const ConnectMediaResolution(

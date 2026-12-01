@@ -118,6 +118,14 @@ class MediaTokenStore {
     return null;
   }
 
+  /// Returns the grant for [peerId], or null if none exists or it has expired.
+  MediaGrant? grantForPeer(String peerId) {
+    final grant = _grantsByPeer[peerId];
+    if (grant == null) return null;
+    if (grant.expiresAtMs < _now().millisecondsSinceEpoch) return null;
+    return grant;
+  }
+
   /// Revokes all grants for all peers.
   void revokeAll() {
     _grantsByPeer.clear();
