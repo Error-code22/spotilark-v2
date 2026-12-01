@@ -22,6 +22,7 @@ import '../data/connect_store.dart';
 import '../data/connect_transport.dart';
 import '../data/media_request_router.dart';
 import '../data/recognize_service.dart';
+import '../../streaming/streaming_providers.dart';
 import 'connect_models.dart';
 import 'connect_playback_bridge.dart';
 import 'connect_protocol.dart';
@@ -1019,6 +1020,44 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     ConnectPlayTrack request,
   ) async {
     try {
+      final trackRef = request.trackRef;
+      final kind = trackRef['kind'] as String? ?? '';
+
+      // youtube-search: host searches YouTube and plays the first result.
+      if (kind == 'youtube-search') {
+        final query = trackRef['query'] as String? ?? '';
+        if (query.isEmpty) {
+          throw ConnectPlayTrackFailed(
+            requestId: _generateRequestId(),
+            code: ConnectPlayTrackFailed.notFound,
+            message: 'Empty search query.',
+          );
+        }
+        final search = ref.read(onlineSearchProvider);
+        final results = await search.search(query);
+        if (results.isEmpty) {
+          throw ConnectPlayTrackFailed(
+            requestId: _generateRequestId(),
+            code: ConnectPlayTrackFailed.notFound,
+            message: 'No YouTube results for "$query".',
+          );
+        }
+        final first = results.first;
+        await ref
+            .read(connectPlaybackBridgeProvider)
+            .playOnline(
+              ConnectPlayOnline(
+                videoId: first.videoId,
+                title: first.title,
+                uploader: first.uploader,
+                durationMs: first.duration.inMilliseconds,
+                thumbnailUrl: first.thumbnailUrl,
+              ),
+            );
+        _broadcastState(force: true);
+        return;
+      }
+
       // Call the bridge's playTrack method with the peer ID for media token
       await ref
           .read(connectPlaybackBridgeProvider)
