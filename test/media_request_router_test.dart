@@ -42,6 +42,8 @@ void main() {
 
       router = MediaRequestRouter(
         tokens: tokenStore,
+        sharingEnabled: () => true,
+        downloadsAllowed: () => true,
         lookup: (id) async {
           if (id == 123) {
             return (folderPath: tempDir.path, fileName: 'test_track.mp3');

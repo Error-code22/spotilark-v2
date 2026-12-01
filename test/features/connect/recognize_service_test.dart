@@ -1,4 +1,5 @@
 /// Tests for RecognizeService with FakeRecognizer and injected clock.
+library;
 
 import 'dart:async';
 import 'dart:convert';

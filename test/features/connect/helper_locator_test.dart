@@ -11,13 +11,9 @@ import 'package:spotilark/features/connect/data/helper_locator.dart';
 void main() {
   group('resolveHelperScript', () {
     late Directory tempDir;
-    late String originalExe;
-    late String originalCwd;
 
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('spotilark_helper_test_');
-      originalExe = Platform.resolvedExecutable;
-      originalCwd = Directory.current.path;
     });
 
     tearDown(() async {

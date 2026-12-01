@@ -6,7 +6,6 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/features/connect/data/media_request_router.dart';
 import 'package:spotilark/features/connect/domain/media_access.dart';
 
