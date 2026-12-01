@@ -2766,6 +2766,65 @@ follow-up. Everything above needs on-device verification.
 **Next.** Save offline (M12 P4), the Identify screen and result actions, then
 ListenBrainz, ReplayGain and an Android Auto manifest check.
 
+---
+
+## Session 49 - M11 Identify: phone client, flow and screen
+
+**Context.** Continues Session 48. The free 550B agent drafted the client, flow
+and UI on disjoint slices; every slice was reviewed, tested and corrected here
+before it landed. Baseline 837 green; **892 now**. Analyzer has no errors or
+warnings (140 infos, mostly the pre-existing `material.dart` deprecation).
+
+**Landed.**
+- `9730765` **Client + flow.** `recognize()` gates on `isConnected && !isRelay`
+  and the host's `recognize` capability, sends base64 **raw PCM**, correlates
+  the reply by a per-request id, times out at 20 s, and completes pending work
+  as an unavailable failure when the link is lost or the provider is disposed.
+  `IdentifyFlow` is one-shot: idle -> recording -> sending -> done/error, 10 s
+  cap, elapsed ticker, history saved only when `identify.saveHistory` is on.
+- **Docs (this commit).** `M11-recognize-design.md` now describes the shipped
+  UI and the two deferred actions; `FEATURE-MATRIX.md` and `PLAN.md` M11 rows
+  say MVP shipped, on-device unverified.
+- **Screen.** `features/identify/presentation/identify_page.dart` with idle,
+  recording (elapsed `Xs / 10s` + progress + Cancel), sending, done (result card
+  with artwork fallback, album when present, "NN% match", Find on YouTube) and
+  error (`state.error` verbatim + Try again), plus "Recently heard" (last 20,
+  detail dialog, Clear with confirm) reloaded on each done.
+- **Entry.** Connect screen card shown only when `canRecognize`, below Remote
+  library: `Icons.graphic_eq` + "Identify a song". Route `/identify`
+  (`IdentifyPage.routeName`) registered in `app_router.dart`.
+
+**Defects caught in review (each would have shipped broken).**
+- The agent sent **WAV-wrapped** audio while the PC's recognizer also writes a
+  header -> double header, recognition always fails. Now raw PCM.
+- `disconnect()` cancelled the transport listeners before failing pending
+  requests, so an Identify hung until its 20 s timeout. Explicit disconnect now
+  fails the pending maps itself via `_failPendingOnClose()`.
+- Cancel during recording could let the stale capture write state over a new
+  run. A run token discards stale captures and replies; the mic stays held until
+  the platform call returns so a second capture cannot open early.
+- History was fire-and-forget, so an insert could outlive the DB in tests and
+  errors vanished. Now awaited and best-effort; the result card still shows.
+- The UI shipped **"Open track"** using `matchedTrackId`, which is the *PC's*
+  library id - tapping it opened a wrong/nonexistent phone track. Removed.
+- "Listen again" called `reset()` instead of `start()` -> nothing happened.
+- Unused `clientState` plumbing, unused imports and `separatorBuilder: (_, __)`
+  cleaned up; the flow now reads `controller.canRecognize` (mirror of state)
+  instead of reaching into `state`.
+
+**Tests.** 15 client + 21 flow + 15 page + 6 entry tests. Full suite **892
+passed**. Known flake unchanged: `connect_transport_test.dart` (LAN errno 10013)
+passes on retry.
+
+**Status.** Everything Identify needs is committed and pushed. **Needs the
+morning device pass:** pair, tap Identify, check the 10 s capture, the result
+card, Find on YouTube, history writes when the setting is on, relay refusal and
+the mic-denied copy.
+
+**Next.** After the device results: fix any defect it finds, then Save offline
+(M12 P4), then the two deferred result actions if the host API is worth adding.
+
+
 
 
 

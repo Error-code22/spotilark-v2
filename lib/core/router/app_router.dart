@@ -15,6 +15,7 @@ import '../../features/library/presentation/playlist_detail_screen.dart';
 import '../../features/library/presentation/smart_tracks_screen.dart';
 import '../../features/library/presentation/video_folders_screen.dart';
 import '../../features/downloads/presentation/downloads_screen.dart';
+import '../../features/identify/presentation/identify_page.dart';
 import '../../features/search/presentation/search_screen.dart';
 import '../../features/settings/presentation/about_screen.dart';
 import '../../features/settings/presentation/hidden_files_screen.dart';
@@ -151,6 +152,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         // `?q=` turns the screen into a targeted search ("More from <artist>").
         builder: (_, state) =>
             SearchScreen(initialQuery: state.uri.queryParameters['q'] ?? ''),
+      ),
+      // M11 — Identify: record a clip on the phone, ask the paired PC.
+      GoRoute(
+        path: '/identify',
+        name: IdentifyPage.routeName,
+        builder: (_, _) => const IdentifyPage(),
       ),
       GoRoute(
         path: '/settings',

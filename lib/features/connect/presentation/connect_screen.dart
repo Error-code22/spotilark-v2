@@ -25,6 +25,7 @@ import 'connect_qr_image.dart';
 import 'connect_qr_scanner.dart';
 import 'connect_sign_in.dart';
 import 'remote_library_page.dart';
+import '../../identify/presentation/identify_page.dart';
 
 enum ConnectMode { auto, host, client }
 
@@ -1183,6 +1184,7 @@ class _ConnectedCard extends ConsumerWidget {
           ),
         ],
         const SizedBox(height: 16),
+        _IdentifyEntry(),
         Row(
           children: [
             Expanded(
@@ -1327,6 +1329,35 @@ class _ErrorCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Identify entry card — shown only when the connected host supports recognition.
+class _IdentifyEntry extends ConsumerWidget {
+  const _IdentifyEntry();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(connectClientProvider);
+    if (!state.canRecognize) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 16),
+        _SectionCard(
+          title: 'Identify',
+          child: FilledButton.icon(
+            icon: const Icon(Icons.graphic_eq),
+            label: const Text('Identify a song'),
+            onPressed: () => context.pushNamed(IdentifyPage.routeName),
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

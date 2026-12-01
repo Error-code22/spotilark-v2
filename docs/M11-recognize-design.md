@@ -1,9 +1,11 @@
 # M11 — Identify (recognize music: phone mic → PC → Shazam)
 
-**Status: PARTLY SHIPPED (R1-R5, host wiring, Android mic).** Design locked
-2026-11-23. The helper, recognizer, history, host gating/limits and Android
-capture work; the Identify screen and result actions remain. Build from this
-file; it is meant to be skimmed, not re-discussed.
+**Status: SHIPPED (MVP, on-device unverified).** Design locked 2026-11-23.
+Helper, recognizer, history, host gating/limits, Android capture, phone client,
+flow and screen are all in. **Two result actions are deferred:** "Play on PC"
+(the host API only resumes its own queue) and "Open track" (the match carries
+the *PC's* library id, not the phone's). Everything else is implemented;
+on-device verification is the only gate left.
 
 ---
 
@@ -245,19 +247,30 @@ insert.
 
 ## 8. UI flow
 
-Entry: **Connect screen** → "Identify" button (hold to record), plus a player
-overflow item. Held → level meter + elapsed seconds; release → send.
+Entry: **Connect screen** → "Identify a song" card, shown only while the
+connected host advertises `recognize` and the route is LAN (not relay).
 
 ```
-idle → recording (≤10 s, release or cap) → sending → recognizing (≤20 s)
-     → found | lowScore | noMatch | error
+idle → recording (one tap, 10 s cap, no early release) → sending
+     → done (success card) | error
 ```
 
-Result card: artwork, title, artist, score hint, actions —
-**Play on PC** (existing `playOnHost`), **Add to queue**, **Find on YouTube**
-(existing online search / `resolveDelegate`), or **Open track** when
-`matchedTrackId` resolves. Below the card: "Recently heard" (last 20, tap →
-detail, swipe → delete row).
+One-shot by design: no auto-retry, no background listening. Cancel returns to
+idle at once; a run token discards a stale capture or reply.
+
+Result card: artwork, title, artist, album when present, "NN% match" when the
+score is above zero, and **Find on YouTube** (pre-fills the online search).
+
+Deferred, both needing host-side work:
+- **Play on PC** — `playOnHost` only takes a YouTube `videoId`; there is no host
+  call that plays a resolved local track.
+- **Open track** — `matchedTrackId` is the *PC's* library id, so it cannot
+  address a row in the phone's database.
+
+Below the card: "Recently heard" (last 20, newest first, tap → detail dialog).
+History is local and saved only while `identify.saveHistory` is on. There is a
+single **Clear** action with a confirm dialog; per-row swipe delete is not
+implemented (the DB has `clearRecognitions()` but no per-row delete).
 
 ### 8.1 Quick Settings tile (the Wi-Fi / Bluetooth / airplane row)
 

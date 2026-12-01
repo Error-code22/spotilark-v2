@@ -290,8 +290,10 @@ Cloud sync (Supabase) · auth + profiles · uploads · YouTube (Railway proxy) �
 3–10 s, the paired PC runs user-installed `shazamio` on it, and the match comes
 back as a card. Opt-in on both ends, LAN-only, never bundled, audio never stored.
 Not part of v1. (Named *Identify*, not "Listen" — §4.1b already listens to the
-song for lyrics.) Partly built: helper, recognizer, history, host gating and
-Android capture are in; the Identify screen and result actions are not.
+song for lyrics.) **MVP shipped and on-device unverified:** helper, recognizer,
+history, host gating/limits, Android capture, phone client, one-shot flow and
+the Identify screen are in. "Play on PC" and "Open track" are deferred because
+both need a host-side API that does not exist yet.
 
 **Remote library** (added 2026-11-28) is the second Connect feature, designed in
 [`docs/M12-remote-library.md`](docs/M12-remote-library.md): a paired device
@@ -372,7 +374,7 @@ Each milestone is **demoable on your phone**. Watch them land one by one.
 | **M8** | Settings + polish | Theme picker, sleep timer, multi-select, notification - **Superseded 2026-10-20 (scope audit): phased as M8a-M8f (`docs/M8-polish-design.md`); M8a-M8f shipped (M8 complete, Session 23). Search, the battery-optimization prompt and the runtime POST_NOTIFICATIONS request - all promised for M8 here - were in none of the planned phases and were carried by M8f** |
 | **M9** | v1 ship | Signed APK, tested, documented - **config shipped Session 24 (release signing + arm64 `abiFilters` + docs/M9-release.md); the user runs `flutter build apk --release` and the device verification pass. Session 26 adds post-v1 polish (animated playing wave, Circle/Squircle cover shape, rounded minibar, About page with real manifest version) - still Dart-only and included in the same build. Session 27 fixes the video route (the hidden PlayerShell unmounted the Navigator, dropping `/video`'s `extra` -> "No video selected") - Dart-only; rebuild before the device pass. Session 28 makes the video player open portrait first (Rotate chooses landscape, matching Lark's un-oriented activity) - Dart-only** |
 | **M10** | Offline hardening | Post-v1: incremental scanning, queue/session restore, artwork cache and playback edge cases. **Not a v1 gate** - see §9. Start only after the signed v1 device pass; pull an item into M9 only if the device pass reproduces a real defect |
-| **M11** | Identify (recognize) | Hold "Identify" on the phone → the paired PC identifies the song → play it on the PC. **Partly shipped** - `docs/M11-recognize-design.md`: protocol, recorder, history, host gating/limits and Android capture done; Identify screen and result actions open. Depends on Connect being live |
+| **M11** | Identify (recognize) | Tap "Identify" on the phone → the paired PC identifies the song → result card. **MVP shipped, on-device unverified** - `docs/M11-recognize-design.md`: protocol, recorder, history, host gating/limits, Android capture, phone client, flow and screen are done. "Play on PC" and "Open track" are deferred pending host APIs. Depends on Connect being live |
 | **M12** | Remote library | Browse and stream the PC's library on the phone over the LAN, no storage used. **Partly shipped** - `docs/M12-remote-library.md`: paged browse, `/media/` with `Range`, per-session token and Android playback done; desktop playback, Save offline and the Android host role open. Depends on Connect being live |
 
 ---
