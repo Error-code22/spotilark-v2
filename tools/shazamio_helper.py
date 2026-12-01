@@ -48,7 +48,11 @@ def main():
         fail("unknown", "missing audio path")
     path = sys.argv[1]
     try:
-        result = asyncio.run(shazamio.Shazam().recognize_song(path))
+        shazam = shazamio.Shazam()
+        # shazamio 0.9 renamed recognize_song() to recognize() and accepts a
+        # path. Keep working with older installs that only have recognize_song().
+        recognize = getattr(shazam, "recognize_song", None) or shazam.recognize
+        result = asyncio.run(recognize(path))
     except Exception as exc:  # classify; never crash the Dart side
         fail(classify(exc), f"{type(exc).__name__}: {exc}")
     track = result.get("track") if isinstance(result, dict) else None
