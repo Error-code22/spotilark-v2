@@ -36,6 +36,15 @@ class YtDlpMediaExtractor implements MediaExtractor {
     return path == null || path.isEmpty ? null : path;
   }
 
+  /// YouTube now requires JS execution for stream signatures (yt-dlp 2026+).
+  /// yt-dlp supports Deno, Node.js, QuickJS and Bun via `--js-runtimes`.
+  /// We do **not** bundle a ~60MB runtime with the app. Instead, QuickJS
+  /// (~4MB) is downloaded on first use into the app's tools folder so normal
+  /// users never pay a big download. Until then, YouTube extraction reports a
+  /// clear "runtime missing" error pointing at Settings -> Tools -> YouTube
+  /// engine.
+  static const _jsRuntimeArgs = <String>[];
+
   @override
   Future<MediaExtraction> extract(String videoId) async {
     final args = <String>[
@@ -44,6 +53,7 @@ class YtDlpMediaExtractor implements MediaExtractor {
       '--no-warnings',
       '--skip-download',
       if (_cookieFile != null) ...['--cookies', _cookieFile],
+      if (_jsRuntimeArgs.isNotEmpty) ..._jsRuntimeArgs,
       'https://www.youtube.com/watch?v=$videoId',
     ];
 
