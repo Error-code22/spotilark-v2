@@ -29,6 +29,8 @@ import 'connect_protocol.dart';
 import 'connect_relay_models.dart';
 import 'media_access.dart';
 
+import '../../../features/playback/data/playback_providers.dart';
+
 /// How often the host pushes a playback snapshot to authenticated LAN peers.
 const Duration connectStateTick = Duration(seconds: 1);
 
@@ -225,7 +227,38 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     _mediaTokens = ref.read(connectMediaTokenStoreProvider);
     ref.onDispose(_disposeSync);
     _subscribeAccountChanges();
+    _subscribePlaybackErrors();
     return const ConnectHostState();
+  }
+
+  /// Listens to playback errors on the PC and propagates them back to every
+  /// connected phone so the user sees a clear error instead of nothing
+  /// happening.
+  void _subscribePlaybackErrors() {
+    ref.listen(
+      playbackStateProvider,
+      (previous, next) {
+        if (next.hasError) {
+          final message = next.error.toString();
+          _sendPlaybackErrorToAllSessions(message);
+        }
+      },
+      fireImmediately: true,
+    );
+  }
+
+  void _sendPlaybackErrorToAllSessions(String message) {
+    final requestId = _generateRequestId();
+    for (final session in _sessions.values) {
+      _send(
+        session,
+        ConnectPlayTrackFailed(
+          requestId: requestId,
+          code: ConnectPlayTrackFailed.unavailable,
+          message: message,
+        ),
+      );
+    }
   }
 
   void _disposeSync() {
