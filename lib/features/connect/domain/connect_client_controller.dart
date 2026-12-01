@@ -13,7 +13,9 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -27,6 +29,7 @@ import 'connect_models.dart';
 import 'connect_protocol.dart';
 import 'connect_qr.dart';
 import 'connect_relay_models.dart';
+import 'package:spotilark/features/identify/domain/recognizer.dart';
 
 /// How this phone is currently reaching the PC.
 enum ConnectClientRoute { local, relay }
@@ -100,6 +103,15 @@ class ConnectClientState {
   bool get canResolve => _supports(ConnectCapabilities.resolveDelegate);
   bool get canBrowseRemoteLibrary =>
       _supports(ConnectCapabilities.remoteLibrary);
+
+  /// Whether the phone can start an Identify recognition.
+  ///
+  /// Requires a live connection, the local (LAN) route and the host
+  /// advertising the `recognize` capability. Unlike [_supports], this is not
+  /// optimistic while disconnected: recording ten seconds of audio only to be
+  /// told there is no PC is a bad first experience, so the button stays hidden.
+  bool get canRecognize =>
+      isConnected && !isRelay && _supports(ConnectCapabilities.recognize);
 
   /// Capabilities arrive with `welcome`. Before that the list is empty and
   /// means "not known yet" — stay optimistic so an action is not hidden while
@@ -179,6 +191,8 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       <String, Completer<ConnectMediaResolution>>{};
   final Map<String, Completer<ConnectLibraryPageResult>> _pendingLibraryPages =
       <String, Completer<ConnectLibraryPageResult>>{};
+  final Map<String, Completer<RecognitionResult>> _pendingRecognize =
+      <String, Completer<RecognitionResult>>{};
 
   String? _pendingCode;
   String? _targetHost;
@@ -281,6 +295,10 @@ class ConnectClientController extends Notifier<ConnectClientState> {
   }
 
   /// Starts a first-time LAN pairing (or re-pairs a revoked phone).
+  /// Mirrors [ConnectClientState.canRecognize] for callers that hold only the
+  /// controller (the Identify flow and its tests).
+  bool get canRecognize => state.canRecognize;
+
   Future<void> pair({
     required String host,
     required int port,
@@ -690,6 +708,93 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       timeout,
       onTimeout: () {
         _pendingLibraryPages.remove(requestId);
+        throw TimeoutException('Your PC took too long to answer.');
+      },
+    );
+  }
+
+  /// Asks the paired host to identify the music in [pcm].
+  ///
+  /// Sends a `ConnectRecognize` message with base64-encoded raw PCM (the host
+  /// and its helper add the WAV header) and awaits a `ConnectRecognized` or
+  /// `ConnectRecognizeFailed` reply correlated by a unique request ID. Times out
+  /// after [timeout] (default 20 s).
+  ///
+  /// Throws [ConnectProtocolException] when:
+  /// - not connected
+  /// - connected over relay (Identify is LAN-only)
+  /// - host does not advertise the `recognize` capability
+  /// - empty [pcm] (returns a [RecognitionFailure] with code `unavailable`
+  ///   instead of throwing)
+  ///
+  /// Returns [RecognitionSuccess] on match, [RecognitionFailure] on failure.
+  /// The failure code mirrors the host's [ConnectRecognizeFailed] codes.
+  Future<RecognitionResult> recognize({
+    required Uint8List pcm,
+    int sampleRate = 16000,
+    required int durationMs,
+    Duration timeout = const Duration(seconds: 20),
+  }) {
+    if (!state.isConnected) {
+      return Future<RecognitionResult>.error(
+        const ConnectProtocolException('Connect to a PC first.'),
+      );
+    }
+    if (state.isRelay) {
+      return Future<RecognitionResult>.error(
+        const ConnectProtocolException(
+          'Identify only works when both devices are on the same Wi-Fi.',
+        ),
+      );
+    }
+    if (!state.canRecognize) {
+      return Future<RecognitionResult>.error(
+        const ConnectProtocolException('This PC cannot identify music.'),
+      );
+    }
+    final transport = _transport;
+    if (transport == null) {
+      return Future<RecognitionResult>.error(
+        const ConnectProtocolException('Connect to a PC first.'),
+      );
+    }
+    if (pcm.isEmpty) {
+      return Future<RecognitionResult>.value(
+        RecognitionFailure(
+          code: RecognitionFailure.unavailable,
+          message: 'No audio was captured.',
+        ),
+      );
+    }
+
+    // Raw PCM16; the host writes the WAV header before calling the helper.
+    final audioBase64 = base64Encode(pcm);
+
+    final requestId =
+        'rec${ref.read(connectClockProvider)().microsecondsSinceEpoch}-'
+        '${_requestCounter++}';
+    final completer = Completer<RecognitionResult>();
+    _pendingRecognize[requestId] = completer;
+
+    try {
+      transport.send(
+        ConnectRecognize(
+          id: requestId,
+          format: 'pcm16',
+          sampleRate: sampleRate,
+          durationMs: durationMs,
+          audio: audioBase64,
+        ).toJson(),
+      );
+    } catch (error) {
+      _pendingRecognize.remove(requestId);
+      return Future<RecognitionResult>.error(error);
+    }
+
+    return completer.future.timeout(
+      timeout,
+      onTimeout: () {
+        _pendingRecognize.remove(requestId);
         throw TimeoutException('Your PC took too long to answer.');
       },
     );
@@ -1370,6 +1475,10 @@ class ConnectClientController extends Notifier<ConnectClientState> {
         _onResolved(resolved);
       case final ConnectLibraryPageResult result:
         _onLibraryPageResult(result);
+      case final ConnectRecognized recognized:
+        _onRecognized(recognized);
+      case final ConnectRecognizeFailed failed:
+        _onRecognizeFailed(failed);
       case final ConnectMediaGrant grant:
         _onMediaGrant(grant);
       case final ConnectError error:
@@ -1379,6 +1488,30 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       default:
         break;
     }
+  }
+
+  void _onRecognized(ConnectRecognized recognized) {
+    final completer = _pendingRecognize.remove(recognized.id);
+    if (completer == null || completer.isCompleted) return;
+    completer.complete(
+      RecognitionSuccess(
+        key: recognized.key,
+        title: recognized.title,
+        artist: recognized.artist,
+        album: recognized.album,
+        artworkUrl: recognized.artworkUrl,
+        score: recognized.score,
+        matchedTrackId: recognized.matchedTrackId,
+      ),
+    );
+  }
+
+  void _onRecognizeFailed(ConnectRecognizeFailed failed) {
+    final completer = _pendingRecognize.remove(failed.id);
+    if (completer == null || completer.isCompleted) return;
+    completer.complete(
+      RecognitionFailure(code: failed.code, message: failed.message),
+    );
   }
 
   void _onLibraryPageResult(ConnectLibraryPageResult result) {
@@ -1660,22 +1793,7 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     _transport = null;
     _pendingCode = null;
 
-    for (final completer in _pendingResolves.values) {
-      if (!completer.isCompleted) {
-        completer.completeError(
-          const ConnectProtocolException('The connection to the PC closed.'),
-        );
-      }
-    }
-    _pendingResolves.clear();
-    for (final completer in _pendingLibraryPages.values) {
-      if (!completer.isCompleted) {
-        completer.completeError(
-          const ConnectProtocolException('The connection to the PC closed.'),
-        );
-      }
-    }
-    _pendingLibraryPages.clear();
+    _failPendingOnClose();
 
     if (!wasActive) return;
     if (wasRelay) {
@@ -1711,11 +1829,46 @@ class ConnectClientController extends Notifier<ConnectClientState> {
 
     final transport = _transport;
     _transport = null;
+    _failPendingOnClose();
     try {
       await transport?.close();
     } catch (_) {
       // Already gone.
     }
+  }
+
+  /// Completes everything waiting on the link after it is gone.
+  ///
+  /// `_handleClosed` covers a peer-initiated close; an explicit `disconnect`
+  /// cancels the listeners first, so it must fail the maps itself.
+  void _failPendingOnClose() {
+    for (final completer in _pendingResolves.values) {
+      if (!completer.isCompleted) {
+        completer.completeError(
+          const ConnectProtocolException('The connection to the PC closed.'),
+        );
+      }
+    }
+    _pendingResolves.clear();
+    for (final completer in _pendingLibraryPages.values) {
+      if (!completer.isCompleted) {
+        completer.completeError(
+          const ConnectProtocolException('The connection to the PC closed.'),
+        );
+      }
+    }
+    _pendingLibraryPages.clear();
+    for (final completer in _pendingRecognize.values) {
+      if (!completer.isCompleted) {
+        completer.complete(
+          RecognitionFailure(
+            code: RecognitionFailure.unavailable,
+            message: 'The connection to your PC was lost.',
+          ),
+        );
+      }
+    }
+    _pendingRecognize.clear();
   }
 
   void _disposeSync() {
@@ -1746,6 +1899,17 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       }
     }
     _pendingLibraryPages.clear();
+    for (final completer in _pendingRecognize.values) {
+      if (!completer.isCompleted) {
+        completer.complete(
+          RecognitionFailure(
+            code: RecognitionFailure.unavailable,
+            message: 'The connection to your PC was lost.',
+          ),
+        );
+      }
+    }
+    _pendingRecognize.clear();
   }
 
   /// Cancels every transient remote attempt without touching the saved pairing.

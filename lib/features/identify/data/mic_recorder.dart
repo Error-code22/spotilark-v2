@@ -69,13 +69,17 @@ class MethodChannelMicRecorder implements MicRecorder {
 /// optional [shouldThrow], and records every [max] argument passed to [record]
 /// along with a call count.
 class FakeMicRecorder extends MicRecorder {
-  FakeMicRecorder({this.bytes, this.shouldThrow});
+  FakeMicRecorder({this.bytes, this.shouldThrow, this.delay = Duration.zero});
 
   /// Configured result. Null simulates permission denial / empty capture.
   Uint8List? bytes;
 
   /// When set, [record] fails with this instead of returning [bytes].
   Object? shouldThrow;
+
+  /// How long a capture takes. Zero returns immediately (most tests); a real
+  /// capture takes up to ten seconds, which the elapsed ticker test needs.
+  Duration delay;
 
   /// The [max] argument of every [record] call, in order.
   final List<Duration> maxes = <Duration>[];
@@ -84,12 +88,17 @@ class FakeMicRecorder extends MicRecorder {
   int get callCount => maxes.length;
 
   @override
-  Future<Uint8List?> record({Duration max = const Duration(seconds: 10)}) {
+  Future<Uint8List?> record({
+    Duration max = const Duration(seconds: 10),
+  }) async {
     maxes.add(max);
-    if (shouldThrow != null) {
-      return Future.error(shouldThrow!);
+    if (delay > Duration.zero) {
+      await Future<void>.delayed(delay);
     }
-    return Future.value(bytes);
+    if (shouldThrow != null) {
+      throw shouldThrow!;
+    }
+    return bytes;
   }
 
   @override

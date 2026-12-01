@@ -1,4 +1,4 @@
-/// Riverpod wiring for the Identify feature (host side).
+/// Riverpod wiring for the Identify feature (host + phone side).
 ///
 /// Exposes a recognizer that is built from the host settings. The provider
 /// returns a lazy wrapper so settings are read on first use — not at build time —
@@ -10,10 +10,14 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/db/app_database.dart';
 import '../../../core/db/app_settings_store.dart';
 import '../../../core/db/database_provider.dart';
+import '../../connect/data/connect_providers.dart';
 import '../../connect/data/helper_locator.dart';
+import '../data/identify_flow.dart';
 import '../data/identify_settings.dart';
+import '../data/mic_recorder.dart';
 import '../data/shazamio_recognizer.dart';
 import '../domain/recognizer.dart';
 
@@ -94,3 +98,19 @@ class _LazyRecognizer implements Recognizer {
 final identifyRecognizerProvider = Provider<Recognizer>((ref) {
   return _LazyRecognizer(ref);
 });
+
+/// Provider for the microphone recorder (phone side).
+///
+/// Uses [MethodChannelMicRecorder] on Android; tests override with [FakeMicRecorder].
+final micRecorderProvider = Provider<MicRecorder>((ref) {
+  return MethodChannelMicRecorder();
+});
+
+/// Provider for the Identify flow controller (phone side).
+///
+/// Drives the one-shot flow: idle → recording → sending → done/error.
+/// Tests override [connectClientProvider] with a test double and provide an
+/// in-memory [AppDatabase].
+final identifyFlowProvider = NotifierProvider<IdentifyFlow, IdentifyState>(
+  IdentifyFlow.new,
+);
