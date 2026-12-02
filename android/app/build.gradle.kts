@@ -67,8 +67,11 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
-            // No minify/shrink in v1: media_kit and audio_service rely on
-            // reflection/JNI keep rules that would need device testing first.
+            // Re-enabled minification: QuickJS desktop-only code is now behind
+            // deferred imports and won't be compiled into the Android APK.
+            // ProGuard keep rules are in android/app/proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
         }
     }
 }
