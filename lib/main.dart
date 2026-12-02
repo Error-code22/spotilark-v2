@@ -173,20 +173,18 @@ class SpotilarkApp extends ConsumerWidget {
     // playing/failed. The phone gets its own feedback over the protocol.
     ref.listen<ConnectHostNotice?>(connectHostNoticeProvider, (previous, next) {
       if (next == null) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final messenger = _scaffoldMessengerKey.currentState;
-        if (messenger == null) return;
-        messenger.clearSnackBars();
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(next.message),
-            duration: next.isError
-                ? const Duration(seconds: 5)
-                : const Duration(seconds: 3),
-            backgroundColor: next.isError ? const Color(0xFFB3261E) : null,
-          ),
-        );
-      });
+      final messenger = _scaffoldMessengerKey.currentState;
+      if (messenger == null) return;
+      messenger.clearSnackBars();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(next.message),
+          duration: next.isError
+              ? const Duration(seconds: 5)
+              : const Duration(seconds: 3),
+          backgroundColor: next.isError ? const Color(0xFFB3261E) : null,
+        ),
+      );
     });
 
     return MaterialApp.router(
