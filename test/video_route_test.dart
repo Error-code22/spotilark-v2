@@ -61,7 +61,11 @@ class _FakeEngine implements VideoEngine {
   Stream<String> get errorStream => _errorC.stream;
 
   @override
-  Future<void> open(String path, {bool play = true}) async => opened.add(path);
+  Future<void> open(
+    String path, {
+    bool play = true,
+    Map<String, String>? headers,
+  }) async => opened.add(path);
   @override
   Future<void> play() async {}
   @override

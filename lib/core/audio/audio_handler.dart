@@ -1,9 +1,18 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
 import 'resume_policy.dart';
+
+/// Desktop music playback runs through media_kit (just_audio_media_kit), which
+/// forwards request headers to libmpv itself. just_audio's built-in localhost
+/// proxy is only needed where the native player cannot set headers, and on
+/// Windows it hands libmpv a `127.0.0.1` URL that fails to open for signed
+/// googlevideo streams. Keep the proxy for mobile, skip it on desktop.
+bool get _useHeaderProxy =>
+    !(Platform.isWindows || Platform.isLinux || Platform.isMacOS);
 
 /// The one audio engine for the whole app (PLAN.md §2.3).
 ///
@@ -27,7 +36,9 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _bindPlayerToSession();
   }
 
-  final AudioPlayer _player = AudioPlayer();
+  final AudioPlayer _player = AudioPlayer(
+    useProxyForRequestHeaders: _useHeaderProxy,
+  );
 
   /// Called each time playback moves to a NEW queue index (M4 play counting).
   /// Fires on track advance/auto-advance, not on pause/resume.
@@ -168,13 +179,22 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     // also covers the load gap below, where the old queue is still visible.
     _editingQueue = true;
     try {
-      await _player.setAudioSources(sources, initialIndex: start);
+      await _player
+          .setAudioSources(sources, initialIndex: start)
+          // just_audio_media_kit never completes its load future when libmpv
+          // rejects a URL, which would leave the play spinner up forever.
+          .timeout(const Duration(seconds: 30));
     } on PlayerException catch (e) {
       // A single unreadable file must not kill the whole session. The player
       // surfaces this via processingState; the UI can show a toast.
       // (Kept simple in M2; richer per-file error UI lands in M3.)
       // ignore: avoid_print
       print('[audio] source failed: ${e.code} ${e.message}');
+      _editingQueue = false;
+      return;
+    } on TimeoutException {
+      // ignore: avoid_print
+      print('[audio] source load timed out');
       _editingQueue = false;
       return;
     }

@@ -300,7 +300,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           _sourceResolvedAt = resolved.extraction.fetchedAt;
           _currentPath = video.url;
         });
-        await _engine.open(video.url, play: true);
+        await _engine.open(
+          video.url,
+          play: true,
+          headers: video.headers,
+        );
         _startAutoPauseTimer();
       } on StreamResolutionException catch (e) {
         setState(() => _error = e.message);
@@ -370,7 +374,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       _currentPath = video.url;
       // Open paused, seek, then play: opening with autoplay would briefly
       // restart from zero before the seek lands.
-      await _engine.open(video.url, play: false);
+      await _engine.open(video.url, play: false, headers: video.headers);
       if (resumeAt > Duration.zero) await _engine.seek(resumeAt);
       await _engine.play();
       _pausePosition = resumeAt;
@@ -521,7 +525,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       if (!mounted) return;
       _sourceResolvedAt = resolved.extraction.fetchedAt;
       _currentPath = video.url;
-      await _engine.open(video.url, play: false);
+      await _engine.open(video.url, play: false, headers: video.headers);
       if (resumeAt > Duration.zero) await _engine.seek(resumeAt);
       if (wasPlaying) {
         await _engine.play();

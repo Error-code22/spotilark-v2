@@ -53,6 +53,7 @@ final _videos = [_video(1, 'a.mp4'), _video(2, 'b.mkv'), _video(3, 'c.avi')];
 class FakeVideoEngine implements VideoEngine {
   final opened = <String>[];
   final openPlay = <bool>[];
+  final openHeaders = <Map<String, String>?>[];
   final calls = <String>[];
   bool disposed = false;
 
@@ -97,9 +98,14 @@ class FakeVideoEngine implements VideoEngine {
   Stream<String> get errorStream => _errorC.stream;
 
   @override
-  Future<void> open(String path, {bool play = true}) async {
+  Future<void> open(
+    String path, {
+    bool play = true,
+    Map<String, String>? headers,
+  }) async {
     opened.add(path);
     openPlay.add(play);
+    openHeaders.add(headers);
   }
 
   @override
@@ -193,6 +199,7 @@ MediaExtraction _extraction({
   required String url,
   DateTime? fetchedAt,
   Duration ttl = MediaExtraction.defaultTtl,
+  Map<String, String> headers = const <String, String>{},
 }) => MediaExtraction(
   videoId: videoId,
   title: 'Online video',
@@ -200,7 +207,13 @@ MediaExtraction _extraction({
   duration: const Duration(minutes: 5),
   ttl: ttl,
   videoStreams: [
-    MediaStream(url: url, hasAudio: true, hasVideo: true, height: 720),
+    MediaStream(
+      url: url,
+      hasAudio: true,
+      hasVideo: true,
+      height: 720,
+      headers: headers,
+    ),
   ],
 );
 
@@ -606,6 +619,29 @@ void main() {
     expect(engine.calls, contains('pause'));
 
     await tester.pump(const Duration(seconds: 5)); // auto-hide timer
+  });
+
+  testWidgets('online video passes signed-CDN headers to the engine', (
+    tester,
+  ) async {
+    final engine = FakeVideoEngine();
+    final extractor = FakeMediaExtractor(
+      (call) => _extraction(
+        url: 'https://example.test/stream.mp4',
+        headers: const {'User-Agent': 'test-agent'},
+      ),
+    );
+    await _pumpScreen(
+      tester,
+      engine: engine,
+      handler: FakeAudioHandler(),
+      videos: const [],
+      onlineVideoId: 'abcdefghijk',
+      resolver: StreamResolver(extractor),
+    );
+    await tester.pump();
+
+    expect(engine.openHeaders.single, {'User-Agent': 'test-agent'});
   });
 
   testWidgets('stale resume re-resolves, seeks back and resumes', (

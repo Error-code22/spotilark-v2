@@ -107,4 +107,40 @@ void main() {
     expect(extraction.audioStreams, isEmpty);
     expect(extraction.videoStreams, isEmpty);
   });
+
+  test('skips manifest-only (m3u8) renditions', () {
+    final extraction = parseYtDlpExtraction(
+      <String, dynamic>{
+        'id': 'abc',
+        'title': 'Manifest test',
+        'formats': <dynamic>[
+          <String, dynamic>{
+            'format_id': '269',
+            'url': 'https://example.test/video.m3u8',
+            'ext': 'mp4',
+            'acodec': 'none',
+            'vcodec': 'avc1.4D400B',
+            'height': 144,
+            'protocol': 'm3u8_native',
+          },
+          <String, dynamic>{
+            'format_id': '18',
+            'url': 'https://example.test/muxed.mp4',
+            'ext': 'mp4',
+            'acodec': 'mp4a.40.2',
+            'vcodec': 'avc1.42001E',
+            'height': 240,
+            'protocol': 'https',
+          },
+        ],
+      },
+      fallbackVideoId: 'abc',
+      fetchedAt: DateTime(2026, 1, 1),
+    );
+
+    expect(
+      extraction.videoStreams.map((stream) => stream.formatId),
+      ['18'],
+    );
+  });
 }

@@ -37,7 +37,14 @@ abstract interface class VideoEngine {
 
   /// Opens [path]. Pass `play: false` when a caller needs to seek before
   /// playback starts (quality switches and expired-URL refreshes).
-  Future<void> open(String path, {bool play = true});
+  ///
+  /// [headers] are required for signed CDN URLs (YouTube's googlevideo):
+  /// without them the server answers 403 and libmpv reports "Failed to open".
+  Future<void> open(
+    String path, {
+    bool play = true,
+    Map<String, String>? headers,
+  });
   Future<void> play();
   Future<void> pause();
   Future<void> seek(Duration to);
@@ -99,8 +106,17 @@ class MpvVideoEngine implements VideoEngine {
   }
 
   @override
-  Future<void> open(String path, {bool play = true}) =>
-      _player.open(Media(path), play: play);
+  Future<void> open(
+    String path, {
+    bool play = true,
+    Map<String, String>? headers,
+  }) => _player.open(
+    Media(
+      path,
+      httpHeaders: (headers == null || headers.isEmpty) ? null : headers,
+    ),
+    play: play,
+  );
   @override
   Future<void> play() => _player.play();
   @override

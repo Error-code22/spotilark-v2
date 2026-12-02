@@ -165,6 +165,16 @@ MediaExtraction parseYtDlpExtraction(
       final url = _asString(format['url']);
       if (url == null || url.isEmpty) continue;
 
+      // HLS/DASH manifests are not direct media files. yt-dlp now lists
+      // `m3u8_native` renditions alongside progressive https ones; picking one
+      // would hand the player a playlist URL (and often a silent video).
+      final protocol = _asString(format['protocol']);
+      if (protocol != null &&
+          protocol.isNotEmpty &&
+          !protocol.startsWith('http')) {
+        continue;
+      }
+
       final acodec = _asString(format['acodec']) ?? 'none';
       final vcodec = _asString(format['vcodec']) ?? 'none';
       final hasAudio = acodec.isNotEmpty && acodec != 'none';
