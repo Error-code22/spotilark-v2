@@ -1038,15 +1038,68 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     _HostSession session,
     ConnectPlayOnline request,
   ) async {
+    final label = request.title.trim().isEmpty
+        ? 'the track'
+        : '"${request.title.trim()}"';
+    _notice(
+      ConnectHostNoticeKind.received,
+      'Receiving a track from your phone…',
+    );
+    _noticeAfter(
+      const Duration(seconds: 1),
+      ConnectHostNoticeKind.working,
+      'Opening $label on YouTube…',
+    );
     try {
       await ref.read(connectPlaybackBridgeProvider).playOnline(request);
+      _notice(ConnectHostNoticeKind.playing, 'Playing $label.');
     } catch (error) {
+      _notice(
+        ConnectHostNoticeKind.failed,
+        'Could not play: ${_message(error)}',
+      );
       _send(
         session,
         ConnectError(code: 'playOnlineFailed', message: _message(error)),
       );
     }
     _broadcastState(force: true);
+  }
+
+  /// Increments for every toast so a delayed "fetching" notice cannot
+  /// overwrite a newer "playing" or "failed" notice.
+  int _noticeGeneration = 0;
+
+  void _notice(ConnectHostNoticeKind kind, String message) {
+    _noticeGeneration++;
+    if (!ref.mounted) return;
+    ref
+        .read(connectHostNoticeProvider.notifier)
+        .show(ConnectHostNotice(kind: kind, message: message));
+  }
+
+  /// Shows a "still working" notice after [delay], unless playback already
+  /// reached a newer state. This lets the "receiving" toast appear first even
+  /// when yt-dlp answers quickly.
+  void _noticeAfter(
+    Duration delay,
+    ConnectHostNoticeKind kind,
+    String message,
+  ) {
+    // Scheduling a newer step invalidates any older delayed notice, so a
+    // failed direct video cannot flash "Fetching…" after the search started.
+    final generation = ++_noticeGeneration;
+    unawaited(
+      Future<void>.delayed(delay, () {
+        if (!ref.mounted || generation != _noticeGeneration) return;
+        _notice(kind, message);
+      }),
+    );
+  }
+
+  String _trackLabel(Map<String, dynamic> trackRef) {
+    final title = (trackRef['title'] as String? ?? '').trim();
+    return title.isEmpty ? 'the track' : '"$title"';
   }
 
   Future<void> _onPlayTrack(
@@ -1056,6 +1109,11 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     try {
       final trackRef = request.trackRef;
       final kind = trackRef['kind'] as String? ?? '';
+
+      _notice(
+        ConnectHostNoticeKind.received,
+        'Receiving a track from your phone…',
+      );
 
       // youtube: play the exact video Shazam matched. If that video cannot be
       // resolved (removed, region-blocked, wrong song), fall back to a search
@@ -1070,10 +1128,19 @@ class ConnectHostController extends Notifier<ConnectHostState> {
             query.isNotEmpty || (artist.isNotEmpty && title.isNotEmpty);
 
         if (kind == 'youtube' && videoId.isNotEmpty) {
+          _noticeAfter(
+            const Duration(seconds: 1),
+            ConnectHostNoticeKind.working,
+            'Fetching ${_trackLabel(trackRef)} from YouTube…',
+          );
           try {
             await ref
                 .read(connectPlaybackBridgeProvider)
                 .playTrack(request, peerId: session.peer.id);
+            _notice(
+              ConnectHostNoticeKind.playing,
+              'Playing ${_trackLabel(trackRef)}.',
+            );
             _broadcastState(force: true);
             return;
           } on ConnectPlayTrackFailed {
@@ -1093,6 +1160,11 @@ class ConnectHostController extends Notifier<ConnectHostState> {
             message: 'Empty search query.',
           );
         }
+        _noticeAfter(
+          const Duration(seconds: 1),
+          ConnectHostNoticeKind.working,
+          'Searching YouTube for "$searchQuery"…',
+        );
         final search = ref.read(onlineSearchProvider);
         final results = await search.search(searchQuery);
         if (results.isEmpty) {
@@ -1125,18 +1197,35 @@ class ConnectHostController extends Notifier<ConnectHostState> {
                 thumbnailUrl: match.thumbnailUrl,
               ),
             );
+        _notice(
+          ConnectHostNoticeKind.playing,
+          'Playing "${match.title}".',
+        );
         _broadcastState(force: true);
         return;
       }
 
+      _noticeAfter(
+        const Duration(seconds: 1),
+        ConnectHostNoticeKind.working,
+        'Opening ${_trackLabel(trackRef)} on this PC…',
+      );
       // Call the bridge's playTrack method with the peer ID for media token
       await ref
           .read(connectPlaybackBridgeProvider)
           .playTrack(request, peerId: session.peer.id);
 
+      _notice(
+        ConnectHostNoticeKind.playing,
+        'Playing ${_trackLabel(trackRef)}.',
+      );
       // On success, broadcast the new state
       _broadcastState(force: true);
     } on ConnectPlayTrackFailed catch (error) {
+      _notice(
+        ConnectHostNoticeKind.failed,
+        'Could not play: ${error.message}',
+      );
       _send(
         session,
         ConnectPlayTrackFailed(
@@ -1147,6 +1236,10 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       );
     } catch (error) {
       // Wrap unexpected errors
+      _notice(
+        ConnectHostNoticeKind.failed,
+        'Could not play: ${_message(error)}',
+      );
       final requestId = _generateRequestId();
       _send(
         session,

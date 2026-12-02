@@ -15,6 +15,8 @@ import 'core/platform/single_instance.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
+import 'features/connect/data/connect_providers.dart';
+import 'features/connect/domain/connect_models.dart';
 import 'features/library/data/library_providers.dart';
 import 'features/onboarding/data/onboarding_providers.dart';
 import 'features/player/presentation/player_shell.dart';
@@ -28,6 +30,9 @@ import 'features/streaming/yt_extractor_media_extractor.dart';
 
 /// Holds the process-wide instance lock for as long as the app runs.
 SingleInstanceGuard? _instanceGuard;
+
+/// Messenger for app-wide toasts, including "Play on PC" progress on the host.
+final _scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -164,9 +169,30 @@ class SpotilarkApp extends ConsumerWidget {
     ref.read(onboardingSeenProvider.notifier).restore();
     ref.read(scanMinDurationProvider.notifier).restore();
 
+    // Show "Play on PC" progress on the PC itself: received -> fetching ->
+    // playing/failed. The phone gets its own feedback over the protocol.
+    ref.listen<ConnectHostNotice?>(connectHostNoticeProvider, (previous, next) {
+      if (next == null) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final messenger = _scaffoldMessengerKey.currentState;
+        if (messenger == null) return;
+        messenger.clearSnackBars();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(next.message),
+            duration: next.isError
+                ? const Duration(seconds: 5)
+                : const Duration(seconds: 3),
+            backgroundColor: next.isError ? const Color(0xFFB3261E) : null,
+          ),
+        );
+      });
+    });
+
     return MaterialApp.router(
       title: 'Spotilark',
       debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: _scaffoldMessengerKey,
       theme: AppTheme.light(accent: accent),
       darkTheme: AppTheme.dark(accent: accent),
       themeMode: themeMode,

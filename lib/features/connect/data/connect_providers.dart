@@ -25,6 +25,7 @@ import '../data/recognize_service.dart';
 import '../data/relay_connect_transport.dart';
 import '../domain/connect_client_controller.dart';
 import '../domain/connect_host_controller.dart';
+import '../domain/connect_models.dart';
 import '../domain/connect_playback_bridge.dart';
 import '../domain/connect_relay_models.dart';
 import '../domain/media_access.dart';
@@ -191,3 +192,19 @@ final connectClientProvider =
     NotifierProvider<ConnectClientController, ConnectClientState>(
       ConnectClientController.new,
     );
+
+/// The latest "Play on PC" progress notice, or null before the first request.
+///
+/// The desktop UI listens to this and shows a toast. Each notice is a new
+/// object, so two identical messages still notify.
+final connectHostNoticeProvider =
+    NotifierProvider<ConnectHostNoticeController, ConnectHostNotice?>(
+      ConnectHostNoticeController.new,
+    );
+
+class ConnectHostNoticeController extends Notifier<ConnectHostNotice?> {
+  @override
+  ConnectHostNotice? build() => null;
+
+  void show(ConnectHostNotice notice) => state = notice;
+}

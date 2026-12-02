@@ -42,6 +42,23 @@ const Duration connectPairingCodeTtl = Duration(minutes: 5);
 const int connectPairingCodeLength = 6;
 const int connectMaxPairingAttempts = 5;
 
+/// Progress of a "Play on PC" request, for the host's own UI to toast.
+enum ConnectHostNoticeKind { received, working, playing, failed }
+
+/// One host-side "Play on PC" progress message.
+///
+/// The phone gets its own feedback over the protocol; this is only for the
+/// person standing at the PC, so they can see that the request arrived and
+/// whether it is still fetching or already playing.
+class ConnectHostNotice {
+  const ConnectHostNotice({required this.kind, required this.message});
+
+  final ConnectHostNoticeKind kind;
+  final String message;
+
+  bool get isError => kind == ConnectHostNoticeKind.failed;
+}
+
 /// A paired phone, as stored on the host.
 class ConnectPairedDevice {
   const ConnectPairedDevice({
