@@ -7,6 +7,8 @@
 /// `media_extractor.dart` for the platform backends.
 library;
 
+import 'dart:io';
+
 /// How much bandwidth the user is willing to spend on audio.
 ///
 /// The names are persisted later (settings), so treat them as stable.
@@ -182,6 +184,11 @@ class StreamResolutionException implements Exception {
     return 'StreamResolutionException: $message$suffix';
   }
 }
+
+/// Injectable process runner for tests; matches the subset of [Process.run]
+/// used by yt-dlp based extractors.
+typedef ProcessRunner =
+    Future<ProcessResult> Function(String executable, List<String> arguments);
 
 /// Accepts a raw 11-character id, a `youtu.be` link, or a full YouTube URL.
 String normalizeVideoId(String input) {

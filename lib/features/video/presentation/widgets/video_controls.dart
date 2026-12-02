@@ -44,6 +44,7 @@ class VideoControlsOverlay extends StatelessWidget {
     required this.onSeekStart,
     required this.onSeekUpdate,
     required this.onSeekEnd,
+    required this.onPictureInPicture,
   });
 
   final String title;
@@ -61,9 +62,11 @@ class VideoControlsOverlay extends StatelessWidget {
   final VoidCallback onNext;
   final VoidCallback onRateCycle;
 
-  /// Lark's `ll_switch_orientation` — portrait ↔ landscape. The player opens
-  /// portrait (letterboxed, one video at a time); Rotate chooses landscape.
+  /// Lark's `ll_switch_orientation` — portrait ↔ landscape.
   final VoidCallback onRotate;
+
+  /// M12 — Picture-in-Picture. Only available on Android 8.0+.
+  final VoidCallback onPictureInPicture;
 
   /// Lark's `iv_more` — aspect-ratio sheet.
   final VoidCallback onMore;
@@ -177,6 +180,15 @@ class VideoControlsOverlay extends StatelessWidget {
                         onPressed: onRotate,
                         icon: const Icon(
                           Icons.screen_rotation,
+                          color: Colors.white,
+                        ),
+                      ),
+                      IconButton(
+                        key: const ValueKey('video-pip'),
+                        tooltip: 'Picture-in-picture',
+                        onPressed: onPictureInPicture,
+                        icon: const Icon(
+                          Icons.picture_in_picture,
                           color: Colors.white,
                         ),
                       ),

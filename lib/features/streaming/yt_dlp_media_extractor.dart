@@ -12,14 +12,10 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-import 'js_runtime.dart';
 import 'media_extractor.dart';
-import 'quickjs_downloader.dart';
 import 'stream_models.dart';
 
-/// Injectable for tests; matches the subset of [Process.run] we use.
-typedef ProcessRunner =
-    Future<ProcessResult> Function(String executable, List<String> arguments);
+import 'js_runtime.dart';
 
 class YtDlpMediaExtractor implements MediaExtractor {
   YtDlpMediaExtractor({
@@ -36,7 +32,7 @@ class YtDlpMediaExtractor implements MediaExtractor {
   final String? _cookieFile;
   final Duration timeout;
   final ProcessRunner _runner;
-  final QuickJsDownloader? _quickJsDownloader;
+  final Object? _quickJsDownloader; // Uses Object? to avoid deferred type in field
 
   String? _toolsDirectory;
 

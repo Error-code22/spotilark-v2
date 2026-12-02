@@ -233,6 +233,25 @@ class Recognitions extends Table {
   IntColumn get createdAtMs => integer()();
 }
 
+/// M12 — Play history for Memories ("On this day").
+///
+/// One row per play start. Unlike `last_played_at_ms` (which is overwritten
+/// each time), this append-only log lets us answer "what were you listening
+/// to on this date last year?" and build streaks, year-in-review, etc.
+class PlayHistory extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// References `tracks.id`. Cascade on delete.
+  IntColumn get trackId =>
+      integer().customConstraint('NOT NULL REFERENCES tracks(id) ON DELETE CASCADE')();
+
+  /// Epoch ms when the track started playing.
+  IntColumn get playedAtMs => integer()();
+
+  /// Milliseconds actually heard before the user stopped/skipped (v7+).
+  IntColumn get listenedMs => integer().withDefault(const Constant(0))();
+}
+
 @DriftDatabase(
   tables: [
     Tracks,
@@ -242,6 +261,7 @@ class Recognitions extends Table {
     TrackLyrics,
     ResumePositions,
     Recognitions,
+    PlayHistory,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -260,9 +280,10 @@ class AppDatabase extends _$AppDatabase {
   /// long-form resume checkpoints for narrations and podcasts. v10 unifies
   /// playlist membership into `playlist_entries` (local + YouTube rows) and
   /// records an imported playlist's source URL. v11 adds the `recognitions`
-  /// table for Identify history (M11 R5).
+  /// table for Identify history (M11 R5). v12 adds `play_history` for
+  /// Memories ("On this day").
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -351,6 +372,12 @@ class AppDatabase extends _$AppDatabase {
           await m.createTable(recognitions);
           await _createRecognitionIndex(m);
         }
+        if (from < 12) {
+          // M12 — additive: play_history for Memories. Existing users start
+          // with an empty history; it fills as they play.
+          await m.createTable(playHistory);
+          await _createPlayHistoryIndex(m);
+        }
       }
     },
     // Both track-owned tables reference tracks. Drift opens SQLite with foreign
@@ -369,6 +396,16 @@ class AppDatabase extends _$AppDatabase {
       'idx_recognitions_created_at_ms_desc',
       'CREATE INDEX idx_recognitions_created_at_ms_desc '
           'ON recognitions (created_at_ms DESC)',
+    ),
+  );
+
+  /// Index for Memories queries: filter by playedAtMs range, then join by
+  /// trackId. Supports "On this day" lookups efficiently.
+  Future<void> _createPlayHistoryIndex(Migrator m) => m.createIndex(
+    Index(
+      'idx_play_history_played_at_ms_desc',
+      'CREATE INDEX idx_play_history_played_at_ms_desc '
+          'ON play_history (played_at_ms DESC)',
     ),
   );
 
@@ -786,17 +823,70 @@ class AppDatabase extends _$AppDatabase {
 
   /// Called by the playback handler when a track starts (M4 play counting).
   /// v7 also stamps the Recently-played clock in the same statement.
-  Future<void> recordPlay(int trackId) {
-    return customUpdate(
+  /// M12: also appends a row to `play_history` for Memories ("On this day").
+  Future<void> recordPlay(int trackId) async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    await customUpdate(
       'UPDATE tracks SET play_count = play_count + 1, '
       'last_played_at_ms = ? WHERE id = ?',
       variables: [
-        Variable.withInt(DateTime.now().millisecondsSinceEpoch),
+        Variable.withInt(nowMs),
         Variable.withInt(trackId),
       ],
       updates: {tracks},
       updateKind: UpdateKind.update,
     );
+    await into(playHistory).insert(
+      PlayHistoryCompanion(
+        trackId: Value(trackId),
+        playedAtMs: Value(nowMs),
+        listenedMs: const Value(0),
+      ),
+    );
+  }
+
+  /// M12 — "On this day": tracks played on this month/day in any previous
+  /// year, newest first. Returns (trackId, playedAtMs, title, artist, count)
+  /// grouped by track so a song played multiple times on this date shows once
+  /// with its most recent play.
+  Future<List<PlayOnThisDayRow>> getPlaysOnThisDay() async {
+    final now = DateTime.now();
+    final monthStr = now.month.toString().padLeft(2, '0');
+    final dayStr = now.day.toString().padLeft(2, '0');
+
+    final data = await customSelect(
+      '''
+      SELECT
+        ph.track_id,
+        MAX(ph.played_at_ms) AS played_at_ms,
+        t.title,
+        t.artist,
+        COUNT(*) AS play_count
+      FROM play_history ph
+      JOIN tracks t ON t.id = ph.track_id
+      WHERE t.is_deleted = 0
+        AND t.is_video = 0
+        AND t.is_user_hidden = 0
+        AND strftime('%m', ph.played_at_ms / 1000, 'unixepoch') = ?
+        AND strftime('%d', ph.played_at_ms / 1000, 'unixepoch') = ?
+      GROUP BY ph.track_id
+      ORDER BY MAX(ph.played_at_ms) DESC
+      ''',
+      variables: [
+        Variable.withString(monthStr),
+        Variable.withString(dayStr),
+      ],
+      readsFrom: {tracks, playHistory},
+    ).get();
+    return data.map((row) {
+      return PlayOnThisDayRow(
+        trackId: row.read<int>('track_id'),
+        playedAtMs: row.read<int>('played_at_ms'),
+        title: row.read<String>('title'),
+        artist: row.read<String>('artist'),
+        playCount: row.read<int>('play_count'),
+      );
+    }).toList(growable: false);
   }
 
   /// Adds actual audible playback time (v7). Negative/zero deltas are ignored
@@ -1729,4 +1819,37 @@ class ContinueListeningEntry {
 
   final Track track;
   final int positionMs;
+}
+
+/// One "On this day" result: a track played on this month/day in a previous
+/// year, with its most recent play time and total plays on this date.
+class PlayOnThisDayRow {
+  const PlayOnThisDayRow({
+    required this.trackId,
+    required this.playedAtMs,
+    required this.title,
+    required this.artist,
+    required this.playCount,
+  });
+
+  final int trackId;
+  final int playedAtMs;
+  final String title;
+  final String artist;
+  final int playCount;
+
+  /// How many years ago the most recent play on this date was.
+  /// Returns 0 when played today.
+  int get yearsAgo {
+    final played = DateTime.fromMillisecondsSinceEpoch(playedAtMs);
+    return DateTime.now().year - played.year;
+  }
+
+  /// Human-readable label: "Today", "1 year ago", "2 years ago", etc.
+  String get yearsAgoLabel {
+    final y = yearsAgo;
+    if (y == 0) return 'Today';
+    if (y == 1) return '1 year ago';
+    return '$y years ago';
+  }
 }

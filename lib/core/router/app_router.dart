@@ -14,6 +14,7 @@ import '../../features/library/presentation/media_info_screen.dart';
 import '../../features/library/presentation/playlist_detail_screen.dart';
 import '../../features/library/presentation/smart_tracks_screen.dart';
 import '../../features/library/presentation/video_folders_screen.dart';
+import '../../features/memories/presentation/memories_screen.dart';
 import '../../features/downloads/presentation/downloads_screen.dart';
 import '../../features/identify/presentation/identify_page.dart';
 import '../../features/identify/presentation/track_detail_page.dart';
@@ -138,6 +139,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/continue',
         name: 'continue',
         builder: (_, _) => const ContinueListeningScreen(),
+      ),
+      // M12 — Memories: "On this day, you were listening to..."
+      GoRoute(
+        path: '/memories',
+        name: MemoriesScreen.routeName,
+        builder: (_, _) => const MemoriesScreen(),
       ),
       GoRoute(
         path: '/media/:id',

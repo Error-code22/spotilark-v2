@@ -14,7 +14,10 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
-import 'quickjs_downloader.dart';
+/// Downloads and verifies the QuickJS runtime. Imported deferred so the
+/// desktop-only QuickJS code stays out of the Android compile path (R8 would
+/// otherwise see references to jdk.dynalink/java.beans from transitive deps).
+import 'quickjs_downloader.dart' deferred as quickjs_downloader;
 
 /// Resolves `--js-runtimes` arguments for yt-dlp.
 class JsRuntime {
@@ -113,7 +116,7 @@ Future<List<String>> ensureJsRuntime({
   required String toolsDirectory,
   String? ytDlpBinary,
   http.Client? client,
-  QuickJsDownloader? downloader,
+  Object? downloader, // Uses Object? to avoid deferred type in signature
   Duration timeout = const Duration(minutes: 3),
 }) async {
   final existing = JsRuntime(
@@ -121,11 +124,15 @@ Future<List<String>> ensureJsRuntime({
   ).args(ytDlpBinary: ytDlpBinary);
   if (existing.isNotEmpty) return existing;
 
+  // Load deferred QuickJS library (desktop-only). On Android this code path
+  // is never reached because YtDlpMediaExtractor is only instantiated on desktop.
+  await quickjs_downloader.loadLibrary();
+
   final ownedClient = client == null;
   final httpClient = client ?? http.Client();
-  final resolved =
-      downloader ??
-      QuickJsDownloader(client: httpClient, timeout: timeout);
+  // Use dynamic to avoid deferred type in cast/assignment.
+  final resolved = (downloader as dynamic) ??
+      quickjs_downloader.QuickJsDownloader(client: httpClient, timeout: timeout);
   try {
     await resolved.downloadTo(toolsDirectory);
   } catch (_) {

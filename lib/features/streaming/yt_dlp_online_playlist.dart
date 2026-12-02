@@ -11,7 +11,6 @@ import 'dart:io';
 import 'online_playlist.dart';
 import 'online_search.dart';
 import 'stream_models.dart';
-import 'yt_dlp_media_extractor.dart' show ProcessRunner;
 
 class YtDlpPlaylistImporter implements OnlinePlaylistImporter {
   YtDlpPlaylistImporter({

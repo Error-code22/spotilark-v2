@@ -21,6 +21,7 @@ import 'package:screen_brightness/screen_brightness.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/utils/format.dart';
+import '../../../core/platform/system_providers.dart';
 import '../../library/data/library_providers.dart';
 import '../../playback/data/playback_providers.dart';
 import '../../streaming/online_search.dart';
@@ -463,6 +464,18 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     }
   }
 
+  /// M12 — Picture-in-Picture. Only works on Android 8.0+.
+  Future<void> _enterPictureInPicture() async {
+    final ok = await ref.read(systemChannelProvider).enterPictureInPicture();
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Picture-in-picture not available on this device.'),
+        ),
+      );
+    }
+  }
+
   // ── M8e: rotate, aspect ratio, double-tap seek ──────────────────────────
 
   /// Lark's `ll_switch_orientation` ("Rotate"): the screen opens portrait
@@ -759,6 +772,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                   });
                   _restartHideTimer();
                 },
+                onPictureInPicture: _enterPictureInPicture,
                 onSeekStart: _seekTo,
                 onSeekUpdate: _seekTo,
                 onSeekEnd: _seekTo,

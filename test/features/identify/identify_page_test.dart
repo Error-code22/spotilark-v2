@@ -20,6 +20,9 @@ import 'package:spotilark/features/identify/data/identify_providers.dart';
 import 'package:spotilark/features/identify/presentation/identify_page.dart';
 import 'package:spotilark/features/identify/data/recognition_history.dart';
 import 'package:spotilark/features/identify/domain/recognizer.dart';
+import 'package:spotilark/features/streaming/media_extractor.dart';
+import 'package:spotilark/features/streaming/stream_models.dart';
+import 'package:spotilark/features/streaming/streaming_providers.dart';
 
 /// Fake IdentifyFlow that allows external state control for testing.
 class _FakeIdentifyFlow extends IdentifyFlow {
@@ -132,9 +135,29 @@ Widget buildIdentifyTestWidget({
       databaseProvider.overrideWithValue(database),
       identifyFlowProvider.overrideWith(() => testFlow),
       connectClientProvider.overrideWith(() => testClient),
+      // Fake media extractor so Play on PC's direct-URL resolution
+      // falls through to the youtube fallback in tests.
+      mediaExtractorProvider.overrideWithValue(const _FakeMediaExtractor()),
     ],
     child: MaterialApp.router(routerConfig: _testIdentifyRouter()),
   );
+}
+
+/// Fake media extractor that returns no playable streams, so the host falls
+/// back to the youtube path in tests.
+class _FakeMediaExtractor implements MediaExtractor {
+  const _FakeMediaExtractor();
+
+  @override
+  Future<MediaExtraction> extract(String videoId) async {
+    return MediaExtraction(
+      videoId: videoId,
+      title: '',
+      fetchedAt: DateTime.now(),
+      audioStreams: const [],
+      videoStreams: const [],
+    );
+  }
 }
 
 void main() {

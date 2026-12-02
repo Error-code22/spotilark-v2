@@ -38,6 +38,7 @@ VideoControlsOverlay _overlay({
   onSeekStart: (d) => log.add('seekStart:${d.inSeconds}'),
   onSeekUpdate: (d) => log.add('seekUpdate:${d.inSeconds}'),
   onSeekEnd: (d) => log.add('seekEnd:${d.inSeconds}'),
+  onPictureInPicture: () => log.add('pip'),
 );
 
 Future<void> _pump(WidgetTester tester, VideoControlsOverlay overlay) async {

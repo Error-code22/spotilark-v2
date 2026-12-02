@@ -262,7 +262,10 @@ void main() {
 
     expect(find.text('Search lyrics online'), findsOneWidget);
     expect(
-      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      tester.widget<SwitchListTile>(
+        find.byWidgetPredicate((w) =>
+            w is SwitchListTile && (w.title as Text).data == 'Search lyrics online'),
+      ).value,
       isTrue,
       reason: 'Lark fetches by default',
     );
@@ -271,7 +274,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      tester.widget<SwitchListTile>(
+        find.byWidgetPredicate((w) =>
+            w is SwitchListTile && (w.title as Text).data == 'Search lyrics online'),
+      ).value,
       isFalse,
     );
     expect(await AppSettingsStore(db).get('settings.lyrics.online'), '0');

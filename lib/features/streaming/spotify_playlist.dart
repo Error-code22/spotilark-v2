@@ -19,8 +19,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'online_playlist.dart';
 import 'online_search.dart';
+import 'stream_models.dart';
 import 'streaming_providers.dart';
-import 'yt_dlp_media_extractor.dart' show ProcessRunner;
 
 /// Spotify playlist id pattern: 22 alphanumeric chars.
 final RegExp _spotifyPlaylistIdPattern =

@@ -20,6 +20,7 @@ import '../../streaming/online_playback.dart';
 import '../../streaming/online_playlist.dart';
 import '../../streaming/online_search.dart';
 import '../../streaming/spotify_playlist.dart';
+import '../../streaming/spotify_url_importer.dart';
 import '../../streaming/stream_models.dart';
 import '../../video/presentation/video_player_screen.dart';
 import '../../streaming/streaming_providers.dart';
@@ -257,14 +258,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     try {
       OnlinePlaylist playlist;
       if (spotifyUrl != null) {
-        // Desktop only: extract Spotify tracks via yt-dlp, then match each to
-        // YouTube for playback.
-        if (!Platform.isWindows && !Platform.isLinux && !Platform.isMacOS) {
-          _showMessage('Spotify playlist import is desktop-only.');
-          return;
+        // Extract Spotify tracks and match each to YouTube for playback.
+        // Desktop uses yt-dlp; mobile scrapes the public playlist page.
+        List<SpotifyTrack> spotifyTracks;
+        if (_isDesktop) {
+          final importer = ref.read(spotifyPlaylistImporterProvider);
+          spotifyTracks = await importer.importTracks(spotifyUrl);
+        } else {
+          final imported = await importSpotifyPlaylistFromUrl(spotifyUrl);
+          spotifyTracks = imported.tracks;
         }
-        final importer = ref.read(spotifyPlaylistImporterProvider);
-        final spotifyTracks = await importer.importTracks(spotifyUrl);
         final onlineTracks = await matchSpotifyTracksToYouTube(
           ref,
           spotifyTracks,
@@ -306,6 +309,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
   }
+
+  bool get _isDesktop =>
+      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   @override
   Widget build(BuildContext context) {

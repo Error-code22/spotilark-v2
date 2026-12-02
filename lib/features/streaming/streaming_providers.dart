@@ -15,7 +15,6 @@ import '../../core/db/database_provider.dart';
 import 'media_extractor.dart';
 import 'online_playlist.dart';
 import 'online_search.dart';
-import 'quickjs_downloader.dart';
 import 'spotify_playlist.dart';
 import 'stream_resolver.dart';
 import 'yt_dlp_binary.dart';
@@ -25,6 +24,11 @@ import 'yt_dlp_online_search.dart';
 import 'yt_extractor_media_extractor.dart';
 import 'yt_extractor_online_playlist.dart';
 import 'yt_extractor_online_search.dart';
+
+// Deferred import — only loaded on desktop where QuickJS is actually used.
+// This keeps QuickJS-related code out of the Android compile path so R8
+// doesn't see references to jdk.dynalink/java.beans from transitive deps.
+import 'quickjs_downloader.dart' deferred as quickjs_downloader;
 
 bool get _isDesktop =>
     Platform.isWindows || Platform.isLinux || Platform.isMacOS;
@@ -108,9 +112,11 @@ class YtDlpBinaryController extends Notifier<YtDlpLocation?> {
 final mediaExtractorProvider = Provider<MediaExtractor>((ref) {
   if (Platform.isAndroid) return YtExtractorMediaExtractor();
   if (_isDesktop) {
+    // Load deferred QuickJS library before instantiating (desktop-only code path).
+    quickjs_downloader.loadLibrary();
     return YtDlpMediaExtractor(
       binary: ref.watch(ytDlpBinaryProvider)?.path,
-      quickJsDownloader: QuickJsDownloader(client: http.Client()),
+      quickJsDownloader: quickjs_downloader.QuickJsDownloader(client: http.Client()),
     );
   }
   throw UnsupportedError(

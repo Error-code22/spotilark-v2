@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/db/app_database.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/format.dart';
-import 'album_art.dart';
+import 'library_row.dart';
 
 /// Shared row for the Artists / Albums tabs — Lark's `item_list_artist_medium`
 /// / `item_list_album_medium`: circular art + title + count
@@ -29,32 +29,29 @@ class GroupTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final weak = Theme.of(context).extension<SpotilarkPalette>()?.contentWeak;
+    final radius = BorderRadius.circular(artSize * 0.25);
 
-    return ListTile(
+    return LibraryRow(
       contentPadding: EdgeInsets.symmetric(
         horizontal: 16,
         vertical: artSize <= 40 ? 0 : 2,
       ),
       onTap: onTap,
-      leading: AlbumArt(
+      cover: LibraryCover(
         albumId: albumId,
-        size: artSize,
         icon: icon,
+        size: artSize,
+        borderRadius: radius,
         // Albums have a real cover slot; artists keep the person glyph.
         brandedPlaceholder: albumId != null,
       ),
-      title: Text(
-        title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: Theme.of(context).textTheme.bodyLarge,
-      ),
-      subtitle: Text(
-        subtitle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: weak),
-      ),
+      title: title,
+      subtitle: subtitle,
+      titleStyle: Theme.of(context).textTheme.bodyLarge,
+      subtitleStyle: Theme.of(context)
+          .textTheme
+          .bodyMedium
+          ?.copyWith(color: weak),
     );
   }
 }
@@ -76,32 +73,27 @@ class FolderTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = Theme.of(context).extension<SpotilarkPalette>();
-    final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
     final weak = palette?.contentWeak;
     final count = '${folder.count} ${folder.count == 1 ? 'song' : 'songs'}';
+    final radius = BorderRadius.circular(artSize * 0.25);
 
-    return ListTile(
+    return LibraryRow(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
       onTap: onTap,
-      leading: Container(
-        width: artSize,
-        height: artSize,
-        decoration: BoxDecoration(
-          color: accent.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Icon(Icons.folder, size: artSize * 0.55, color: accent),
+      cover: LibraryCover(
+        icon: Icons.folder,
+        size: artSize,
+        borderRadius: radius,
+        brandedPlaceholder: false,
+        badge: null,
       ),
-      title: Text(
-        folder.name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: Theme.of(context).textTheme.bodyLarge,
-      ),
-      subtitle: Text(
-        count,
-        style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: weak),
-      ),
+      title: folder.name,
+      subtitle: count,
+      titleStyle: Theme.of(context).textTheme.bodyLarge,
+      subtitleStyle: Theme.of(context)
+          .textTheme
+          .bodyMedium
+          ?.copyWith(color: weak),
     );
   }
 }

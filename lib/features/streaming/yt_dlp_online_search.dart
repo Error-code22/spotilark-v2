@@ -10,7 +10,6 @@ import 'dart:io';
 
 import 'online_search.dart';
 import 'stream_models.dart';
-import 'yt_dlp_media_extractor.dart' show ProcessRunner;
 
 class YtDlpOnlineSearch implements OnlineSearch {
   YtDlpOnlineSearch({

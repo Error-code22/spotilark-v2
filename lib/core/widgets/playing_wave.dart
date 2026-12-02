@@ -68,10 +68,12 @@ class _PlayingWaveState extends State<PlayingWave>
     return ExcludeSemantics(
       child: SizedBox.square(
         dimension: widget.size,
-        child: AnimatedBuilder(
-          animation: _controller,
-          builder: (context, _) => CustomPaint(
-            painter: _WavePainter(progress: _controller.value, color: color),
+        child: RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, _) => CustomPaint(
+              painter: _WavePainter(progress: _controller.value, color: color),
+            ),
           ),
         ),
       ),

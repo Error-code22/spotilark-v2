@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../stream_models.dart';
 import '../streaming_providers.dart';
+import '../../../core/utils/format.dart';
 
 class StreamTestScreen extends ConsumerStatefulWidget {
   const StreamTestScreen({super.key});
@@ -230,7 +231,7 @@ class _ResultCard extends StatelessWidget {
             ],
             const SizedBox(height: 4),
             Text(
-              '${_duration(info.duration)} · id ${info.videoId}',
+              '${formatDurationHms(info.duration)} · id ${info.videoId}',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
               ),
@@ -270,15 +271,6 @@ class _ResultCard extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  String _duration(Duration duration) {
-    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-    if (duration.inHours > 0) {
-      return '${duration.inHours}:$minutes:$seconds';
-    }
-    return '$minutes:$seconds';
   }
 }
 

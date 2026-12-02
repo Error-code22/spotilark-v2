@@ -361,3 +361,94 @@ final appInfoProvider = FutureProvider<AppInfo?>((ref) async {
     return null;
   }
 });
+
+// ── Gapless / skip silence (v12) ───────────────────────────────────────────
+
+/// Persisted gapless on/off. Wired to just_audio's setSkipSilence.
+final gaplessProvider = NotifierProvider<GaplessController, bool>(
+  GaplessController.new,
+);
+
+class GaplessController extends Notifier<bool> {
+  static const _key = 'playback.gapless';
+
+  @override
+  bool build() {
+    _restore();
+    return false;
+  }
+
+  Future<void> _restore() async {
+    try {
+      final raw = await AppSettingsStore(ref.read(databaseProvider)).get(_key);
+      if (raw != null) state = raw == 'true';
+    } catch (_) {
+      // Default false.
+    }
+  }
+
+  void set(bool enabled) {
+    state = enabled;
+    _persist(enabled);
+    ref.read(audioHandlerProvider).setGaplessEnabled(enabled).catchError((_) {});
+  }
+
+  void _persist(bool enabled) {
+    try {
+      AppSettingsStore(ref.read(databaseProvider))
+          .set(_key, enabled ? 'true' : 'false')
+          .catchError((_) {});
+    } catch (_) {}
+  }
+}
+
+// ── Hidden files vault PIN (v12) ──────────────────────────────────────────
+
+/// Persisted 4-digit PIN for unlocking hidden files. Empty = no PIN set.
+final vaultPinProvider = NotifierProvider<VaultPinController, String?>(
+  VaultPinController.new,
+);
+
+class VaultPinController extends Notifier<String?> {
+  static const _key = 'playback.vault_pin';
+
+  @override
+  String? build() {
+    _restore();
+    return null;
+  }
+
+  Future<void> _restore() async {
+    try {
+      final pin = await AppSettingsStore(ref.read(databaseProvider)).get(_key);
+      state = pin;
+    } catch (_) {
+      state = null;
+    }
+  }
+
+  /// Current PIN value (null or empty = no PIN set).
+  String? get currentPin => state;
+
+  /// Sets or clears the vault PIN. Empty string clears it.
+  void setPin(String? pin) {
+    state = pin;
+    _persist(pin);
+  }
+
+  /// Verifies [candidate] against the stored PIN. Returns true if no PIN is
+  /// set (unlocked by default) or the candidate matches.
+  bool verify(String candidate) {
+    final stored = state;
+    if (stored == null || stored.isEmpty) return true;
+    return stored == candidate;
+  }
+
+  void _persist(String? pin) {
+    try {
+      AppSettingsStore(ref.read(databaseProvider))
+          .set(_key, pin ?? '')
+          .catchError((_) {});
+    } catch (_) {}
+  }
+}

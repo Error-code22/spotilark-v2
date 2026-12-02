@@ -40,6 +40,11 @@ class SystemChannel {
     }
   }
 
+  /// Enters Picture-in-Picture mode (Android 8.0+). Returns true if PiP
+  /// started; false if unsupported or denied.
+  Future<bool> enterPictureInPicture() =>
+      _bool('enterPictureInPicture');
+
   Future<bool> _bool(String method) async {
     try {
       return await _channel.invokeMethod<bool>(method) ?? false;

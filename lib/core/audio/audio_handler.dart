@@ -119,6 +119,9 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// can seek back after re-resolving an expired URL.
   Duration? _pausePosition;
 
+  /// Persisted gapless / skip-silence state (default off).
+  bool _gaplessEnabled = false;
+
   /// Auto-pauses playback at ~5 h 30 m so the signed URL never expires mid-
   /// stream. Cancelled on pause, seek, stop or queue replacement.
   Timer? _autoPauseTimer;
@@ -372,6 +375,19 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   @override
   Future<void> setSpeed(double speed) =>
       _player.setSpeed(speed.clamp(0.5, 2.0));
+
+  // ── Gapless / skip silence (v12) ─────────────────────────────────────────
+
+  bool get gaplessEnabled => _gaplessEnabled;
+
+  Future<void> setGaplessEnabled(bool enabled) async {
+    _gaplessEnabled = enabled;
+    try {
+      await _player.setSkipSilenceEnabled(enabled);
+    } on PlayerException catch (_) {
+      // graceful degradation
+    }
+  }
 
   // ── Listening-time accumulation (v7) ─────────────────────────────────────
   int? _listenIndex;

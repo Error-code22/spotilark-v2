@@ -174,6 +174,17 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
 
+        // M12 — Picture-in-Picture (spotilark/pip)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "spotilark/pip")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "enterPictureInPicture" -> {
+                        result.success(enterPictureInPicture())
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
         // M6 — audio effects. Every mutating call returns the FULL info map,
         // so Dart re-syncs from one authoritative read instead of replaying
         // its own optimistic state.
@@ -678,6 +689,21 @@ class MainActivity : AudioServiceActivity() {
             startActivity(Intent.createChooser(send, subject))
         } catch (_: Throwable) {
             // No share target — Settings offers Copy diagnostics as a fallback.
+        }
+    }
+
+    /// Enters Picture-in-Picture mode if the device supports it (Android 8.0+).
+    /// Returns true if PiP was entered, false otherwise.
+    private fun enterPictureInPicture(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                enterPictureInPicture()
+                true
+            } catch (t: Throwable) {
+                false
+            }
+        } else {
+            false
         }
     }
 

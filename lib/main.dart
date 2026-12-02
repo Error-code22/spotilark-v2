@@ -22,11 +22,15 @@ import 'features/onboarding/data/onboarding_providers.dart';
 import 'features/player/presentation/player_shell.dart';
 import 'features/playback/data/playback_providers.dart';
 import 'features/settings/data/settings_providers.dart';
+import 'features/streaming/media_extractor.dart';
 import 'features/streaming/stream_models.dart';
 import 'features/streaming/stream_resolver.dart';
 import 'features/streaming/yt_dlp_binary.dart';
-import 'features/streaming/yt_dlp_media_extractor.dart';
 import 'features/streaming/yt_extractor_media_extractor.dart';
+
+// Deferred import — only loaded on desktop where yt-dlp/QuickJS are used.
+// This keeps desktop-only code out of the Android compile path.
+import 'features/streaming/yt_dlp_media_extractor.dart' deferred as yt_dlp_media_extractor;
 
 /// Holds the process-wide instance lock for as long as the app runs.
 SingleInstanceGuard? _instanceGuard;
@@ -90,9 +94,14 @@ Future<void> main(List<String> args) async {
           appDataDirectory: appData.path,
           applicationDirectory: File(Platform.resolvedExecutable).parent.path,
         ).locate();
-  final extractor = Platform.isAndroid
-      ? YtExtractorMediaExtractor()
-      : YtDlpMediaExtractor(binary: ytDlp?.path);
+  late final MediaExtractor extractor;
+  if (Platform.isAndroid) {
+    extractor = YtExtractorMediaExtractor();
+  } else {
+    // Load deferred yt-dlp/QuickJS library (desktop-only code path).
+    await yt_dlp_media_extractor.loadLibrary();
+    extractor = yt_dlp_media_extractor.YtDlpMediaExtractor(binary: ytDlp?.path);
+  }
   final resolver = StreamResolver(extractor);
 
   // Boot the media session before the first frame so the notification and

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/db/app_database.dart';
 import '../../onboarding/data/onboarding_providers.dart';
 import '../../onboarding/presentation/onboarding_overlay.dart';
 import '../../player/presentation/player_shell.dart';
@@ -128,9 +129,13 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                       onSelectAll: () {
                         final tracks =
                             ref.read(sortedTracksProvider).value ?? const [];
+                        final ids = <int>[];
+                        for (final t in tracks.whereType<Track>()) {
+                          ids.add(t.id);
+                        }
                         ref
                             .read(selectionProvider.notifier)
-                            .replaceAll(tracks.map((t) => t.id));
+                            .replaceAll(ids);
                       },
                     )
                   else
@@ -143,6 +148,8 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                       onAdd: _tabs[_index] == LibraryTab.playlists
                           ? () => showCreatePlaylistDialog(context)
                           : null,
+                      // M12 — Memories tab accessible from any library tab.
+                      onMemories: () => context.push('/memories'),
                     ),
                   if (!selecting)
                     _TabStrip(selected: _index, onSelect: _select, tabs: _tabs),
@@ -220,18 +227,21 @@ class _SelectionHead extends StatelessWidget {
 /// `main_head.xml`: logo + wordmark on the left, sort/search/settings on the
 /// right. (The feedback badge of Lark's head has no v1 equivalent.)
 /// [onAdd] is the Playlists-tab `+` (Lark shows it only there).
+/// [onMemories] opens the "On this day" Memories screen.
 class _MainHeadView extends StatelessWidget {
   const _MainHeadView({
     required this.onSort,
     required this.onSearch,
     required this.onConnect,
     this.onAdd,
+    this.onMemories,
   });
 
   final VoidCallback onSort;
   final VoidCallback onSearch;
   final VoidCallback onConnect;
   final VoidCallback? onAdd;
+  final VoidCallback? onMemories;
 
   @override
   Widget build(BuildContext context) {
@@ -287,6 +297,12 @@ class _MainHeadView extends StatelessWidget {
             // exit the app (session-19 audit).
             onPressed: () => context.push('/settings'),
           ),
+          if (onMemories != null)
+            IconButton(
+              tooltip: 'Memories',
+              icon: const Icon(Icons.history),
+              onPressed: onMemories,
+            ),
         ],
       ),
     );

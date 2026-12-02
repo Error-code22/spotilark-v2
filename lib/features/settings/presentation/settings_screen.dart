@@ -211,6 +211,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const _SectionHeader('Playback'),
           const _PreventStopTile(),
           const _NotificationTile(),
+          SwitchListTile(
+            secondary: const Icon(Icons.skip_next_outlined),
+            title: const Text('Gapless playback'),
+            subtitle: const Text('Skip silence between tracks'),
+            value: ref.watch(gaplessProvider),
+            onChanged: (v) => ref.read(gaplessProvider.notifier).set(v),
+          ),
+          // M12 — Vault PIN for hidden files. Empty = no PIN (unlocked).
+          SwitchListTile(
+            secondary: const Icon(Icons.lock_outlined),
+            title: const Text('Vault PIN'),
+            subtitle: Text(
+              (ref.watch(vaultPinProvider) ?? '').isEmpty
+                  ? 'Not set'
+                  : 'Set — required to view hidden files',
+            ),
+            value: (ref.watch(vaultPinProvider) ?? '').isNotEmpty,
+            onChanged: (v) {
+              if (v) _setVaultPin(context, ref);
+              else ref.read(vaultPinProvider.notifier).setPin(null);
+            },
+          ),
           // Desktop only: Android reads YouTube through NewPipe, in-process.
           if (Platform.isWindows || Platform.isLinux) ...[
             const Divider(),
@@ -407,6 +429,71 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         content: Text('Diagnostics copied'),
       ),
     );
+  }
+
+  /// Sets or clears the vault PIN via a 4-digit entry dialog.
+  Future<void> _setVaultPin(BuildContext context, WidgetRef ref) async {
+    final notifier = ref.read(vaultPinProvider.notifier);
+    final current = notifier.state ?? '';
+    final controller = TextEditingController(text: current);
+    final result = await showDialog<String?>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(current.isEmpty ? 'Set vault PIN' : 'Change vault PIN'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              current.isEmpty
+                  ? 'Create a 4-digit PIN to lock hidden files.'
+                  : 'Enter your current PIN:',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              obscureText: true,
+              keyboardType: TextInputType.number,
+              maxLength: 4,
+              decoration: const InputDecoration(
+                hintText: 'PIN',
+                counterText: '',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(null),
+            child: const Text('Cancel'),
+          ),
+          if (current.isNotEmpty)
+            TextButton(
+              onPressed: () {
+                notifier.setPin(null);
+                Navigator.of(dialogContext).pop(true);
+              },
+              child: const Text('Remove PIN'),
+            ),
+          FilledButton(
+            onPressed: () {
+              final pin = controller.text;
+              if (pin.length == 4) {
+                notifier.setPin(pin);
+                Navigator.of(dialogContext).pop(true);
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (result == null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('PIN unchanged'),
+        ),
+      );
+    }
   }
 
   static String _two(int value) => value.toString().padLeft(2, '0');
