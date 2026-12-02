@@ -6,6 +6,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
@@ -20,6 +21,12 @@ import 'media_stream_handler.dart';
 typedef MediaTrackLocationLookup =
     Future<({String folderPath, String fileName})?> Function(int trackId);
 
+/// Looks up album artwork bytes for a track by its library id.
+///
+/// Returns null when artwork is unavailable. The lookup should apply the same
+/// visibility predicate as [AppDatabase.fetchLibraryPage].
+typedef MediaArtworkLookup = Future<Uint8List?> Function(int trackId);
+
 /// Clock function for injectable time in tests.
 typedef Clock = DateTime Function();
 
@@ -30,6 +37,7 @@ class MediaRequestRouter {
     required MediaTrackLocationLookup lookup,
     required bool Function() sharingEnabled,
     required bool Function() downloadsAllowed,
+    this.artwork,
     Clock? clock,
     this.maxConcurrentStreams = 8,
     this.maxRequestsPerWindow = 200,
@@ -45,6 +53,7 @@ class MediaRequestRouter {
   final bool Function() _sharingEnabled;
   final bool Function() _downloadsAllowed;
   final Clock _clock;
+  final MediaArtworkLookup? artwork;
   final int maxConcurrentStreams;
   final int maxRequestsPerWindow;
   final Duration window;
@@ -55,7 +64,8 @@ class MediaRequestRouter {
 
   /// Handles an incoming /media/ HTTP request.
   ///
-  /// Path must be exactly `/media/<token>/<trackId>` (optionally with query).
+  /// Audio path: `/media/<token>/<trackId>` (optionally with `?download=1`).
+  /// Artwork path: `/media/<token>/<trackId>/artwork`.
   /// Any other path → 404 without touching the filesystem or database.
   /// Unknown/expired/revoked token or wrong peer → 403.
   /// Sharing disabled → 403 for every media request.
@@ -66,10 +76,22 @@ class MediaRequestRouter {
   /// Request rate cap exceeded → 429.
   /// Never logs or echoes the token.
   Future<void> handle(HttpRequest request) async {
-    // Path segments must be exactly ['', 'media', <token>, <trackId>]
     final path = request.uri.path;
     final segments = path.split('/');
-    if (segments.length != 4 || segments[0] != '' || segments[1] != 'media') {
+
+    // Accept paths of length 4 (audio) or 5 with 'artwork' as the 5th segment.
+    // Segments are ['', 'media', <token>, <trackId>] or ['', 'media', <token>, <trackId>, 'artwork'].
+    if (segments.length != 4 && segments.length != 5) {
+      _send404(request);
+      return;
+    }
+    if (segments[0] != '' || segments[1] != 'media') {
+      _send404(request);
+      return;
+    }
+
+    final bool isArtwork = segments.length == 5 && segments[4] == 'artwork';
+    if (segments.length == 5 && !isArtwork) {
       _send404(request);
       return;
     }
@@ -110,6 +132,35 @@ class MediaRequestRouter {
       return;
     }
 
+    if (isArtwork) {
+      // Artwork path: no concurrent stream slot, no Range, simple 200 with bytes.
+      final artworkLookup = artwork;
+      if (artworkLookup == null) {
+        _send404(request);
+        return;
+      }
+      final bytes = await artworkLookup(trackId);
+      if (bytes == null || bytes.isEmpty) {
+        _send404(request);
+        return;
+      }
+      // Detect content type from magic bytes.
+      final contentType = _detectImageContentType(bytes);
+      try {
+        request.response
+          ..statusCode = HttpStatus.ok
+          ..headers.set(HttpHeaders.contentTypeHeader, contentType)
+          ..headers.set(HttpHeaders.cacheControlHeader, 'private, max-age=3600')
+          ..contentLength = bytes.length
+          ..add(bytes)
+          ..close();
+      } catch (_) {
+        // Response already committed or client disconnected.
+      }
+      return;
+    }
+
+    // Audio path (original behavior).
     // Concurrent stream limit: check before lookup to avoid unnecessary work
     if (!_acquireStreamSlot(peerId)) {
       _send429(request);
@@ -167,6 +218,34 @@ class MediaRequestRouter {
     } finally {
       _releaseStreamSlot(peerId);
     }
+  }
+
+  /// Detects image content type from magic bytes.
+  ///
+  /// Returns the appropriate MIME type, or `application/octet-stream` if unknown.
+  static String _detectImageContentType(Uint8List bytes) {
+    if (bytes.length < 4) return 'application/octet-stream';
+
+    // JPEG: FF D8 FF
+    if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) {
+      return 'image/jpeg';
+    }
+    // PNG: 89 50 4E 47
+    if (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47) {
+      return 'image/png';
+    }
+    // GIF: GIF8 (GIF87a or GIF89a)
+    if (bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x38) {
+      return 'image/gif';
+    }
+    // WebP: RIFF....WEBP (RIFF + size + WEBP)
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 &&
+        bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50) {
+      return 'image/webp';
+    }
+
+    return 'application/octet-stream';
   }
 
   /// Checks the request rate for [peerId] against the rolling window limit.

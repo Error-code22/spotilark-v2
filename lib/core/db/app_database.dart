@@ -767,6 +767,23 @@ class AppDatabase extends _$AppDatabase {
     return (folderPath: folderPath, fileName: fileName);
   }
 
+  /// Album ID for one visible library row.
+  /// Returns null when the row is missing, deleted, a video, or user-hidden.
+  Future<int?> fetchTrackAlbumId(int id) async {
+    final query = select(tracks)
+      ..where(
+        (t) =>
+            t.id.equals(id) &
+            t.isDeleted.equals(false) &
+            t.isVideo.equals(false) &
+            t.isUserHidden.equals(false) &
+            (t.isHidden.equals(false) | t.isHiddenSuppressed.equals(true)),
+      );
+    final row = await query.getSingleOrNull();
+    if (row == null) return null;
+    return row.albumId;
+  }
+
   /// Called by the playback handler when a track starts (M4 play counting).
   /// v7 also stamps the Recently-played clock in the same statement.
   Future<void> recordPlay(int trackId) {

@@ -1,8 +1,9 @@
-/// Tests for MediaRequestRouter: sharing/download gates and rate limiting.
+/// Tests for MediaRequestRouter: sharing/download gates, rate limiting, and artwork.
 library;
 
 import 'dart:io';
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
@@ -184,5 +185,146 @@ void main() {
         expect(resp7.statusCode, HttpStatus.notFound);
       },
     );
+  });
+
+  group('artwork endpoint', () {
+    // Valid JPEG magic bytes
+    final jpegBytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46]);
+    // Valid PNG magic bytes
+    final pngBytes = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+    // Valid GIF magic bytes
+    final gifBytes = Uint8List.fromList([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]);
+    // Valid WebP magic bytes (RIFF + size + WEBP)
+    final webpBytes = Uint8List.fromList([
+      0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50
+    ]);
+
+    void setUpArtworkRouter({
+      required Future<Uint8List?> Function(int) artworkLookup,
+      bool sharingEnabled = true,
+    }) {
+      tokenStore = MediaTokenStore(
+        now: () => DateTime(2026, 11, 16, 12),
+        tokenFactory: () => 'test-token-1',
+      );
+      router = MediaRequestRouter(
+        tokens: tokenStore,
+        lookup: (id) async => null, // Not used for artwork
+        sharingEnabled: () => sharingEnabled,
+        downloadsAllowed: () => true,
+        artwork: artworkLookup,
+      );
+    }
+
+    test('valid token + JPEG artwork bytes → 200 + image/jpeg', () async {
+      setUpArtworkRouter(artworkLookup: (id) async => (id == 42) ? jpegBytes : null);
+      final token = tokenStore.mint('test-peer').token;
+
+      final resp = await request('/media/$token/42/artwork');
+      expect(resp.statusCode, HttpStatus.ok);
+      expect(resp.headers.contentType?.mimeType, equals('image/jpeg'));
+      expect(resp.headers.value(HttpHeaders.cacheControlHeader), equals('private, max-age=3600'));
+    });
+
+    test('valid token + PNG artwork bytes → 200 + image/png', () async {
+      setUpArtworkRouter(artworkLookup: (id) async => (id == 42) ? pngBytes : null);
+      final token = tokenStore.mint('test-peer').token;
+
+      final resp = await request('/media/$token/42/artwork');
+      expect(resp.statusCode, HttpStatus.ok);
+      expect(resp.headers.contentType?.mimeType, equals('image/png'));
+    });
+
+    test('valid token + GIF artwork bytes → 200 + image/gif', () async {
+      setUpArtworkRouter(artworkLookup: (id) async => (id == 42) ? gifBytes : null);
+      final token = tokenStore.mint('test-peer').token;
+
+      final resp = await request('/media/$token/42/artwork');
+      expect(resp.statusCode, HttpStatus.ok);
+      expect(resp.headers.contentType?.mimeType, equals('image/gif'));
+    });
+
+    test('valid token + WebP artwork bytes → 200 + image/webp', () async {
+      setUpArtworkRouter(artworkLookup: (id) async => (id == 42) ? webpBytes : null);
+      final token = tokenStore.mint('test-peer').token;
+
+      final resp = await request('/media/$token/42/artwork');
+      expect(resp.statusCode, HttpStatus.ok);
+      expect(resp.headers.contentType?.mimeType, equals('image/webp'));
+    });
+
+    test('valid token + unknown bytes → 200 + application/octet-stream', () async {
+      final unknownBytes = Uint8List.fromList([0x00, 0x01, 0x02, 0x03]);
+      setUpArtworkRouter(artworkLookup: (id) async => (id == 42) ? unknownBytes : null);
+      final token = tokenStore.mint('test-peer').token;
+
+      final resp = await request('/media/$token/42/artwork');
+      expect(resp.statusCode, HttpStatus.ok);
+      expect(resp.headers.contentType?.mimeType, equals('application/octet-stream'));
+    });
+
+    test('missing artwork (null) → 404', () async {
+      setUpArtworkRouter(artworkLookup: (id) async => null);
+      final token = tokenStore.mint('test-peer').token;
+
+      final resp = await request('/media/$token/42/artwork');
+      expect(resp.statusCode, HttpStatus.notFound);
+    });
+
+    test('empty artwork bytes → 404', () async {
+      setUpArtworkRouter(artworkLookup: (id) async => Uint8List(0));
+      final token = tokenStore.mint('test-peer').token;
+
+      final resp = await request('/media/$token/42/artwork');
+      expect(resp.statusCode, HttpStatus.notFound);
+    });
+
+    test('invalid token → 403', () async {
+      setUpArtworkRouter(artworkLookup: (id) async => jpegBytes);
+      final resp = await request('/media/invalid-token/42/artwork');
+      expect(resp.statusCode, HttpStatus.forbidden);
+    });
+
+    test('sharing disabled → 403', () async {
+      setUpArtworkRouter(artworkLookup: (id) async => jpegBytes, sharingEnabled: false);
+      final token = tokenStore.mint('test-peer').token;
+
+      final resp = await request('/media/$token/42/artwork');
+      expect(resp.statusCode, HttpStatus.forbidden);
+    });
+
+    test('/media/<token>/<id>/wrong → 404', () async {
+      setUpArtworkRouter(artworkLookup: (id) async => jpegBytes);
+      final token = tokenStore.mint('test-peer').token;
+
+      final resp = await request('/media/$token/42/wrong');
+      expect(resp.statusCode, HttpStatus.notFound);
+    });
+
+    test('artwork endpoint does not consume concurrent stream slot', () async {
+      var artworkCalls = 0;
+      setUpArtworkRouter(
+        artworkLookup: (id) async {
+          artworkCalls++;
+          await Future.delayed(const Duration(milliseconds: 50));
+          return jpegBytes;
+        },
+        sharingEnabled: true,
+      );
+      final token = tokenStore.mint('test-peer').token;
+
+      // Make 10 concurrent artwork requests (more than maxConcurrentStreams default of 8)
+      final futures = <Future<HttpClientResponse>>[];
+      for (var i = 0; i < 10; i++) {
+        futures.add(request('/media/$token/42/artwork'));
+      }
+      final responses = await Future.wait(futures);
+
+      // All should succeed (200), none should be 429
+      for (final resp in responses) {
+        expect(resp.statusCode, HttpStatus.ok);
+      }
+      expect(artworkCalls, equals(10));
+    });
   });
 }

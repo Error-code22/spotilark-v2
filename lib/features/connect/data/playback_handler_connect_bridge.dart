@@ -316,6 +316,15 @@ class PlaybackHandlerConnectBridge implements ConnectPlaybackBridge {
       );
     }
 
+    // Optional signed-CDN request headers forwarded from the phone.
+    final headersRaw = trackRef['headers'];
+    final headers = <String, String>{};
+    if (headersRaw is Map) {
+      headers.addAll(headersRaw.map(
+        (key, value) => MapEntry('$key', '$value'),
+      ));
+    }
+
     final item = MediaItem(
       id: 'url:${_hashUrl(url)}',
       title: trackRef['title'] as String? ?? 'Stream',
@@ -325,7 +334,11 @@ class PlaybackHandlerConnectBridge implements ConnectPlaybackBridge {
       artUri: trackRef['artworkUrl'] != null
           ? Uri.tryParse(trackRef['artworkUrl'] as String)
           : null,
-      extras: <String, dynamic>{'source': 'url', 'streamUrl': url},
+      extras: <String, dynamic>{
+        'source': 'url',
+        'streamUrl': url,
+        if (headers.isNotEmpty) 'streamHeaders': headers,
+      },
     );
 
     await handler.setShuffleMode(AudioServiceShuffleMode.none);

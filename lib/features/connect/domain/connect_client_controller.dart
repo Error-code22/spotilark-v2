@@ -147,6 +147,16 @@ class ConnectClientState {
     return 'http://$host:$port/media/$mediaToken/$trackId';
   }
 
+  /// Returns the artwork URL for [trackId], derived from the media grant.
+  ///
+  /// Returns null when there is no valid grant, the grant has expired,
+  /// or host/port are unknown. The URL format is
+  /// `http://host:port/media/<token>/<trackId>/artwork`.
+  String? artworkUrlFor(int trackId) {
+    final base = mediaUrlFor(trackId);
+    return base == null ? null : '$base/artwork';
+  }
+
   /// The effective port for media streaming: the active connection's port,
   /// or the saved pairing's port.
   int? get mediaPort => targetPort ?? pairing?.port;

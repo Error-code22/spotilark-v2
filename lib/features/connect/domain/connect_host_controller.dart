@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/auth/account_gateway.dart';
 import '../../../core/auth/account_providers.dart';
 import '../../../core/db/database_provider.dart';
+import '../../library/data/library_providers.dart';
 import '../../identify/data/identify_settings.dart';
 import '../data/connect_providers.dart';
 import '../data/connect_store.dart';
@@ -386,6 +387,13 @@ class ConnectHostController extends Notifier<ConnectHostState> {
           MediaRequestRouter(
             tokens: _mediaTokens,
             lookup: (id) => ref.read(databaseProvider).fetchTrackLocation(id),
+            artwork: (id) async {
+              final albumId = await ref
+                  .read(databaseProvider)
+                  .fetchTrackAlbumId(id);
+              if (albumId == null) return null;
+              return ref.read(albumArtSourceProvider).albumArt(albumId);
+            },
             sharingEnabled: () => _shareLibrary,
             downloadsAllowed: () => _allowOfflineSaves,
           ).handle,
@@ -1107,13 +1115,45 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     ConnectPlayTrack request,
   ) async {
     try {
-      final trackRef = request.trackRef;
-      final kind = trackRef['kind'] as String? ?? '';
+      var trackRef = Map<String, dynamic>.from(request.trackRef);
+      var kind = trackRef['kind'] as String? ?? '';
 
       _notice(
         ConnectHostNoticeKind.received,
         'Receiving a track from your phone…',
       );
+
+      // url: play the direct audio URL the phone resolved. If direct playback
+      // fails and we know the video id, fall through to yt-dlp so the song
+      // still plays.
+      if (kind == 'url') {
+        _noticeAfter(
+          const Duration(seconds: 1),
+          ConnectHostNoticeKind.working,
+          'Using the link from your phone…',
+        );
+        try {
+          await ref
+              .read(connectPlaybackBridgeProvider)
+              .playTrack(request, peerId: session.peer.id);
+          _notice(
+            ConnectHostNoticeKind.playing,
+            'Playing ${_trackLabel(trackRef)}.',
+          );
+          _broadcastState(force: true);
+          return;
+        } catch (error) {
+          final videoId = trackRef['videoId'] as String? ?? '';
+          if (videoId.isNotEmpty) {
+            kind = 'youtube';
+            trackRef['kind'] = 'youtube';
+            trackRef['id'] = videoId;
+            // Fall through to the youtube branch below so yt-dlp retries.
+          } else {
+            rethrow;
+          }
+        }
+      }
 
       // youtube: play the exact video Shazam matched. If that video cannot be
       // resolved (removed, region-blocked, wrong song), fall back to a search
@@ -1136,7 +1176,13 @@ class ConnectHostController extends Notifier<ConnectHostState> {
           try {
             await ref
                 .read(connectPlaybackBridgeProvider)
-                .playTrack(request, peerId: session.peer.id);
+                .playTrack(
+                  ConnectPlayTrack(
+                    trackRef: trackRef,
+                    quality: request.quality,
+                  ),
+                  peerId: session.peer.id,
+                );
             _notice(
               ConnectHostNoticeKind.playing,
               'Playing ${_trackLabel(trackRef)}.',

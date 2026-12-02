@@ -1,4 +1,4 @@
-/// Tests for ConnectClientState media grant storage and mediaUrlFor.
+/// Tests for ConnectClientState media grant storage, mediaUrlFor, and artworkUrlFor.
 /// Pure unit tests - no Riverpod provider setup needed.
 library;
 

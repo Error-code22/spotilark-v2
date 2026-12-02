@@ -279,6 +279,9 @@ class _LibraryItemTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final clientState = ref.watch(connectClientProvider);
+    final artUrl = clientState.artworkUrlFor(item.id);
+
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       onTap: onTap,
@@ -293,7 +296,25 @@ class _LibraryItemTile extends ConsumerWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Center(child: Icon(Icons.music_note, color: accent, size: 24)),
+            if (artUrl != null)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.network(
+                  artUrl,
+                  fit: BoxFit.cover,
+                  width: 48,
+                  height: 48,
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) return child;
+                    return Center(child: Icon(Icons.music_note, color: accent, size: 24));
+                  },
+                  errorBuilder: (context, error, stackTrace) {
+                    return Center(child: Icon(Icons.music_note, color: accent, size: 24));
+                  },
+                ),
+              )
+            else
+              Center(child: Icon(Icons.music_note, color: accent, size: 24)),
             Positioned(
               right: 2,
               bottom: 2,
