@@ -11,7 +11,10 @@ OnlineTrack _track(String title, {String uploader = ''}) => OnlineTrack(
 void main() {
   test('rejects unrelated YouTube results instead of playing the first', () {
     final results = [
-      _track('Juice WRLD - Tales Of The Toxic (FULL SONG)', uploader: '999vibes'),
+      _track(
+        'Juice WRLD - Tales Of The Toxic (FULL SONG)',
+        uploader: '999vibes',
+      ),
       _track('Cursed - Juice WRLD (Unreleased)', uploader: 'Aidespade'),
     ];
 
@@ -23,7 +26,10 @@ void main() {
 
   test('accepts a result whose title and uploader match', () {
     final results = [
-      _track('Juice WRLD - Tales Of The Toxic (FULL SONG)', uploader: '999vibes'),
+      _track(
+        'Juice WRLD - Tales Of The Toxic (FULL SONG)',
+        uploader: '999vibes',
+      ),
       _track('Sinorix - Narcotics (Official Audio)', uploader: 'Sinorix'),
     ];
 
@@ -60,6 +66,22 @@ void main() {
       bestYouTubeMatch(results, artist: 'Sinorix', title: 'Narcotics'),
       isNull,
     );
+  });
+
+  test('ignores featured artists that the video title leaves out', () {
+    final results = [
+      _track(
+        'LOCATION 58 - BURUKLYN BOYZ ( Dir By AllDayAmar )',
+        uploader: 'BURUKLYN BOYZ',
+      ),
+    ];
+
+    final match = bestYouTubeMatch(
+      results,
+      artist: 'BURUKLYN BOYZ',
+      title: 'Location 58 (feat. AJAY & Mr Right)',
+    );
+    expect(match, isNotNull);
   });
 
   test('returns null when there are no results', () {

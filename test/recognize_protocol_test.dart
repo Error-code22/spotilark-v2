@@ -36,6 +36,7 @@ void main() {
         artworkUrl: 'https://example.com/art.jpg',
         score: 0.94,
         matchedTrackId: 42,
+        youtubeVideoId: 'L4jNLQLB3Oc',
       );
       final decoded =
           ConnectMessage.decode(original.toJson()) as ConnectRecognized;
@@ -49,6 +50,7 @@ void main() {
       expect(decoded.artworkUrl, 'https://example.com/art.jpg');
       expect(decoded.score, 0.94);
       expect(decoded.matchedTrackId, 42);
+      expect(decoded.youtubeVideoId, 'L4jNLQLB3Oc');
     });
 
     test('ConnectRecognizeFailed round-trips', () {
@@ -84,6 +86,7 @@ void main() {
         expect(decoded.artworkUrl, isNull);
         expect(decoded.score, 0);
         expect(decoded.matchedTrackId, isNull);
+        expect(decoded.youtubeVideoId, isNull);
       },
     );
 

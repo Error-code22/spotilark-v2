@@ -858,6 +858,7 @@ class ConnectRecognized extends ConnectMessage {
     this.artworkUrl,
     this.score = 0,
     this.matchedTrackId,
+    this.youtubeVideoId,
   });
 
   static const typeName = 'recognized';
@@ -870,6 +871,9 @@ class ConnectRecognized extends ConnectMessage {
   final String? artworkUrl;
   final double score;
   final int? matchedTrackId;
+
+  /// YouTube video Shazam matched to this track, when it has one.
+  final String? youtubeVideoId;
 
   @override
   String get type => typeName;
@@ -884,6 +888,7 @@ class ConnectRecognized extends ConnectMessage {
     if (artworkUrl != null) 'artworkUrl': artworkUrl,
     'score': score,
     if (matchedTrackId != null) 'matchedTrackId': matchedTrackId,
+    if (youtubeVideoId != null) 'youtubeVideoId': youtubeVideoId,
   };
 
   factory ConnectRecognized.fromPayload(Map<String, dynamic> json) {
@@ -896,6 +901,7 @@ class ConnectRecognized extends ConnectMessage {
       artworkUrl: _lenientStringOrNull(json['artworkUrl']),
       score: _lenientDouble(json['score']),
       matchedTrackId: _lenientIntOrNull(json['matchedTrackId']),
+      youtubeVideoId: _lenientStringOrNull(json['youtubeVideoId']),
     );
   }
 }

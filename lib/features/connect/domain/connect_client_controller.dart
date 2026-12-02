@@ -1572,6 +1572,7 @@ class ConnectClientController extends Notifier<ConnectClientState> {
         artworkUrl: recognized.artworkUrl,
         score: recognized.score,
         matchedTrackId: recognized.matchedTrackId,
+        youtubeVideoId: recognized.youtubeVideoId,
       ),
     );
   }

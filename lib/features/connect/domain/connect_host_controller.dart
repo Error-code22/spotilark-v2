@@ -1057,14 +1057,36 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       final trackRef = request.trackRef;
       final kind = trackRef['kind'] as String? ?? '';
 
-      // youtube-search: host searches YouTube and plays the result that
-      // actually matches the recognized song. Playing `results.first` used to
-      // play an unrelated video when YouTube had no good match.
-      if (kind == 'youtube-search') {
+      // youtube: play the exact video Shazam matched. If that video cannot be
+      // resolved (removed, region-blocked, wrong song), fall back to a search
+      // so the song can still play.
+      // youtube-search: search YouTube and play the result that matches.
+      if (kind == 'youtube' || kind == 'youtube-search') {
+        final videoId = trackRef['id'] as String? ?? '';
         final query = trackRef['query'] as String? ?? '';
         final artist = trackRef['artist'] as String? ?? '';
         final title = trackRef['title'] as String? ?? '';
-        if (query.isEmpty) {
+        final canSearch =
+            query.isNotEmpty || (artist.isNotEmpty && title.isNotEmpty);
+
+        if (kind == 'youtube' && videoId.isNotEmpty) {
+          try {
+            await ref
+                .read(connectPlaybackBridgeProvider)
+                .playTrack(request, peerId: session.peer.id);
+            _broadcastState(force: true);
+            return;
+          } on ConnectPlayTrackFailed {
+            if (!canSearch) rethrow;
+          } on Exception {
+            if (!canSearch) rethrow;
+          }
+        }
+
+        final searchQuery = query.isNotEmpty
+            ? query
+            : (canSearch ? '$artist $title'.trim() : '');
+        if (searchQuery.isEmpty) {
           throw ConnectPlayTrackFailed(
             requestId: _generateRequestId(),
             code: ConnectPlayTrackFailed.notFound,
@@ -1072,12 +1094,12 @@ class ConnectHostController extends Notifier<ConnectHostState> {
           );
         }
         final search = ref.read(onlineSearchProvider);
-        final results = await search.search(query);
+        final results = await search.search(searchQuery);
         if (results.isEmpty) {
           throw ConnectPlayTrackFailed(
             requestId: _generateRequestId(),
             code: ConnectPlayTrackFailed.notFound,
-            message: 'No YouTube results for "$query".',
+            message: 'No YouTube results for "$searchQuery".',
           );
         }
         final match = artist.isNotEmpty && title.isNotEmpty

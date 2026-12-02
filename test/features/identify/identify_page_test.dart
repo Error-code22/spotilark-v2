@@ -66,10 +66,22 @@ class _FakeConnectClientController extends ConnectClientController {
 
   ConnectClientState _testState;
 
+  /// The last trackRef passed to [playTrackOnHost], for assertions.
+  Map<String, dynamic>? lastTrackRef;
+
   @override
   ConnectClientState build() {
     ref.onDispose(() {});
     return _testState;
+  }
+
+  @override
+  Future<bool> playTrackOnHost({
+    required Map<String, dynamic> trackRef,
+    String quality = 'balanced128',
+  }) async {
+    lastTrackRef = trackRef;
+    return true;
   }
 
   void setTestState(ConnectClientState state) {
@@ -275,6 +287,86 @@ void main() {
       // matchedTrackId is the PC's library id, so it cannot address this phone.
       expect(find.text('Open track'), findsNothing);
       expect(find.text('Listen again'), findsOneWidget);
+    });
+
+    testWidgets('Play on PC sends the Shazam YouTube video id when present', (
+      tester,
+    ) async {
+      const result = RecognitionSuccess(
+        key: 'test-key',
+        title: 'Location 58 (feat. AJAY & Mr Right)',
+        artist: 'BURUKLYN BOYZ',
+        album: '',
+        score: 0.9,
+        youtubeVideoId: 'L4jNLQLB3Oc',
+      );
+      final client = _FakeConnectClientController(
+        initialState: const ConnectClientState(
+          status: ConnectClientStatus.connected,
+          capabilities: [ConnectCapabilities.playLocalTrack],
+        ),
+      );
+
+      await tester.pumpWidget(
+        buildIdentifyTestWidget(
+          database: testDb,
+          initialState: const IdentifyState(
+            status: IdentifyStatus.done,
+            result: result,
+          ),
+          client: client,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Play on PC'), findsOneWidget);
+      await tester.tap(find.text('Play on PC'));
+      await tester.pumpAndSettle();
+
+      expect(client.lastTrackRef?['kind'], 'youtube');
+      expect(client.lastTrackRef?['id'], 'L4jNLQLB3Oc');
+      expect(client.lastTrackRef?['artist'], 'BURUKLYN BOYZ');
+      expect(
+        client.lastTrackRef?['query'],
+        'BURUKLYN BOYZ Location 58 (feat. AJAY & Mr Right)',
+      );
+    });
+
+    testWidgets('Play on PC searches when Shazam has no YouTube video', (
+      tester,
+    ) async {
+      const result = RecognitionSuccess(
+        key: 'test-key',
+        title: 'Narcotics',
+        artist: 'Sinorix',
+        album: '',
+        score: 0.9,
+      );
+      final client = _FakeConnectClientController(
+        initialState: const ConnectClientState(
+          status: ConnectClientStatus.connected,
+          capabilities: [ConnectCapabilities.playLocalTrack],
+        ),
+      );
+
+      await tester.pumpWidget(
+        buildIdentifyTestWidget(
+          database: testDb,
+          initialState: const IdentifyState(
+            status: IdentifyStatus.done,
+            result: result,
+          ),
+          client: client,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Play on PC'));
+      await tester.pumpAndSettle();
+
+      expect(client.lastTrackRef?['kind'], 'youtube-search');
+      expect(client.lastTrackRef?['artist'], 'Sinorix');
+      expect(client.lastTrackRef?['title'], 'Narcotics');
     });
 
     testWidgets('done view omits album when empty', (tester) async {

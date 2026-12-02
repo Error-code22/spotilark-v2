@@ -276,6 +276,7 @@ class RecognizeService {
         :final artworkUrl,
         :final score,
         :final matchedTrackId,
+        :final youtubeVideoId,
       ) =>
         ConnectRecognized(
           id: id,
@@ -286,6 +287,7 @@ class RecognizeService {
           artworkUrl: artworkUrl,
           score: score,
           matchedTrackId: matchedTrackId,
+          youtubeVideoId: youtubeVideoId,
         ),
       RecognitionFailure(:final code, :final message) => ConnectRecognizeFailed(
         id: id,

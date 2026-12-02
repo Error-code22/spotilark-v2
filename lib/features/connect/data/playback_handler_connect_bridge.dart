@@ -15,6 +15,7 @@ import '../../streaming/online_playback.dart';
 import '../../streaming/online_search.dart';
 import '../../streaming/stream_models.dart';
 import '../../streaming/stream_resolver.dart';
+import '../../streaming/youtube_match.dart';
 import '../domain/connect_models.dart';
 import '../domain/connect_playback_bridge.dart';
 import '../domain/connect_protocol.dart';
@@ -251,6 +252,35 @@ class PlaybackHandlerConnectBridge implements ConnectPlaybackBridge {
         ),
         quality: quality,
       );
+
+      // When the caller knows which song this should be (Shazam does), make
+      // sure the video really is that song before playing it. This keeps a
+      // wrong YouTube match from becoming a wrong song on the speakers.
+      final wantArtist = trackRef['artist'] as String? ?? '';
+      final wantTitle = trackRef['title'] as String? ?? '';
+      if (wantArtist.isNotEmpty && wantTitle.isNotEmpty) {
+        final match = bestYouTubeMatch(
+          [
+            OnlineTrack(
+              videoId: videoId,
+              title: item.title,
+              uploader: item.artist ?? '',
+            ),
+          ],
+          artist: wantArtist,
+          title: wantTitle,
+        );
+        if (match == null) {
+          throw ConnectPlayTrackFailed(
+            requestId: requestId,
+            code: ConnectPlayTrackFailed.notFound,
+            message:
+                'The YouTube video "$videoId" did not match '
+                '"$wantArtist - $wantTitle".',
+          );
+        }
+      }
+
       await handler.setShuffleMode(AudioServiceShuffleMode.none);
       await handler.setQueueAndPlay([item]);
     } on StreamResolutionException catch (e) {

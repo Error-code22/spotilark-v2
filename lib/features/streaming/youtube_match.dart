@@ -18,8 +18,28 @@ const _stopwords = <String>{
   'visualizer', 'visualiser', 'hd', 'hq', '4k', 'explicit', 'clean',
 };
 
+/// Drops guest credits so "Song (feat. Guest)" still matches "Song".
+///
+/// Shazam includes featured artists in the title, while the matching YouTube
+/// video often does not. Comparing the full token list would then reject the
+/// right video (or accept nothing at all).
+String _stripCredits(String value) {
+  var cleaned = value.replaceAll(
+    RegExp(
+      r'[\(\[]\s*(?:feat|ft|featuring|with)\.?\s[^\)\]]*[\)\]]',
+      caseSensitive: false,
+    ),
+    ' ',
+  );
+  cleaned = cleaned.replaceAll(
+    RegExp(r'\s+(?:feat|ft|featuring)\.?\s+.*$', caseSensitive: false),
+    ' ',
+  );
+  return cleaned;
+}
+
 List<String> _tokens(String value) {
-  return value
+  return _stripCredits(value)
       .toLowerCase()
       .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
       .trim()

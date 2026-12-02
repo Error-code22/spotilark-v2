@@ -72,6 +72,7 @@ class RecognitionSuccess extends RecognitionResult {
     this.artworkUrl,
     required this.score,
     this.matchedTrackId,
+    this.youtubeVideoId,
   });
 
   /// Shazam track key used to correlate results and cache lookups.
@@ -82,6 +83,12 @@ class RecognitionSuccess extends RecognitionResult {
   final String? artworkUrl;
   final double score;
   final int? matchedTrackId;
+
+  /// The YouTube video Shazam shows for this track, when it has one.
+  ///
+  /// This is a normal YouTube video id, so the PC's yt-dlp can play it
+  /// directly instead of searching and hoping for a match.
+  final String? youtubeVideoId;
 
   @override
   bool operator ==(Object other) =>
@@ -94,11 +101,20 @@ class RecognitionSuccess extends RecognitionResult {
           album == other.album &&
           artworkUrl == other.artworkUrl &&
           score == other.score &&
-          matchedTrackId == other.matchedTrackId;
+          matchedTrackId == other.matchedTrackId &&
+          youtubeVideoId == other.youtubeVideoId;
 
   @override
-  int get hashCode =>
-      Object.hash(key, title, artist, album, artworkUrl, score, matchedTrackId);
+  int get hashCode => Object.hash(
+    key,
+    title,
+    artist,
+    album,
+    artworkUrl,
+    score,
+    matchedTrackId,
+    youtubeVideoId,
+  );
 }
 
 /// A failure with a protocol-mirroring code.

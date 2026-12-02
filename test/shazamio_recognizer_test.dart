@@ -21,7 +21,7 @@ RecognitionRequest pcmRequest({int sampleRate = 16000, int bytes = 320}) =>
       durationMs: 10,
     );
 
-String okJson({Object? track, Object? matches}) => jsonEncode({
+String okJson({Object? track, Object? matches, Object? youtube}) => jsonEncode({
   'ok': true,
   'track':
       track ??
@@ -39,6 +39,7 @@ String okJson({Object? track, Object? matches}) => jsonEncode({
         {'score': 0.91},
         {'score': 'garbage'},
       ],
+  'youtube': youtube,
 });
 
 void main() {
@@ -66,6 +67,42 @@ void main() {
     expect(success.artworkUrl, 'http://art'); // coverart wins over coverarthq
     expect(success.score, 0.91); // max numeric score, garbage ignored
     expect(success.matchedTrackId, isNull);
+    expect(success.youtubeVideoId, isNull);
+  });
+
+  test('parses the YouTube video id Shazam supplied', () async {
+    final recognizer = ShazamioRecognizer(
+      pythonPath: 'python3',
+      helperScriptPath: helperPath,
+      tempDirectory: tempDir,
+      runner: (exe, args) async => ProcessResult(
+        1,
+        0,
+        okJson(
+          youtube: {
+            'videoId': 'L4jNLQLB3Oc',
+            'caption': 'LOCATION 58 - BURUKLYN BOYZ',
+          },
+        ),
+        '',
+      ),
+    );
+    final success =
+        await recognizer.recognize(pcmRequest()) as RecognitionSuccess;
+    expect(success.youtubeVideoId, 'L4jNLQLB3Oc');
+  });
+
+  test('ignores an empty or malformed youtube object', () async {
+    final recognizer = ShazamioRecognizer(
+      pythonPath: 'python3',
+      helperScriptPath: helperPath,
+      tempDirectory: tempDir,
+      runner: (exe, args) async =>
+          ProcessResult(1, 0, okJson(youtube: {'videoId': ''}), ''),
+    );
+    final success =
+        await recognizer.recognize(pcmRequest()) as RecognitionSuccess;
+    expect(success.youtubeVideoId, isNull);
   });
 
   test(

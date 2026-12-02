@@ -511,12 +511,25 @@ class _PlayOnPcButtonState extends State<_PlayOnPcButton> {
 
     setState(() => _sending = true);
     try {
-      final sent = await widget.onSend(<String, dynamic>{
-        'kind': 'youtube-search',
-        'query': query,
-        'artist': result.artist,
-        'title': result.title,
-      });
+      // Shazam usually gives us the exact YouTube video. Send that id so the
+      // PC plays the right song instead of searching and guessing. Songs
+      // Shazam has no video for fall back to a verified search.
+      final videoId = result.youtubeVideoId;
+      final trackRef = <String, dynamic>{
+        if (videoId != null && videoId.isNotEmpty) ...{
+          'kind': 'youtube',
+          'id': videoId,
+          'artist': result.artist,
+          'title': result.title,
+          'query': query,
+        } else ...{
+          'kind': 'youtube-search',
+          'query': query,
+          'artist': result.artist,
+          'title': result.title,
+        },
+      };
+      final sent = await widget.onSend(trackRef);
       if (sent && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(

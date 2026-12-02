@@ -214,6 +214,15 @@ class ShazamioRecognizer extends Recognizer {
       }
     }
 
+    String? youtubeVideoId;
+    final youtube = json['youtube'];
+    if (youtube is Map) {
+      final videoId = youtube['videoId'];
+      if (videoId is String && videoId.isNotEmpty) {
+        youtubeVideoId = videoId;
+      }
+    }
+
     return RecognitionSuccess(
       key: '${track['key'] ?? ''}',
       title: '$title',
@@ -222,6 +231,7 @@ class ShazamioRecognizer extends Recognizer {
       artworkUrl: artworkUrl,
       score: _maxScore(matches),
       matchedTrackId: null,
+      youtubeVideoId: youtubeVideoId,
     );
   }
 
