@@ -23,6 +23,7 @@ import '../data/connect_transport.dart';
 import '../data/media_request_router.dart';
 import '../data/recognize_service.dart';
 import '../../streaming/streaming_providers.dart';
+import '../../streaming/youtube_match.dart';
 import 'connect_models.dart';
 import 'connect_playback_bridge.dart';
 import 'connect_protocol.dart';
@@ -1056,9 +1057,13 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       final trackRef = request.trackRef;
       final kind = trackRef['kind'] as String? ?? '';
 
-      // youtube-search: host searches YouTube and plays the first result.
+      // youtube-search: host searches YouTube and plays the result that
+      // actually matches the recognized song. Playing `results.first` used to
+      // play an unrelated video when YouTube had no good match.
       if (kind == 'youtube-search') {
         final query = trackRef['query'] as String? ?? '';
+        final artist = trackRef['artist'] as String? ?? '';
+        final title = trackRef['title'] as String? ?? '';
         if (query.isEmpty) {
           throw ConnectPlayTrackFailed(
             requestId: _generateRequestId(),
@@ -1075,16 +1080,27 @@ class ConnectHostController extends Notifier<ConnectHostState> {
             message: 'No YouTube results for "$query".',
           );
         }
-        final first = results.first;
+        final match = artist.isNotEmpty && title.isNotEmpty
+            ? bestYouTubeMatch(results, artist: artist, title: title)
+            : results.first;
+        if (match == null) {
+          throw ConnectPlayTrackFailed(
+            requestId: _generateRequestId(),
+            code: ConnectPlayTrackFailed.notFound,
+            message:
+                'Could not find "$artist - $title" on YouTube. '
+                'Use Find on YouTube to pick a result.',
+          );
+        }
         await ref
             .read(connectPlaybackBridgeProvider)
             .playOnline(
               ConnectPlayOnline(
-                videoId: first.videoId,
-                title: first.title,
-                uploader: first.uploader,
-                durationMs: first.duration.inMilliseconds,
-                thumbnailUrl: first.thumbnailUrl,
+                videoId: match.videoId,
+                title: match.title,
+                uploader: match.uploader,
+                durationMs: match.duration.inMilliseconds,
+                thumbnailUrl: match.thumbnailUrl,
               ),
             );
         _broadcastState(force: true);

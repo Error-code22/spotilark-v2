@@ -429,54 +429,12 @@ class _ResultActions extends ConsumerWidget {
     actions.add(const SizedBox(height: 8));
 
     // Play on PC — shown when host supports play-local-track.
-    // For v1 MVP: host searches YouTube for "artist title" and plays first result.
+    // The host searches YouTube and plays the result that matches this song.
     if (state.canPlayTrackOnHost) {
       actions.add(
-        StatefulBuilder(
-          builder: (context, setState) {
-            bool isSending = false;
-            return FilledButton.icon(
-              icon: const Icon(Icons.computer),
-              label: isSending
-                  ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Play on PC'),
-              onPressed: isSending
-                  ? null
-                  : () async {
-                      final query =
-                          '${result.artist} ${result.title}'.trim();
-                      if (query.isEmpty) return;
-
-                      setState(() => isSending = true);
-                      final trackRef = <String, dynamic>{
-                        'kind': 'youtube-search',
-                        'query': query,
-                      };
-
-                      try {
-                        final sent =
-                            await controller.playTrackOnHost(trackRef: trackRef);
-                        if (sent && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Sent to your PC.'),
-                              backgroundColor: Colors.green,
-                            ),
-                          );
-                        }
-                      } finally {
-                        if (context.mounted) setState(() => isSending = false);
-                      }
-                    },
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(double.infinity, 48),
-              ),
-            );
-          },
+        _PlayOnPcButton(
+          result: result,
+          onSend: (trackRef) => controller.playTrackOnHost(trackRef: trackRef),
         ),
       );
       actions.add(const SizedBox(height: 8));
@@ -527,6 +485,66 @@ class _ResultActions extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: actions,
+    );
+  }
+}
+
+/// "Play on PC" with a spinner that survives rebuilds.
+class _PlayOnPcButton extends StatefulWidget {
+  const _PlayOnPcButton({required this.result, required this.onSend});
+
+  final RecognitionSuccess result;
+  final Future<bool> Function(Map<String, dynamic> trackRef) onSend;
+
+  @override
+  State<_PlayOnPcButton> createState() => _PlayOnPcButtonState();
+}
+
+class _PlayOnPcButtonState extends State<_PlayOnPcButton> {
+  bool _sending = false;
+
+  Future<void> _send() async {
+    if (_sending) return;
+    final result = widget.result;
+    final query = '${result.artist} ${result.title}'.trim();
+    if (query.isEmpty) return;
+
+    setState(() => _sending = true);
+    try {
+      final sent = await widget.onSend(<String, dynamic>{
+        'kind': 'youtube-search',
+        'query': query,
+        'artist': result.artist,
+        'title': result.title,
+      });
+      if (sent && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Sent to your PC.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FilledButton.icon(
+      icon: const Icon(Icons.computer),
+      label: _sending
+          ? const SizedBox(
+              height: 20,
+              width: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Text('Play on PC'),
+      onPressed: _sending ? null : _send,
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(double.infinity, 48),
+      ),
     );
   }
 }
