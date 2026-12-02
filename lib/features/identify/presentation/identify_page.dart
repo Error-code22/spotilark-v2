@@ -436,7 +436,41 @@ class _ResultActions extends ConsumerWidget {
       actions.add(
         _PlayOnPcButton(
           result: result,
-          onSend: (trackRef) => controller.playTrackOnHost(trackRef: trackRef),
+          onSend: (trackRef) async {
+            // Fast path: resolve the Shazam video id to a direct audio URL on
+            // the phone, then send kind:'url' so the PC plays it immediately.
+            // If phone resolution fails, fall back to the kind:'youtube' map
+            // so the host runs yt-dlp.
+            final query = '${result.artist} ${result.title}'.trim();
+            final videoId = result.youtubeVideoId;
+            if (videoId != null && videoId.isNotEmpty) {
+              try {
+                final resolved = await ref
+                    .read(streamResolverProvider)
+                    .resolveAudio(videoId, quality: AudioQuality.balanced128);
+                final audio = resolved.audio;
+                if (audio != null && audio.url.isNotEmpty) {
+                  final urlTrackRef = <String, dynamic>{
+                    'kind': 'url',
+                    'id': audio.url,
+                    'videoId': videoId,
+                    'artist': result.artist,
+                    'title': result.title,
+                    'query': query,
+                    'durationMs': resolved.extraction.duration.inMilliseconds,
+                    if (resolved.extraction.thumbnailUrl != null &&
+                        resolved.extraction.thumbnailUrl!.isNotEmpty)
+                      'artworkUrl': resolved.extraction.thumbnailUrl,
+                    if (audio.headers.isNotEmpty) 'headers': audio.headers,
+                  };
+                  return await controller.playTrackOnHost(trackRef: urlTrackRef);
+                }
+              } catch (_) {
+                // Fall through to the youtube fallback below.
+              }
+            }
+            return controller.playTrackOnHost(trackRef: trackRef);
+          },
         ),
       );
       actions.add(const SizedBox(height: 8));
@@ -492,17 +526,17 @@ class _ResultActions extends ConsumerWidget {
 }
 
 /// "Play on PC" with a spinner that survives rebuilds.
-class _PlayOnPcButton extends ConsumerStatefulWidget {
+class _PlayOnPcButton extends StatefulWidget {
   const _PlayOnPcButton({required this.result, required this.onSend});
 
   final RecognitionSuccess result;
   final Future<bool> Function(Map<String, dynamic> trackRef) onSend;
 
   @override
-  ConsumerState<_PlayOnPcButton> createState() => _PlayOnPcButtonState();
+  State<_PlayOnPcButton> createState() => _PlayOnPcButtonState();
 }
 
-class _PlayOnPcButtonState extends ConsumerState<_PlayOnPcButton> {
+class _PlayOnPcButtonState extends State<_PlayOnPcButton> {
   bool _sending = false;
 
   Future<void> _send() async {
@@ -513,48 +547,9 @@ class _PlayOnPcButtonState extends ConsumerState<_PlayOnPcButton> {
 
     setState(() => _sending = true);
     try {
-      // Fast path: resolve the Shazam video id to a direct audio URL on the
-      // phone, then send kind:'url' so the PC plays it immediately. If phone
-      // resolution fails, fall back to the existing kind:'youtube' map so the
-      // host runs yt-dlp. Songs Shazam has no video for fall back to a
-      // verified search.
+      // Build the trackRef the host understands. The parent wraps onSend to
+      // try the fast direct-URL path first before falling back to youtube.
       final videoId = result.youtubeVideoId;
-      if (videoId != null && videoId.isNotEmpty) {
-        try {
-          final resolved = await ref
-              .read(streamResolverProvider)
-              .resolveAudio(videoId, quality: AudioQuality.balanced128);
-          final audio = resolved.audio;
-          if (audio != null && audio.url.isNotEmpty) {
-            final trackRef = <String, dynamic>{
-              'kind': 'url',
-              'id': audio.url,
-              'videoId': videoId,
-              'artist': result.artist,
-              'title': result.title,
-              'query': query,
-              'durationMs': resolved.extraction.duration.inMilliseconds,
-              if (resolved.extraction.thumbnailUrl != null &&
-                  resolved.extraction.thumbnailUrl!.isNotEmpty)
-                'artworkUrl': resolved.extraction.thumbnailUrl,
-              if (audio.headers.isNotEmpty) 'headers': audio.headers,
-            };
-            final sent = await widget.onSend(trackRef);
-            if (sent && mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Sent to your PC.'),
-                  backgroundColor: Colors.green,
-                ),
-              );
-            }
-            return;
-          }
-        } catch (_) {
-          // Fall through to the youtube fallback below.
-        }
-      }
-
       final trackRef = <String, dynamic>{
         if (videoId != null && videoId.isNotEmpty) ...{
           'kind': 'youtube',
