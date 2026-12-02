@@ -26,12 +26,14 @@ import 'download_repository.dart';
 List<String> buildDownloadArguments({
   required String videoId,
   required String outputTemplate,
+  List<String> jsArgs = const <String>[],
 }) {
   return [
     '--no-playlist',
     '--no-warnings',
     '--newline',
     '--no-mtime',
+    if (jsArgs.isNotEmpty) ...jsArgs,
     '-f',
     'bestaudio[ext=m4a]/bestaudio/best',
     '-o',
@@ -59,16 +61,21 @@ class DownloadEngine {
   DownloadEngine({
     required this.repository,
     required String? Function() binary,
+    List<String> Function()? jsArgs,
     DownloadProcessStarter? starter,
     this.progressInterval = const Duration(milliseconds: 250),
     this.timeout = const Duration(minutes: 30),
   }) : _binary = binary,
+       _jsArgs = jsArgs ?? (() => const <String>[]),
        _starter = starter ?? startDownloadProcess;
 
   final DownloadRepository repository;
 
   /// Resolved lazily: the path can change after the user updates yt-dlp.
   final String? Function() _binary;
+
+  /// JavaScript-runtime arguments (`--js-runtimes ...`) for yt-dlp.
+  final List<String> Function() _jsArgs;
 
   final DownloadProcessStarter _starter;
 
@@ -240,6 +247,7 @@ class DownloadEngine {
         buildDownloadArguments(
           videoId: videoId,
           outputTemplate: p.join(repository.directory.path, '$videoId.%(ext)s'),
+          jsArgs: _jsArgs(),
         ),
       );
     } catch (error) {

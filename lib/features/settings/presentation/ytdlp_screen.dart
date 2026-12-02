@@ -15,6 +15,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../streaming/js_runtime.dart';
 import '../../streaming/streaming_providers.dart';
 import '../../streaming/yt_dlp_binary.dart';
 import '../../streaming/yt_dlp_downloader.dart';
@@ -29,8 +30,10 @@ class YtDlpScreen extends ConsumerStatefulWidget {
 class _YtDlpScreenState extends ConsumerState<YtDlpScreen> {
   bool _busy = false;
   bool _probing = false;
+  bool _qjsBusy = false;
   String? _version;
   String? _lastProbedPath;
+  String? _qjsPath;
 
   @override
   Widget build(BuildContext context) {
@@ -125,6 +128,41 @@ class _YtDlpScreenState extends ConsumerState<YtDlpScreen> {
             ),
           ),
           const Divider(),
+          ListTile(
+            leading: Icon(
+              _qjsPath != null
+                  ? Icons.check_circle_outline
+                  : Icons.error_outline,
+              color: _qjsPath != null ? accent : theme.colorScheme.error,
+            ),
+            title: const Text('JavaScript runtime'),
+            subtitle: Text(
+              _qjsPath != null
+                  ? 'QuickJS is installed.\n$_qjsPath'
+                  : 'YouTube needs this to extract audio. Install QuickJS '
+                        '(~1.9 MB) to fix "No supported JavaScript runtime".',
+            ),
+            isThreeLine: true,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: FilledButton.icon(
+              onPressed: _qjsBusy ? null : _downloadQjs,
+              icon: _qjsBusy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.download_outlined),
+              label: Text(
+                _qjsPath == null
+                    ? 'Download JavaScript runtime'
+                    : 'Reinstall JavaScript runtime',
+              ),
+            ),
+          ),
+          const Divider(),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Text(
@@ -141,6 +179,7 @@ class _YtDlpScreenState extends ConsumerState<YtDlpScreen> {
   }
 
   Future<void> _probe(YtDlpLocation? location) async {
+    await _refreshQjs(location);
     if (location == null) {
       setState(() {
         _version = null;
@@ -226,6 +265,44 @@ class _YtDlpScreenState extends ConsumerState<YtDlpScreen> {
           ? 'No executable at that path.'
           : 'Using ${p.basename(found.path)}.',
     );
+  }
+
+  Future<void> _refreshQjs(YtDlpLocation? location) async {
+    try {
+      final appData = await getApplicationSupportDirectory();
+      final runtime = JsRuntime(toolsDirectory: p.join(appData.path, 'tools'));
+      final path = runtime.quickJsPath(ytDlpBinary: location?.path);
+      if (!mounted) return;
+      setState(() => _qjsPath = path);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _qjsPath = null);
+    }
+  }
+
+  Future<void> _downloadQjs() async {
+    setState(() => _qjsBusy = true);
+    final client = http.Client();
+    try {
+      final appData = await getApplicationSupportDirectory();
+      final args = await ensureJsRuntime(
+        toolsDirectory: p.join(appData.path, 'tools'),
+        ytDlpBinary: ref.read(ytDlpBinaryProvider)?.path,
+        client: client,
+      );
+      if (!mounted) return;
+      await _refreshQjs(ref.read(ytDlpBinaryProvider));
+      if (!mounted) return;
+      _showMessage(
+        args.isEmpty
+            ? 'Could not install the JavaScript runtime. Check your '
+                  'connection and try again.'
+            : 'JavaScript runtime installed.',
+      );
+    } finally {
+      client.close();
+      if (mounted) setState(() => _qjsBusy = false);
+    }
   }
 
   void _showMessage(String message) {

@@ -10,8 +10,9 @@
 ;   - yt-dlp is NOT bundled. The "Download yt-dlp now" task fetches the
 ;     official binary from its GitHub release, verifies SHA-256, and writes it
 ;     to {app}\tools, which is exactly where the app looks for a bundled copy.
-;     Skipping the task leaves the app fully usable; Settings > Tools can
-;     download it later.
+;     The same task installs QuickJS (qjs.exe), the JavaScript runtime yt-dlp
+;     needs for YouTube since 2026. Skipping the task leaves the app fully
+;     usable; Settings > Tools can download both later.
 ;   - The RTSS task is opt-in and unchecked. It only changes a per-app profile
 ;     for spotilark.exe; games and the global Afterburner/RTSS setup are left
 ;     alone.
@@ -81,7 +82,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 ; Both scripts fail soft: the install succeeds even offline or without RTSS.
 Filename: "powershell.exe"; \
   Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tool\seed-ytdlp.ps1"""; \
-  StatusMsg: "Downloading yt-dlp (about 20 MB)..."; \
+  StatusMsg: "Downloading the YouTube engine (yt-dlp + QuickJS)..."; \
   Flags: runhidden waituntilterminated; Tasks: downloadytdlp
 
 ; -NoElevate keeps this from raising a second UAC prompt during setup: an

@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../streaming/js_runtime.dart';
 import '../../streaming/streaming_providers.dart';
 import 'download_engine.dart';
 import 'download_models.dart';
@@ -58,11 +59,22 @@ class DownloadManager extends Notifier<DownloadState> {
     } catch (_) {
       return null;
     }
+    final toolsDir = p.join(appData.path, 'tools');
+    // A download can be the first yt-dlp call, so make sure a JS runtime
+    // exists here too; extraction normally installs it first.
+    await ensureJsRuntime(
+      toolsDirectory: toolsDir,
+      ytDlpBinary: ref.read(ytDlpBinaryProvider)?.path,
+    );
+    final runtime = JsRuntime(toolsDirectory: toolsDir);
     final engine = DownloadEngine(
       repository: DownloadRepository(
         Directory(p.join(appData.path, folderName)),
       ),
       binary: () => ref.read(ytDlpBinaryProvider)?.path,
+      jsArgs: () => runtime.args(
+        ytDlpBinary: ref.read(ytDlpBinaryProvider)?.path,
+      ),
     );
     if (!ref.mounted) {
       engine.dispose();

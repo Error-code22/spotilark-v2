@@ -26,6 +26,39 @@ $ProgressPreference = 'SilentlyContinue'
 $asset = 'yt-dlp.exe'
 $target = Join-Path $Destination $asset
 
+# QuickJS: yt-dlp 2026+ needs a JavaScript runtime to solve YouTube's player
+# challenges. Pinned to a release whose SHA-256 is checked below; it lands as
+# qjs.exe next to yt-dlp.exe, which is where yt-dlp looks.
+$qjsAsset = 'qjs-windows-x86_64.exe'
+$qjsUrl = 'https://github.com/quickjs-ng/quickjs/releases/download/v0.18.0/' + $qjsAsset
+$qjsSha = 'ff03398d74ea6e6bd3a8e58058f7003225abcac229d7d57775b7aaae812a49c7'
+$qjsTarget = Join-Path $Destination 'qjs.exe'
+if ((Test-Path -LiteralPath $qjsTarget) -and -not $Force) {
+    Write-Host "QuickJS is already present at $qjsTarget."
+}
+else {
+    $qjsTemp = Join-Path $env:TEMP ('qjs-' + [guid]::NewGuid().ToString('N') + '.exe')
+    try {
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 300 -Uri $qjsUrl -OutFile $qjsTemp
+        $qjsActual = (Get-FileHash -Algorithm SHA256 -LiteralPath $qjsTemp).Hash.ToLowerInvariant()
+        if ($qjsActual -ne $qjsSha) {
+            throw 'QuickJS checksum mismatch: the download was discarded.'
+        }
+        New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+        Move-Item -Force -LiteralPath $qjsTemp -Destination $qjsTarget
+        Write-Host "QuickJS installed: $qjsTarget"
+    }
+    catch {
+        Write-Warning "QuickJS was not installed: $($_.Exception.Message)"
+        Write-Warning 'Spotilark can install it later: Settings > Tools > YouTube engine.'
+    }
+    finally {
+        if (Test-Path -LiteralPath $qjsTemp) {
+            Remove-Item -LiteralPath $qjsTemp -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 if ((Test-Path -LiteralPath $target) -and -not $Force) {
     Write-Host "yt-dlp is already present at $target."
     exit 0

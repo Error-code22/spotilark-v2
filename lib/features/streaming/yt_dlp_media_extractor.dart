@@ -12,6 +12,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'js_runtime.dart';
 import 'media_extractor.dart';
 import 'quickjs_downloader.dart';
 import 'stream_models.dart';
@@ -37,24 +38,32 @@ class YtDlpMediaExtractor implements MediaExtractor {
   final ProcessRunner _runner;
   final QuickJsDownloader? _quickJsDownloader;
 
-  String? _quickJsPath;
+  String? _toolsDirectory;
 
-  /// Downloads QuickJS on first use and returns its executable path.
-  ///
-  /// Returns null when QuickJS isn't available (download failed or downloader
-  /// not provided). yt-dlp will then fail with a clear error instead of
-  /// silently producing no audio streams.
-  Future<String?> _quickJsExecutable() async {
-    if (_quickJsPath != null) return _quickJsPath;
-    if (_quickJsDownloader == null) return null;
+  Future<String?> _resolveToolsDirectory() async {
+    if (_toolsDirectory != null) return _toolsDirectory;
     try {
       final appData = await getApplicationSupportDirectory();
-      final toolsDir = p.join(appData.path, 'tools');
-      _quickJsPath = await _quickJsDownloader.downloadTo(toolsDir);
-      return _quickJsPath;
-    } on QuickJsDownloadException catch (_) {
+      _toolsDirectory = p.join(appData.path, 'tools');
+      return _toolsDirectory;
+    } catch (_) {
       return null;
     }
+  }
+
+  /// Builds `--js-runtimes` args, installing QuickJS once when no runtime
+  /// exists. QuickJS next to yt-dlp and Node/Deno on `PATH` are found without
+  /// any download.
+  Future<List<String>> _jsRuntimeArgs() async {
+    final toolsDir = await _resolveToolsDirectory();
+    if (toolsDir == null) {
+      return JsRuntime(toolsDirectory: '').args(ytDlpBinary: _binary);
+    }
+    return ensureJsRuntime(
+      toolsDirectory: toolsDir,
+      ytDlpBinary: _binary,
+      downloader: _quickJsDownloader,
+    );
   }
 
   static String? _environmentCookieFile() {
@@ -71,11 +80,7 @@ class YtDlpMediaExtractor implements MediaExtractor {
   /// engine.
   @override
   Future<MediaExtraction> extract(String videoId) async {
-    final jsArgs = <String>[];
-    final quickJsPath = await _quickJsExecutable();
-    if (quickJsPath != null) {
-      jsArgs.addAll(['--js-runtimes', 'quickjs:$quickJsPath']);
-    }
+    final jsArgs = await _jsRuntimeArgs();
 
     final args = <String>[
       '-J',
@@ -101,6 +106,14 @@ class YtDlpMediaExtractor implements MediaExtractor {
 
     if (result.exitCode != 0) {
       final stderr = '${result.stderr}'.trim();
+      final lower = stderr.toLowerCase();
+      if (lower.contains('javascript runtime') ||
+          lower.contains('js runtime')) {
+        throw const StreamResolutionException(
+          'YouTube needs a JavaScript runtime. Open Settings > Tools > '
+          'YouTube engine and install it.',
+        );
+      }
       throw StreamResolutionException(
         stderr.isEmpty
             ? 'yt-dlp exited with code ${result.exitCode}.'
