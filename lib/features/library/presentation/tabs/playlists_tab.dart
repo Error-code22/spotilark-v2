@@ -8,6 +8,7 @@ import '../../../../core/db/app_database.dart';
 import '../../../../core/platform/system_providers.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../data/library_providers.dart';
+import '../../data/smart_playlist.dart';
 import '../widgets/library_states.dart';
 import '../widgets/m3u_import_sheet.dart';
 import '../widgets/playlist_cover.dart';
@@ -32,6 +33,7 @@ class PlaylistsTab extends ConsumerWidget {
         final likedCount = ref.watch(favoriteTracksProvider).value?.length ?? 0;
         final recentCount = ref.watch(recentTracksProvider).value?.length ?? 0;
         final continueCount = ref.watch(continueListeningCountProvider);
+        final smartCount = ref.watch(smartPlaylistControllerProvider).length;
 
         return ListView(
           padding: EdgeInsets.only(
@@ -61,6 +63,14 @@ class PlaylistsTab extends ConsumerWidget {
               count: recentCount,
               accent: accent,
               onTap: () => context.pushNamed('recent'),
+            ),
+            _SmartRow(
+              icon: Icons.filter_list,
+              title: 'Smart playlists',
+              count: smartCount,
+              noun: 'playlist',
+              accent: accent,
+              onTap: () => context.pushNamed('smartPlaylists'),
             ),
             const Divider(height: 12),
             if (list.isEmpty)

@@ -14,6 +14,7 @@ import '../../features/library/presentation/media_info_screen.dart';
 import '../../features/library/presentation/playlist_detail_screen.dart';
 import '../../features/library/presentation/smart_tracks_screen.dart';
 import '../../features/library/presentation/video_folders_screen.dart';
+import '../../features/library/presentation/smart_playlists_screen.dart';
 import '../../features/memories/presentation/memories_screen.dart';
 import '../../features/downloads/presentation/downloads_screen.dart';
 import '../../features/identify/presentation/identify_page.dart';
@@ -145,6 +146,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/memories',
         name: MemoriesScreen.routeName,
         builder: (_, _) => const MemoriesScreen(),
+      ),
+      // M12 — Smart Playlists: rule-based playlists that auto-populate
+      GoRoute(
+        path: '/smartPlaylists',
+        name: SmartPlaylistsPage.routeName,
+        builder: (_, _) => const SmartPlaylistsPage(),
       ),
       GoRoute(
         path: '/media/:id',
