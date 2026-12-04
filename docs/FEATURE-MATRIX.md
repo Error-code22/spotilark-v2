@@ -59,7 +59,7 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · 🚫 deliberately not taki
 | Playlist export - playlist → `.m3u8` file | ✅ | `m3u_export.dart` (desktop; Playlist ⋮ → Export as M3U) |
 | Device handoff (phone remote → desktop plays) | ✅ | `features/connect` (LAN + Supabase relay) |
 | Identify - recognize music via the paired PC (shazamio) | 🟡 | MVP shipped: protocol, helper/recognizer, history, host gating + limits, Android mic, phone client, one-shot flow and screen (entry, progress, cancel, result card, recently heard, clear). Deferred: "Play on PC" and "Open track" (need host-side APIs); on-device unverified — [`M11-recognize-design.md`](M11-recognize-design.md) |
-| Remote library - stream the PC's files on the phone, no copy | 🟡 | P1 browse, P2a server, P2b host wiring and P2c Android playback done (`/media/` live, grants minted/revoked); desktop playback, Save offline and Android host role open; on-device unverified — [`M12-remote-library.md`](M12-remote-library.md) |
+| Remote library - stream either device's files over the LAN, no copy | 🟡 | P1 browse, P2a server, P2b host wiring, P2c Android playback, desktop-client playback and phone-as-host done (`/media/` live, grants minted/revoked); PC client → phone host verified on device; Save offline (P4) open — [`M12-remote-library.md`](M12-remote-library.md) |
 | Word-level lyrics (SyncLRC / TTML) + karaoke rendering + LRC fallback + online lookup | ✅ | `features/lyrics` (incl. `lyrics_metadata.dart` query cleanup), `lyrics_page.dart` |
 | **Save YouTube audio for offline** | ✅ | `features/downloads` (desktop) |
 | Discovery / recommendations / "made for you" | 🚫 | deliberately no algorithm; see below |

@@ -1,9 +1,10 @@
 # M12 — Remote library (stream the other device's files over the LAN)
 
-**Status: PARTLY SHIPPED (P1, P2a-P2c).** Design locked 2026-11-28. Browse,
-the host `/media/` route, grants and Android playback work; Save offline (P4),
-desktop playback and the Android host role remain. Build from this file; it is
-meant to be skimmed, not re-discussed.
+**Status: PARTLY SHIPPED (P1, P2a-P2c, P5).** Design locked 2026-11-28. Browse,
+the host `/media/` route, grants, Android playback, desktop-client playback and
+the Android host role work. The PC client → phone host path was verified on real
+hardware. Save offline (P4) remains. Build from this file; it is meant to be
+skimmed, not re-discussed.
 
 ---
 
@@ -29,7 +30,7 @@ Build order: **P1 paged browse, P2 Range endpoint + playback, P3 queue and error
 
 | # | Decision | Why |
 |---|---|---|
-| 1 | **Both directions, sequenced.** PC-host first, phone-host later. Same code path. | One implementation, two deployments. Phone-host is blocked on Android storage access (§15), so shipping it first means shipping the hard half with no demo. |
+| 1 | **Both directions, sequenced.** PC-host first, phone-host later. Same code path. | One implementation, two deployments. Both roles now ship; the phone host serves its library through the same `/media/` path. |
 | 2 | **Control over WebSocket, bytes over HTTP.** One `HttpServer`, one port (8787), a new route. | `Range` over WebSocket does not exist; base64 frames are megabytes per track and block the control channel. HTTP gives range, `HEAD` and streaming for free. |
 | 3 | **`Range` is mandatory.** `Accept-Ranges: bytes`, `206` + `Content-Range`, chunked read from disk, never load a file into memory. `HEAD` included. Bad or unsatisfiable range returns `416` + `Content-Range: bytes */<size>`. | Without Range the feature "works" until someone drags the scrubber. That is the one bug users will always hit. |
 | 4 | **Per-session token**, not per-track. 256-bit random, minted only over the paired WebSocket, bound to the peer, memory only, `no-store`, 12 h cap, revoked on disconnect or unpair. URL is `/media/<token>/<trackId>`. | A short per-track token can expire while a track is paused mid-playback, so resume fails. A session token avoids that, needs no grant per track, and is simpler. |
@@ -277,7 +278,7 @@ offline → connecting → loading page 1 → loaded
 | **P2** | `/media/` GET + `HEAD` + `Range`, `mediaGrant`, token lifecycle, `just_audio` playback | Play a PC track on the phone and drag the scrubber |
 | **P3** | Queue/gapless per page, error copy, reconnect, weak-Wi-Fi hint, stream caps | Album plays through; pulling Wi-Fi shows the right message |
 | **P4** | Save offline: duplicate check, free-space check, progress, real `tracks` insert | Save an album, play it in airplane mode |
-| **P5** | Phone-as-host: Kotlin `content://` range reader, host UI, settings polish | Old phone serves its library to the PC |
+| **P5** | ✅ Phone-as-host: host UI, settings, Android file serving | Old phone serves its library to the PC (verified on device) |
 
 Each slice is independently committable and leaves the app working.
 
