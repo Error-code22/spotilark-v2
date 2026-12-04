@@ -43,7 +43,7 @@ Legend: ✅ shipped · 🟡 partial · ❌ missing · 🚫 deliberately not taki
 | EQ with presets | 🟡 | `features/equalizer` — wired on Android; desktop is a no-op |
 | Video playback, fullscreen, landscape | ✅ | `features/video` |
 | Sleep timer, theme/accent, density, font scale | ✅ | `features/settings` |
-| Multi-select + bulk actions | ✅ | library selection mode |
+| Multi-select + bulk actions | ✅ | Songs tab + playlist detail (batch remove/add) |
 | Lock screen / notification controls | ✅ | `audio_service` |
 
 ### Library model (Spotify's loop)
