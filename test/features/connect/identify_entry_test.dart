@@ -250,6 +250,8 @@ void main() {
 
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(find.text('Identify a song'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Identify a song'));
       await tester.pumpAndSettle();
 
