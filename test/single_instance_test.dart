@@ -70,4 +70,28 @@ void main() {
     // double launches are separate processes and are guarded everywhere.
     skip: Platform.isWindows ? null : 'POSIX advisory locks are per-process',
   );
+
+  test('the owning process is recognised from the pid sidecar', () async {
+    final guard = await SingleInstanceGuard.acquire(lockFile);
+    addTearDown(guard.release);
+
+    // A hot restart re-runs main() in the same process; the sidecar lets it
+    // tell that the held lock belongs to itself rather than another launch.
+    expect(
+      await SingleInstanceGuard.isHeldByCurrentProcess(lockFile),
+      isTrue,
+    );
+  });
+
+  test('a missing pid sidecar is not treated as our own process', () async {
+    final guard = await SingleInstanceGuard.acquire(lockFile);
+    addTearDown(guard.release);
+
+    File('${lockFile.path}.pid').deleteSync();
+
+    expect(
+      await SingleInstanceGuard.isHeldByCurrentProcess(lockFile),
+      isFalse,
+    );
+  });
 }

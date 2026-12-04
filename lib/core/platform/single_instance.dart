@@ -27,16 +27,22 @@ class AlreadyRunningException implements Exception {
 /// Holds an exclusive OS file lock for as long as the app is running.
 ///
 /// The OS drops the lock when the process exits, however it exits, so a crash
-/// never leaves a stale marker behind — there is deliberately no PID-file
-/// "is that process still alive?" check. The file itself stays empty on
-/// purpose: Windows refuses reads of an exclusively locked file even from the
-/// owning process, so any owner marker written here would be unreadable
-/// exactly when someone wanted to read it.
+/// never leaves a stale marker behind — the lock, not a marker, is the source
+/// of truth for "is another process running?".
+///
+/// A small `<lock>.pid` sidecar records which process owns the lock. It is
+/// used only to recognise a Flutter hot restart: hot restart re-runs `main()`
+/// in the same process while the previous isolate's lock handle may still be
+/// open, which would otherwise look like a second launch. The sidecar is never
+/// used as a liveness check — the OS lock is.
 class SingleInstanceGuard {
   SingleInstanceGuard._(this._handle);
 
   final RandomAccessFile _handle;
   bool _released = false;
+
+  /// The sidecar that records the owning process id next to [lockFile].
+  static File _pidFileFor(File lockFile) => File('${lockFile.path}.pid');
 
   /// Acquires an exclusive lock on [lockFile].
   ///
@@ -63,7 +69,29 @@ class SingleInstanceGuard {
       throw AlreadyRunningException(lockFile.path);
     }
 
+    // Record the owner so a hot restart can tell "same process" from "second
+    // process". Best-effort: a failure here must not block startup.
+    try {
+      await _pidFileFor(lockFile).writeAsString('$pid');
+    } catch (_) {}
+
     return SingleInstanceGuard._(handle);
+  }
+
+  /// Whether the already-held lock on [lockFile] belongs to this process.
+  ///
+  /// Call this only after [acquire] has thrown [AlreadyRunningException]: it
+  /// distinguishes a Flutter hot restart (the same OS process re-running
+  /// `main()` while the previous isolate's handle still holds the lock) from a
+  /// genuine second launch. A hot restart should reuse the running instance,
+  /// not exit.
+  static Future<bool> isHeldByCurrentProcess(File lockFile) async {
+    try {
+      final text = await _pidFileFor(lockFile).readAsString();
+      return int.tryParse(text.trim()) == pid;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Releases the lock. Safe to call more than once.

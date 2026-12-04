@@ -33,6 +33,10 @@ import 'features/streaming/yt_extractor_media_extractor.dart';
 import 'features/streaming/yt_dlp_media_extractor.dart' deferred as yt_dlp_media_extractor;
 
 /// Holds the process-wide instance lock for as long as the app runs.
+///
+/// It is written but never read on purpose: keeping the object reachable is
+/// what keeps its open file handle (and therefore the OS lock) alive.
+// ignore: unused_element
 SingleInstanceGuard? _instanceGuard;
 
 /// Messenger for app-wide toasts, including "Play on PC" progress on the host.
@@ -67,19 +71,33 @@ Future<void> main(List<String> args) async {
   // Two copies of the app would open the same drift SQLite file twice and
   // fight over its lock, so hold an exclusive OS lock before touching the DB.
   // The lock lives in app data, next to the album-art cache.
+  final lockFile = File(p.join(appData.path, 'spotilark.lock'));
   try {
-    _instanceGuard = await SingleInstanceGuard.acquire(
-      File(p.join(appData.path, 'spotilark.lock')),
-    );
+    _instanceGuard = await SingleInstanceGuard.acquire(lockFile);
   } on AlreadyRunningException {
-    // Nothing to focus without native window plumbing; leaving the running
-    // copy alone is better than a second database writer.
-    debugPrint('Spotilark is already running; leaving it alone.');
-    exit(0);
+    // A Flutter hot restart re-runs main() in the same process while the
+    // previous isolate's handle may still hold the lock. That is not a second
+    // launch, so do not exit: wait briefly for the old handle to drop, then try
+    // again. If it is still held, keep running without a fresh handle — the
+    // previous one keeps other processes out.
+    if (await SingleInstanceGuard.isHeldByCurrentProcess(lockFile)) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      try {
+        _instanceGuard = await SingleInstanceGuard.acquire(lockFile);
+      } on AlreadyRunningException {
+        debugPrint('Hot restart: previous instance lock still held; continuing.');
+      }
+    } else {
+      // Nothing to focus without native window plumbing; leaving the running
+      // copy alone is better than a second database writer.
+      debugPrint('Spotilark is already running; leaving it alone.');
+      exit(0);
+    }
   }
   // Keep the guard reachable: its finalizer closes the lock file if the
   // object is collected, which would silently release the instance lock.
-  assert(_instanceGuard != null);
+  // After a hot restart this may be null; the previous isolate's handle keeps
+  // other processes out.
 
   // One DB instance, created before the handler so play counting (M4) can
   // land in drift without the audio layer knowing about the database.
