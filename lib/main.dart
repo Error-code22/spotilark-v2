@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -80,13 +81,25 @@ Future<void> main(List<String> args) async {
     // launch, so do not exit: wait briefly for the old handle to drop, then try
     // again. If it is still held, keep running without a fresh handle — the
     // previous one keeps other processes out.
-    if (await SingleInstanceGuard.isHeldByCurrentProcess(lockFile)) {
+    final sameProcess =
+        await SingleInstanceGuard.isHeldByCurrentProcess(lockFile);
+    if (sameProcess) {
       await Future<void>.delayed(const Duration(milliseconds: 250));
       try {
         _instanceGuard = await SingleInstanceGuard.acquire(lockFile);
       } on AlreadyRunningException {
-        debugPrint('Hot restart: previous instance lock still held; continuing.');
+        debugPrint(
+          'Hot restart: previous instance lock still held; continuing.',
+        );
       }
+    } else if (kDebugMode) {
+      // Never hard-exit a debug build on a lock race: a hot restart can leave
+      // the previous isolate's handle open, and the pid sidecar may be missing
+      // right after upgrading from an older build. A stray second debug
+      // instance is harmless next to losing the session on every restart.
+      debugPrint(
+        'Debug: instance lock is held elsewhere; continuing without it.',
+      );
     } else {
       // Nothing to focus without native window plumbing; leaving the running
       // copy alone is better than a second database writer.
