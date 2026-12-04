@@ -69,13 +69,9 @@ Future<bool> startRemotePlayback({
   required ConnectClientState clientState,
   required List<ConnectLibraryItem> rows,
   required int startIndex,
-  required bool isMobilePlatform,
   required PlaybackHandler audioHandler,
   Future<void> Function(List<MediaItem> items, int startIndex)? playCallback,
 }) async {
-  // Desktop gate: only mobile (Android) plays; desktop shows a snackbar instead.
-  if (!isMobilePlatform) return false;
-
   // Bounds check
   if (startIndex < 0 || startIndex >= rows.length) return false;
 

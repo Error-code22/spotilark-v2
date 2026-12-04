@@ -786,7 +786,7 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       timeout,
       onTimeout: () {
         _pendingLibraryPages.remove(requestId);
-        throw TimeoutException('Your PC took too long to answer.');
+        throw TimeoutException('The host took too long to answer.');
       },
     );
   }
@@ -873,7 +873,7 @@ class ConnectClientController extends Notifier<ConnectClientState> {
       timeout,
       onTimeout: () {
         _pendingRecognize.remove(requestId);
-        throw TimeoutException('Your PC took too long to answer.');
+        throw TimeoutException('The host took too long to answer.');
       },
     );
   }

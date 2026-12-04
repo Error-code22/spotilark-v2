@@ -87,7 +87,7 @@ class RemoteLibraryNotifier extends Notifier<RemoteLibraryState> {
       state = state.copyWith(
         loading: false,
         loadingMore: false,
-        error: 'Your PC took too long to answer.',
+        error: 'The host took too long to answer.',
       );
     } on ConnectProtocolException catch (e) {
       if (!ref.mounted) return;
@@ -101,7 +101,7 @@ class RemoteLibraryNotifier extends Notifier<RemoteLibraryState> {
       state = state.copyWith(
         loading: false,
         loadingMore: false,
-        error: 'Couldn\'t load your PC\'s library.',
+        error: 'Couldn\'t load the library.',
       );
     }
   }
@@ -127,7 +127,7 @@ class RemoteLibraryNotifier extends Notifier<RemoteLibraryState> {
       if (!ref.mounted) return;
       state = state.copyWith(
         loadingMore: false,
-        error: 'Your PC took too long to answer.',
+        error: 'The host took too long to answer.',
       );
     } on ConnectProtocolException catch (e) {
       if (!ref.mounted) return;
@@ -136,7 +136,7 @@ class RemoteLibraryNotifier extends Notifier<RemoteLibraryState> {
       if (!ref.mounted) return;
       state = state.copyWith(
         loadingMore: false,
-        error: 'Couldn\'t load your PC\'s library.',
+        error: 'Couldn\'t load the library.',
       );
     }
   }
@@ -167,26 +167,27 @@ class RemoteLibraryNotifier extends Notifier<RemoteLibraryState> {
     final lower = message.toLowerCase();
     if (lower.contains('connect to a pc first') ||
         lower.contains('no host paired') ||
-        lower.contains('pair with your pc')) {
-      return 'Pair a PC to browse its library.';
+        lower.contains('pair with your pc') ||
+        lower.contains('pair a host')) {
+      return 'Pair a device to browse its library.';
     }
     if (lower.contains('does not offer library browsing') ||
         lower.contains('does not offer stream resolution') ||
         lower.contains('capability')) {
-      return 'Update Spotilark on your PC to browse its library.';
+      return 'Update Spotilark on the host to browse its library.';
     }
     if (lower.contains('relay') || lower.contains('internet')) {
-      return 'Browsing your PC only works on the same Wi-Fi.';
+      return 'Browsing only works on the same Wi-Fi.';
     }
     if (lower.contains('took too long') || lower.contains('timeout')) {
-      return 'Your PC took too long to answer.';
+      return 'The host took too long to answer.';
     }
     if (lower.contains('connection') ||
         lower.contains('closed') ||
         lower.contains('lost')) {
-      return 'Lost the connection to your PC.';
+      return 'Lost the connection.';
     }
-    return 'Couldn\'t load your PC\'s library.';
+    return 'Couldn\'t load the library.';
   }
 }
 

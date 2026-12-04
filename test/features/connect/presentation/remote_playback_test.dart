@@ -247,7 +247,6 @@ void main() {
         clientState: clientState,
         rows: rows,
         startIndex: 200,
-        isMobilePlatform: true,
         audioHandler: fakeAudioHandler,
         playCallback: (items, startIndex) async {
           capturedItems = items;
@@ -276,7 +275,6 @@ void main() {
         clientState: clientState,
         rows: rows,
         startIndex: 0,
-        isMobilePlatform: true,
         audioHandler: fakeAudioHandler,
         playCallback: (items, startIndex) async {
           capturedItems = items;
@@ -303,7 +301,6 @@ void main() {
         clientState: clientState,
         rows: rows,
         startIndex: 100,
-        isMobilePlatform: true,
         audioHandler: fakeAudioHandler,
         playCallback: (items, startIndex) async {
           capturedItems = items;
@@ -331,7 +328,6 @@ void main() {
         clientState: invalidState,
         rows: rows,
         startIndex: 0,
-        isMobilePlatform: true,
         audioHandler: fakeAudioHandler,
         playCallback: (items, startIndex) async {
           capturedItems = items;
@@ -352,7 +348,6 @@ void main() {
         clientState: expiredState,
         rows: rows,
         startIndex: 0,
-        isMobilePlatform: true,
         audioHandler: fakeAudioHandler,
         playCallback: (items, startIndex) async {
           capturedItems = items;
@@ -377,7 +372,6 @@ void main() {
         clientState: noHostState,
         rows: rows,
         startIndex: 0,
-        isMobilePlatform: true,
         audioHandler: fakeAudioHandler,
         playCallback: (items, startIndex) async {
           capturedItems = items;
@@ -393,7 +387,6 @@ void main() {
         clientState: clientState,
         rows: rows,
         startIndex: 300, // Out of bounds
-        isMobilePlatform: true,
         audioHandler: fakeAudioHandler,
       );
 
@@ -406,7 +399,6 @@ void main() {
         clientState: clientState,
         rows: rows,
         startIndex: 0,
-        isMobilePlatform: true,
         audioHandler: fakeAudioHandler,
         playCallback: (items, startIndex) async {
           capturedItems = items;
@@ -417,7 +409,7 @@ void main() {
     });
   });
 
-  group('desktop gate', () {
+  group('platform agnostic playback', () {
     late ConnectClientState clientState;
     late _FakeController fakeController;
     late _FakeAudioHandler fakeAudioHandler;
@@ -458,42 +450,52 @@ void main() {
       fakeAudioHandler = _FakeAudioHandler(onSetQueueAndPlay: (_, _) async {});
     });
 
-    test('on non-Android platform play callback is not invoked', () async {
+    test('desktop client builds and starts the queue', () async {
       var callbackInvoked = false;
+      List<MediaItem>? capturedItems;
 
       final success = await startRemotePlayback(
         clientController: fakeController,
         clientState: clientState,
         rows: rows,
         startIndex: 0,
-        isMobilePlatform: false, // Desktop
         audioHandler: fakeAudioHandler,
         playCallback: (items, startIndex) async {
           callbackInvoked = true;
-        },
-      );
-
-      expect(success, isFalse);
-      expect(callbackInvoked, isFalse);
-    });
-
-    test('on Android platform play callback is invoked', () async {
-      var callbackInvoked = false;
-
-      final success = await startRemotePlayback(
-        clientController: fakeController,
-        clientState: clientState,
-        rows: rows,
-        startIndex: 0,
-        isMobilePlatform: true, // Mobile
-        audioHandler: fakeAudioHandler,
-        playCallback: (items, startIndex) async {
-          callbackInvoked = true;
+          capturedItems = items;
         },
       );
 
       expect(success, isTrue);
       expect(callbackInvoked, isTrue);
+      expect(capturedItems, isNotNull);
+      expect(capturedItems!.length, equals(10));
+      expect(capturedItems!.first.extras!['streamUrl'],
+          contains('/media/valid-token/1'));
+    });
+
+    test('mobile client builds and starts the queue', () async {
+      var callbackInvoked = false;
+      List<MediaItem>? capturedItems;
+
+      final success = await startRemotePlayback(
+        clientController: fakeController,
+        clientState: clientState,
+        rows: rows,
+        startIndex: 0,
+        audioHandler: fakeAudioHandler,
+        playCallback: (items, startIndex) async {
+          callbackInvoked = true;
+          capturedItems = items;
+        },
+      );
+
+      expect(success, isTrue);
+      expect(callbackInvoked, isTrue);
+      expect(capturedItems, isNotNull);
+      expect(capturedItems!.length, equals(10));
+      expect(capturedItems!.first.extras!['streamUrl'],
+          contains('/media/valid-token/1'));
     });
   });
 }

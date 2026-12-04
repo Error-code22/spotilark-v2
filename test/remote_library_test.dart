@@ -150,7 +150,7 @@ void main() {
 
       expect(
         state().error,
-        'Update Spotilark on your PC to browse its library.',
+        'Update Spotilark on the host to browse its library.',
       );
       expect(state().items, isEmpty);
     });
@@ -160,7 +160,7 @@ void main() {
 
       await notifier().loadFirst();
 
-      expect(state().error, 'Your PC took too long to answer.');
+      expect(state().error, 'The host took too long to answer.');
     });
 
     test('retry re-runs the first page after a failure', () async {
@@ -376,7 +376,7 @@ void main() {
 
     tearDown(() => container.dispose());
 
-    testWidgets('renders rows with a PC badge', (tester) async {
+    testWidgets('renders rows with a host badge', (tester) async {
       client.pages.add(
         (cursor, query) => _page([
           _item(1, title: 'First'),
@@ -390,7 +390,8 @@ void main() {
 
       expect(find.text('First'), findsOneWidget);
       expect(find.text('Second'), findsOneWidget);
-      expect(find.text('PC'), findsNWidgets(2));
+      // Badge now shows host name (Test Host from _FakeClient.build)
+      expect(find.text('Test Host'), findsNWidgets(2));
     });
 
     testWidgets('empty host library shows the §9 copy', (tester) async {
@@ -400,7 +401,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(find.text('Your PC\'s library is empty.'), findsOneWidget);
+      expect(find.text('Library is empty.'), findsOneWidget);
     });
 
     testWidgets('failure shows the §9 copy and Retry recovers', (tester) async {
@@ -410,7 +411,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(find.text('Couldn\'t load your PC\'s library.'), findsOneWidget);
+      expect(find.text('Couldn\'t load the library.'), findsOneWidget);
 
       client.error = null;
       client.pages.add((cursor, query) => _page([_item(5)], total: 1));
@@ -421,7 +422,7 @@ void main() {
       expect(find.text('Song 5'), findsOneWidget);
     });
 
-    testWidgets('tapping a row on desktop explains playback is Android-only', (
+    testWidgets('tapping a row starts remote playback on all platforms', (
       tester,
     ) async {
       client.pages.add((cursor, query) => _page([_item(3)], total: 1));
@@ -435,9 +436,10 @@ void main() {
         await tester.tap(find.text('Song 3'));
         await tester.pump();
 
+        // No Android-only snackbar should appear
         expect(
           find.text('Playing from your PC works on Android for now.'),
-          findsOneWidget,
+          findsNothing,
         );
       } finally {
         debugDefaultTargetPlatformOverride = null;
@@ -471,6 +473,7 @@ class _FakeClient extends ConnectClientController {
   ConnectClientState build() => const ConnectClientState(
     status: ConnectClientStatus.connected,
     capabilities: [ConnectCapabilities.remoteLibrary],
+    hostName: 'Test Host',
   );
 
   @override

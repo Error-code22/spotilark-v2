@@ -10,7 +10,7 @@ import '../domain/connect_protocol.dart';
 import 'remote_library_provider.dart';
 import 'remote_playback.dart';
 
-/// Screen for browsing a paired host's library (phone-side).
+/// Screen for browsing a paired host's library (client-side).
 class RemoteLibraryPage extends ConsumerStatefulWidget {
   const RemoteLibraryPage({super.key});
 
@@ -56,6 +56,7 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
   Widget build(BuildContext context) {
     final state = ref.watch(remoteLibraryProvider);
     final notifier = ref.read(remoteLibraryProvider.notifier);
+    final clientState = ref.watch(connectClientProvider);
     final accent =
         Theme.of(context).extension<SpotilarkPalette>()?.accent ??
         SpotilarkPalette.defaultAccent;
@@ -63,21 +64,25 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
       connectClientProvider.select((s) => s.canBrowseRemoteLibrary),
     );
 
+    // Host name for UI strings (falls back to neutral labels).
+    final hostName = clientState.hostName ?? 'this device';
+    final hostLabel = clientState.pairing?.hostName ?? hostName;
+
     // If capability is lost while on this screen, show a friendly message.
     if (!canBrowse) {
       return Scaffold(
-        appBar: AppBar(title: const Text('On your PC')),
+        appBar: AppBar(title: Text('On $hostLabel')),
         body: LibraryMessage(
           icon: Icons.computer_outlined,
           title: 'Cannot browse',
-          message: 'Update Spotilark on your PC to browse its library.',
+          message: 'Update Spotilark on $hostLabel to browse its library.',
         ),
       );
     }
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('On your PC'),
+        title: Text('On $hostLabel'),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(56),
           child: Padding(
@@ -85,7 +90,7 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
             child: TextField(
               controller: _searchController,
               decoration: InputDecoration(
-                hintText: 'Search PC library…',
+                hintText: 'Search library…',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _searchController.text.isNotEmpty
                     ? IconButton(
@@ -134,7 +139,7 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
       return LibraryMessage(
         icon: Icons.music_off,
         title: 'No tracks',
-        message: 'Your PC\'s library is empty.',
+        message: 'Library is empty.',
       );
     }
 
@@ -212,20 +217,7 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Lost the connection to your PC.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-
-    // Desktop gate: only Android plays
-    final isMobile = Theme.of(context).platform == TargetPlatform.android;
-    if (!isMobile) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Playing from your PC works on Android for now.'),
+          content: Text('Lost the connection.'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -240,7 +232,6 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
         clientState: clientState,
         rows: libraryState.items,
         startIndex: index,
-        isMobilePlatform: true,
         audioHandler: handler,
       );
 
@@ -248,7 +239,7 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
       if (!success) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Your PC refused the request. Reconnect.'),
+            content: Text('The host refused the request. Reconnect.'),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -257,7 +248,7 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Your PC refused the request. Reconnect.'),
+          content: Text('The host refused the request. Reconnect.'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -265,7 +256,7 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
   }
 }
 
-/// Individual library item row with "PC" badge and long-press menu.
+/// Individual library item row with host badge and long-press menu.
 class _LibraryItemTile extends ConsumerWidget {
   const _LibraryItemTile({
     required this.item,
@@ -281,6 +272,9 @@ class _LibraryItemTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final clientState = ref.watch(connectClientProvider);
     final artUrl = clientState.artworkUrlFor(item.id);
+    final hostLabel = clientState.pairing?.hostName ??
+        clientState.hostName ??
+        'device';
 
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -325,7 +319,9 @@ class _LibraryItemTile extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
-                  'PC',
+                  hostLabel.length > 10
+                      ? '${hostLabel.substring(0, 10)}…'
+                      : hostLabel,
                   style: TextStyle(
                     color: Theme.of(context).colorScheme.onPrimary,
                     fontSize: 8,
@@ -362,8 +358,12 @@ class _LibraryItemTile extends ConsumerWidget {
     final controller = ref.read(connectClientProvider.notifier);
     final state = ref.read(connectClientProvider);
 
-    // Only show "Open track" on PC library rows (hide "Play on PC" since already on PC)
+    // Only show "Open track" on host library rows (hide "Play on host" since already on host)
     if (!state.canOpenTrack) return;
+
+    final hostLabel = state.pairing?.hostName ??
+        state.hostName ??
+        'device';
 
     showModalBottomSheet<void>(
       context: context,
@@ -373,7 +373,7 @@ class _LibraryItemTile extends ConsumerWidget {
           children: [
             ListTile(
               leading: const Icon(Icons.open_in_new),
-              title: const Text('Open track on PC'),
+              title: Text('Open track on $hostLabel'),
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 final trackRef = <String, dynamic>{
