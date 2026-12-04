@@ -701,8 +701,9 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
   }
 
   Future<void> _addSelectedToPlaylist(List<PlaylistEntry> display) async {
+    final byId = {for (final entry in display) entry.id: entry};
     final localTrackIds = _selectedEntryIds
-        .map((id) => display.firstWhere((e) => e.id == id).track)
+        .map((id) => byId[id]?.track)
         .whereType<Track>()
         .map((t) => t.id)
         .toList(growable: false);
@@ -718,8 +719,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
 
   void _showSelectedInfo(List<PlaylistEntry> display) {
     if (_selectedEntryIds.length != 1) return;
-    final entry = display.firstWhere((e) => e.id == _selectedEntryIds.first);
-    final track = entry.track;
+    final byId = {for (final entry in display) entry.id: entry};
+    final track = byId[_selectedEntryIds.first]?.track;
     if (track != null) {
       showTrackInfoSheet(context, track);
     }
@@ -763,8 +764,11 @@ class _SelectionBottomBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // A selected entry can vanish if the live stream removes it; skip stale
+    // ids instead of throwing from firstWhere.
+    final byId = {for (final entry in display) entry.id: entry};
     final localSelected = selectedEntryIds
-        .map((id) => display.firstWhere((e) => e.id == id).track)
+        .map((id) => byId[id]?.track)
         .whereType<Track>()
         .toList(growable: false);
     final hasLocal = localSelected.isNotEmpty;
