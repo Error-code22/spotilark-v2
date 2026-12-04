@@ -701,6 +701,16 @@ class PlaylistController {
     }
   }
 
+  Future<void> removeEntries(int playlistId, Iterable<int> entryIds) async {
+    for (final entryId in entryIds) {
+      try {
+        await _repo.removePlaylistEntry(playlistId, entryId);
+      } catch (_) {
+        // Individual failures don't stop the batch; the live stream is truth.
+      }
+    }
+  }
+
   Future<void> removeTrack(int playlistId, int trackId) async {
     try {
       await _repo.removePlaylistTrack(playlistId, trackId);

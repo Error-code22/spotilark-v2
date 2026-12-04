@@ -22,6 +22,7 @@ import 'tabs/songs_tab.dart';
 import 'widgets/online_track_action_sheet.dart';
 import 'widgets/playlist_cover.dart';
 import 'widgets/playlist_dialogs.dart';
+import 'widgets/selection_bar.dart';
 import 'widgets/song_tile.dart';
 import 'widgets/track_action_sheet.dart';
 
@@ -46,6 +47,12 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
 
   /// Optimistic order while the DB write lands; null = mirror the stream.
   List<PlaylistEntry>? _arranged;
+
+  /// Selected playlist entry IDs (not track IDs — avoids collision with the
+  /// global songs-tab selectionProvider owned by MainScreen).
+  final Set<int> _selectedEntryIds = {};
+
+  bool get _selecting => _selectedEntryIds.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -84,198 +91,242 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
         final palette = Theme.of(context).extension<SpotilarkPalette>();
         final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
 
-        return Scaffold(
-          appBar: AppBar(
-            title: Text(
-              playlist.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+        return entriesAsync.when(
+          loading: () => Scaffold(
+            appBar: AppBar(
+              title: Text(
+                playlist.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-            actions: [
-              IconButton(
-                tooltip: _arranging ? 'Done arranging' : 'Arrange songs',
-                icon: Icon(_arranging ? Icons.check : Icons.swap_vert),
-                onPressed: () => setState(() => _arranging = !_arranging),
-              ),
-              PopupMenuButton<_PlaylistAction>(
-                tooltip: 'More',
-                icon: const Icon(Icons.more_vert),
-                onSelected: (action) {
-                  switch (action) {
-                    case _PlaylistAction.cover:
-                      _chooseCover(playlist);
-                    case _PlaylistAction.rename:
-                      showRenamePlaylistDialog(
-                        context,
-                        playlistId: widget.playlistId,
-                        currentName: playlist.name,
-                      );
-                    case _PlaylistAction.add:
-                      _openAddSongs();
-                    case _PlaylistAction.export:
-                      _exportAsM3u8(playlist);
-                    case _PlaylistAction.delete:
-                      showDeletePlaylistDialog(
-                        context,
-                        playlistId: widget.playlistId,
-                        name: playlist.name,
-                        // The row is gone â€” don't strand a "not found" screen
-                        // on the stack.
-                        onDeleted: () {
-                          if (context.mounted) context.pop();
-                        },
-                      );
-                  }
-                },
-                itemBuilder: (_) => [
-                  const PopupMenuItem(
-                    value: _PlaylistAction.cover,
-                    child: ListTile(
-                      leading: Icon(Icons.image_outlined),
-                      title: Text('Change cover'),
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
-                  const PopupMenuItem(
-                    value: _PlaylistAction.rename,
-                    child: ListTile(
-                      leading: Icon(Icons.edit_outlined),
-                      title: Text('Rename'),
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
-                  const PopupMenuItem(
-                    value: _PlaylistAction.add,
-                    child: ListTile(
-                      leading: Icon(Icons.add),
-                      title: Text('Add songs'),
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
-                  // M3U export writes plain files to the user's disk, which is
-                  // meaningful only on desktop (Android has no shared "folder to
-                  // write to" the user picks here, and MediaStore is not a file
-                  // the user can point another player at). `Platform.isWindows`
-                  // is not a constant, so this list cannot be `const`.
-                  if (Platform.isWindows ||
-                      Platform.isLinux ||
-                      Platform.isMacOS)
-                    const PopupMenuItem(
-                      value: _PlaylistAction.export,
-                      child: ListTile(
-                        leading: Icon(Icons.file_download_outlined),
-                        title: Text('Export as M3U'),
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                  const PopupMenuItem(
-                    value: _PlaylistAction.delete,
-                    child: ListTile(
-                      leading: Icon(Icons.delete_outline),
-                      title: Text('Delete playlist'),
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            body: const Center(child: CircularProgressIndicator()),
           ),
-          body: Column(
-            children: [
-              if (_starting) const LinearProgressIndicator(minHeight: 2),
-              Expanded(
-                child: entriesAsync.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (e, _) => Center(child: Text('Failed to load: $e')),
-                  data: (entries) {
-                    final display = _displayOrder(entries);
-                    final playingId = ref.watch(mediaItemProvider).value?.id;
-                    final playing = ref.watch(isPlayingProvider);
+          error: (e, _) => Scaffold(
+            appBar: AppBar(
+              title: Text(
+                playlist.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            body: Center(child: Text('Failed to load: $e')),
+          ),
+          data: (entries) {
+            final display = _displayOrder(entries);
+            final playingId = ref.watch(mediaItemProvider).value?.id;
+            final playing = ref.watch(isPlayingProvider);
 
-                    final header = _PlaylistHeader(
-                      playlist: playlist,
-                      accent: accent,
-                      onPlay: display.isEmpty || _starting
-                          ? null
-                          : () => unawaited(_play(display)),
-                      onShuffle: display.isEmpty || _starting
-                          ? null
-                          : () => unawaited(_play(display, shuffle: true)),
-                    );
+            final header = _PlaylistHeader(
+              playlist: playlist,
+              accent: accent,
+              onPlay: display.isEmpty || _starting
+                  ? null
+                  : () => unawaited(_play(display)),
+              onShuffle: display.isEmpty || _starting
+                  ? null
+                  : () => unawaited(_play(display, shuffle: true)),
+            );
 
-                    if (display.isEmpty) {
-                      return ListView(
-                        padding: EdgeInsets.only(
-                          bottom: MediaQuery.paddingOf(context).bottom + 16,
-                        ),
-                        children: [
-                          header,
-                          Padding(
-                            padding: const EdgeInsets.all(32),
-                            child: Column(
-                              children: [
-                                Icon(
-                                  Icons.queue_music,
-                                  size: 48,
-                                  color: accent,
-                                ),
-                                const SizedBox(height: 16),
-                                Text(
-                                  'No songs in this playlist yet.',
-                                  style: Theme.of(context).textTheme.bodyLarge,
-                                ),
-                                const SizedBox(height: 16),
-                                FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: accent,
-                                    foregroundColor: Colors.black,
-                                  ),
-                                  onPressed: _openAddSongs,
-                                  child: const Text('Add songs'),
-                                ),
-                              ],
+            final appBar = _selecting
+                ? AppBar(
+                    leading: IconButton(
+                      icon: const Icon(Icons.close),
+                      tooltip: 'Clear selection',
+                      onPressed: () => setState(() => _selectedEntryIds.clear()),
+                    ),
+                    title: Text(
+                      '${_selectedEntryIds.length} selected',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    actions: [
+                      IconButton(
+                        tooltip: 'Select all',
+                        icon: const Icon(Icons.checklist),
+                        onPressed: () => _selectAll(display),
+                      ),
+                    ],
+                  )
+                : AppBar(
+                    title: Text(
+                      playlist.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    actions: [
+                      IconButton(
+                        tooltip: _arranging ? 'Done arranging' : 'Arrange songs',
+                        icon: Icon(_arranging ? Icons.check : Icons.swap_vert),
+                        onPressed: () {
+                          setState(() {
+                            _arranging = !_arranging;
+                            if (_arranging) _selectedEntryIds.clear();
+                          });
+                        },
+                      ),
+                      PopupMenuButton<_PlaylistAction>(
+                        tooltip: 'More',
+                        icon: const Icon(Icons.more_vert),
+                        onSelected: (action) {
+                          switch (action) {
+                            case _PlaylistAction.cover:
+                              _chooseCover(playlist);
+                            case _PlaylistAction.rename:
+                              showRenamePlaylistDialog(
+                                context,
+                                playlistId: widget.playlistId,
+                                currentName: playlist.name,
+                              );
+                            case _PlaylistAction.add:
+                              _openAddSongs();
+                            case _PlaylistAction.export:
+                              _exportAsM3u8(playlist);
+                            case _PlaylistAction.delete:
+                              showDeletePlaylistDialog(
+                                context,
+                                playlistId: widget.playlistId,
+                                name: playlist.name,
+                                // The row is gone — don't strand a "not found" screen
+                                // on the stack.
+                                onDeleted: () {
+                                  if (context.mounted) context.pop();
+                                },
+                              );
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                            value: _PlaylistAction.cover,
+                            child: ListTile(
+                              leading: Icon(Icons.image_outlined),
+                              title: Text('Change cover'),
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: _PlaylistAction.rename,
+                            child: ListTile(
+                              leading: Icon(Icons.edit_outlined),
+                              title: Text('Rename'),
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: _PlaylistAction.add,
+                            child: ListTile(
+                              leading: Icon(Icons.add),
+                              title: Text('Add songs'),
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          ),
+                          // M3U export writes plain files to the user's disk, which is
+                          // meaningful only on desktop (Android has no shared "folder to
+                          // write to" the user picks here, and MediaStore is not a file
+                          // the user can point another player at). `Platform.isWindows`
+                          // is not a constant, so this list cannot be `const`.
+                          if (Platform.isWindows ||
+                              Platform.isLinux ||
+                              Platform.isMacOS)
+                            const PopupMenuItem(
+                              value: _PlaylistAction.export,
+                              child: ListTile(
+                                leading: Icon(Icons.file_download_outlined),
+                                title: Text('Export as M3U'),
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
+                          const PopupMenuItem(
+                            value: _PlaylistAction.delete,
+                            child: ListTile(
+                              leading: Icon(Icons.delete_outline),
+                              title: Text('Delete playlist'),
+                              contentPadding: EdgeInsets.zero,
                             ),
                           ),
                         ],
-                      );
-                    }
+                      ),
+                    ],
+                  );
 
-                    if (_arranging) {
-                      return ReorderableListView.builder(
-                        header: header,
-                        buildDefaultDragHandles: false,
-                        padding: EdgeInsets.only(
-                          bottom: MediaQuery.paddingOf(context).bottom + 16,
+            Widget body;
+            if (display.isEmpty) {
+              body = ListView(
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.paddingOf(context).bottom + 16,
+                ),
+                children: [
+                  header,
+                  Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.queue_music,
+                          size: 48,
+                          color: accent,
                         ),
-                        itemCount: display.length,
-                        onReorderItem: (oldIndex, newIndex) =>
-                            _onReorder(display, oldIndex, newIndex),
-                        itemBuilder: (context, index) {
-                          final entry = display[index];
-                          return _entryTile(
-                            entry,
-                            key: ValueKey('arrange-${entry.id}'),
-                            density: density,
-                            isCurrent: _isCurrent(playingId, entry),
-                            playing: playing,
-                            onTap: () =>
-                                unawaited(_play(display, startIndex: index)),
-                            onLongPress: () =>
-                                _showEntryActions(entry, display),
-                            trailing: ReorderableDragStartListener(
-                              index: index,
-                              child: const Padding(
-                                padding: EdgeInsets.all(8),
-                                child: Icon(Icons.drag_handle),
-                              ),
-                            ),
-                          );
-                        },
-                      );
-                    }
-
-                    return ListView(
+                        const SizedBox(height: 16),
+                        Text(
+                          'No songs in this playlist yet.',
+                          style: Theme.of(context).textTheme.bodyLarge,
+                        ),
+                        const SizedBox(height: 16),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: accent,
+                            foregroundColor: Colors.black,
+                          ),
+                          onPressed: _openAddSongs,
+                          child: const Text('Add songs'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            } else if (_arranging) {
+              body = ReorderableListView.builder(
+                header: header,
+                buildDefaultDragHandles: false,
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.paddingOf(context).bottom + 16,
+                ),
+                itemCount: display.length,
+                onReorderItem: (oldIndex, newIndex) =>
+                    _onReorder(display, oldIndex, newIndex),
+                itemBuilder: (context, index) {
+                  final entry = display[index];
+                  return _entryTile(
+                    entry,
+                    key: ValueKey('arrange-${entry.id}'),
+                    density: density,
+                    isCurrent: _isCurrent(playingId, entry),
+                    playing: playing,
+                    onTap: () =>
+                        unawaited(_play(display, startIndex: index)),
+                    onLongPress: () {
+                      // Starting selection exits arrange mode
+                      setState(() {
+                        _arranging = false;
+                        _toggleSelection(entry.id);
+                      });
+                    },
+                    trailing: ReorderableDragStartListener(
+                      index: index,
+                      child: const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: Icon(Icons.drag_handle),
+                      ),
+                    ),
+                  );
+                },
+              );
+            } else {
+              body = Column(
+                children: [
+                  Expanded(
+                    child: ListView(
                       padding: EdgeInsets.only(
                         bottom: MediaQuery.paddingOf(context).bottom + 16,
                       ),
@@ -287,41 +338,72 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                             density: density,
                             isCurrent: _isCurrent(playingId, display[i]),
                             playing: playing,
-                            onTap: () =>
-                                unawaited(_play(display, startIndex: i)),
-                            onLongPress: () =>
-                                _showEntryActions(display[i], display),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.more_vert),
-                              onPressed: () =>
-                                  _showEntryActions(display[i], display),
-                            ),
+                            onTap: _selecting
+                                ? () => _toggleSelection(display[i].id)
+                                : () =>
+                                    unawaited(_play(display, startIndex: i)),
+                            onLongPress: _selecting
+                                ? () => _toggleSelection(display[i].id)
+                                : () => _toggleSelection(display[i].id),
+                            trailing: _selecting
+                                ? Checkbox(
+                                    value:
+                                        _selectedEntryIds.contains(display[i].id),
+                                    onChanged: (_) =>
+                                        _toggleSelection(display[i].id),
+                                  )
+                                : IconButton(
+                                    icon: const Icon(Icons.more_vert),
+                                    onPressed: () =>
+                                        _showEntryActions(display[i], display),
+                                  ),
                           ),
                         // Lark reaches "Add songs" from the empty state and
                         // the toolbar menu; ours also keeps a list-end row one
                         // tap away.
-                        ListTile(
-                          leading: Container(
-                            width: density.artSize,
-                            height: density.artSize,
-                            decoration: BoxDecoration(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.surfaceContainerHigh,
-                              borderRadius: BorderRadius.circular(10),
+                        if (!_selecting)
+                          ListTile(
+                            leading: Container(
+                              width: density.artSize,
+                              height: density.artSize,
+                              decoration: BoxDecoration(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.surfaceContainerHigh,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(Icons.add, color: accent),
                             ),
-                            child: Icon(Icons.add, color: accent),
+                            title: const Text('Add songs'),
+                            onTap: _openAddSongs,
                           ),
-                          title: const Text('Add songs'),
-                          onTap: _openAddSongs,
-                        ),
                       ],
-                    );
-                  },
-                ),
+                    ),
+                  ),
+                  if (_selecting)
+                    _SelectionBottomBar(
+                      selectedEntryIds: _selectedEntryIds,
+                      display: display,
+                      playlistId: widget.playlistId,
+                      onRemove: () => _removeSelected(display),
+                      onAddToPlaylist: () => _addSelectedToPlaylist(display),
+                      onInfo: () => _showSelectedInfo(display),
+                      accent: accent,
+                    ),
+                ],
+              );
+            }
+
+            return Scaffold(
+              appBar: appBar,
+              body: Column(
+                children: [
+                  if (_starting) const LinearProgressIndicator(minHeight: 2),
+                  Expanded(child: body),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
@@ -587,6 +669,180 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     await ref
         .read(playlistControllerProvider)
         .setCover(widget.playlistId, path);
+  }
+
+  void _toggleSelection(int entryId) {
+    setState(() {
+      if (!_selectedEntryIds.remove(entryId)) {
+        _selectedEntryIds.add(entryId);
+      }
+    });
+  }
+
+  void _selectAll(List<PlaylistEntry> display) {
+    setState(() {
+      if (_selectedEntryIds.length == display.length) {
+        _selectedEntryIds.clear();
+      } else {
+        _selectedEntryIds.addAll(display.map((e) => e.id));
+      }
+    });
+  }
+
+  Future<void> _removeSelected(List<PlaylistEntry> display) async {
+    final ids = _selectedEntryIds.toList(growable: false);
+    if (ids.isEmpty) return;
+    setState(() => _selectedEntryIds.clear());
+    await ref
+        .read(playlistControllerProvider)
+        .removeEntries(widget.playlistId, ids);
+    if (!mounted) return;
+    _showMessage('Removed ${ids.length} song${ids.length == 1 ? '' : 's'}');
+  }
+
+  Future<void> _addSelectedToPlaylist(List<PlaylistEntry> display) async {
+    final localTrackIds = _selectedEntryIds
+        .map((id) => display.firstWhere((e) => e.id == id).track)
+        .whereType<Track>()
+        .map((t) => t.id)
+        .toList(growable: false);
+    if (localTrackIds.isEmpty) return;
+    final added = await showAddToPlaylistSheet(context, localTrackIds);
+    if (!mounted) return;
+    if (added) {
+      setState(() => _selectedEntryIds.clear());
+      _showMessage(
+          'Added ${localTrackIds.length} song${localTrackIds.length == 1 ? '' : 's'} to the playlist');
+    }
+  }
+
+  void _showSelectedInfo(List<PlaylistEntry> display) {
+    if (_selectedEntryIds.length != 1) return;
+    final entry = display.firstWhere((e) => e.id == _selectedEntryIds.first);
+    final track = entry.track;
+    if (track != null) {
+      showTrackInfoSheet(context, track);
+    }
+  }
+
+  @override
+  void dispose() {
+    _selectedEntryIds.clear();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant PlaylistDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.playlistId != widget.playlistId) {
+      _selectedEntryIds.clear();
+    }
+  }
+}
+
+/// Bottom operation bar for playlist multi-select: Remove / Add to playlist / Info.
+/// Visually consistent with [SelectionBar] but playlist-scoped (entry IDs, not track IDs).
+class _SelectionBottomBar extends ConsumerWidget {
+  const _SelectionBottomBar({
+    required this.selectedEntryIds,
+    required this.display,
+    required this.playlistId,
+    required this.onRemove,
+    required this.onAddToPlaylist,
+    required this.onInfo,
+    required this.accent,
+  });
+
+  final Set<int> selectedEntryIds;
+  final List<PlaylistEntry> display;
+  final int playlistId;
+  final VoidCallback onRemove;
+  final VoidCallback onAddToPlaylist;
+  final VoidCallback onInfo;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final localSelected = selectedEntryIds
+        .map((id) => display.firstWhere((e) => e.id == id).track)
+        .whereType<Track>()
+        .toList(growable: false);
+    final hasLocal = localSelected.isNotEmpty;
+    final singleLocal = localSelected.length == 1 && selectedEntryIds.length == 1;
+
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      elevation: 8,
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 60,
+          child: Row(
+            children: [
+              _BarAction(
+                icon: Icons.delete_outline,
+                label: 'Remove',
+                color: accent,
+                onTap: onRemove,
+              ),
+              _BarAction(
+                icon: Icons.playlist_add,
+                label: 'Add',
+                color: accent,
+                onTap: hasLocal ? onAddToPlaylist : null,
+              ),
+              _BarAction(
+                icon: Icons.info_outline,
+                label: 'Info',
+                color: accent,
+                onTap: singleLocal ? onInfo : null,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BarAction extends StatelessWidget {
+  const _BarAction({
+    required this.icon,
+    required this.label,
+    required this.color,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    final foreground = enabled
+        ? color
+        : Theme.of(context).disabledColor.withValues(alpha: 0.5);
+
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 22, color: foreground),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: Theme.of(
+                context,
+              ).textTheme.labelSmall?.copyWith(color: foreground),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
