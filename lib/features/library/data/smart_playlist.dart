@@ -4,12 +4,13 @@
 /// Rules are ANDed together: every rule must match for a track to appear.
 /// Each rule compares one track field against one value with one operator.
 ///
-/// Stored as JSON under `settings.smartPlaylists.<id>` — one JSON string per
+/// Stored as JSON under `settings.smartPlaylist.<id>` — one JSON string per
 /// playlist, keyed by id. The provider watches `tracksProvider` so results
 /// refresh whenever the library changes (new scan, deleted track, play count
 /// bump).
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -27,7 +28,7 @@ import '../../../core/db/database_provider.dart';
 ///
 /// `op` is one of: equals, notEquals, contains, notContains, startsWith,
 /// greaterThan, lessThan, greaterThanOrEqual, lessThanOrEqual, isTrue,
-/// isFalse, isEmpty, isNotEmpty.
+/// isFalse.
 ///
 /// `value` is always stored as a string and compared against the track field
 /// as a string — except for numeric fields (durationMs, playCount,
@@ -263,8 +264,8 @@ Future<List<SmartPlaylist>> _readAllPlaylists(AppDatabase db) async {
 
   final playlists = <SmartPlaylist>[];
   for (final row in rows) {
-    final key = row.read<String>('key')!;
-    final json = row.read<String>('value')!;
+    final key = row.read<String>('key');
+    final json = row.read<String>('value');
     // Only our keys match: settings.smartPlaylist.<id>
     final suffix = key.substring('settings.smartPlaylist.'.length);
     if (suffix.isEmpty) continue;
@@ -308,7 +309,7 @@ Future<void> _deletePlaylist(AppDatabase db, String id) async {
 /// Creates a new smart playlist with a fresh id. Returns the new playlist.
 SmartPlaylist createSmartPlaylist(AppDatabase db, String name) {
   final now = DateTime.now().millisecondsSinceEpoch;
-  final id = 'smart_${now}';
+  final id = 'smart_$now';
   return SmartPlaylist(
     id: id,
     name: name,
@@ -364,16 +365,28 @@ List<Track> evaluateSmartPlaylist(SmartPlaylist playlist, List<Track> tracks) {
 /// Manages smart playlist CRUD operations. Listens to [smartPlaylistsProvider]
 /// so CRUD operations ripple through to all consumers.
 class SmartPlaylistController extends Notifier<List<SmartPlaylist>> {
+  bool _restored = false;
+  final _restoreCompleter = Completer<void>();
+
   @override
   List<SmartPlaylist> build() {
     _restore();
     return const [];
   }
 
+  /// Completes when the initial restore has finished.
+  Future<void> get restored => _restoreCompleter.future;
+
   Future<void> _restore() async {
     final db = ref.read(databaseProvider);
     final playlists = await _readAllPlaylists(db);
-    state = playlists;
+    if (ref.mounted && !_restored) {
+      _restored = true;
+      state = playlists;
+    }
+    if (!_restoreCompleter.isCompleted) {
+      _restoreCompleter.complete();
+    }
   }
 
   /// Creates a new playlist with [name] and persists it.
@@ -447,7 +460,7 @@ class SmartPlaylistController extends Notifier<List<SmartPlaylist>> {
   Future<void> createPlaylist(String name, List<SmartPlaylistRule> rules) async {
     final db = ref.read(databaseProvider);
     final now = DateTime.now().millisecondsSinceEpoch;
-    final id = 'smart_${now}';
+    final id = 'smart_$now';
     final playlist = SmartPlaylist(
       id: id,
       name: name,
