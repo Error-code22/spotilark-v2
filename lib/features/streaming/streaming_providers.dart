@@ -7,7 +7,6 @@ library;
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/db/app_settings_store.dart';
@@ -24,11 +23,6 @@ import 'yt_dlp_online_search.dart';
 import 'yt_extractor_media_extractor.dart';
 import 'yt_extractor_online_playlist.dart';
 import 'yt_extractor_online_search.dart';
-
-// Deferred import — only loaded on desktop where QuickJS is actually used.
-// This keeps QuickJS-related code out of the Android compile path so R8
-// doesn't see references to jdk.dynalink/java.beans from transitive deps.
-import 'quickjs_downloader.dart' deferred as quickjs_downloader;
 
 bool get _isDesktop =>
     Platform.isWindows || Platform.isLinux || Platform.isMacOS;
@@ -112,12 +106,10 @@ class YtDlpBinaryController extends Notifier<YtDlpLocation?> {
 final mediaExtractorProvider = Provider<MediaExtractor>((ref) {
   if (Platform.isAndroid) return YtExtractorMediaExtractor();
   if (_isDesktop) {
-    // Load deferred QuickJS library before instantiating (desktop-only code path).
-    quickjs_downloader.loadLibrary();
-    return YtDlpMediaExtractor(
-      binary: ref.watch(ytDlpBinaryProvider)?.path,
-      quickJsDownloader: quickjs_downloader.QuickJsDownloader(client: http.Client()),
-    );
+    // Do not touch the deferred QuickJS library here: constructing the
+    // extractor must not force the deferred load. `ensureJsRuntime` loads the
+    // library and builds its downloader lazily, on the first real extraction.
+    return YtDlpMediaExtractor(binary: ref.watch(ytDlpBinaryProvider)?.path);
   }
   throw UnsupportedError(
     'Online streaming is not supported on ${Platform.operatingSystem}.',
