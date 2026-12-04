@@ -6,8 +6,10 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -409,6 +411,44 @@ final vaultPinProvider = NotifierProvider<VaultPinController, String?>(
   VaultPinController.new,
 );
 
+/// Encodes a plaintext PIN into a salted SHA-256 hash for storage.
+///
+/// Format: `v1$<saltHex>$<hashHex>` where:
+/// - `salt` = 16 random bytes from [Random.secure()]
+/// - `hash` = SHA-256(utf8(saltHex + pin))
+/// Returns empty string if [pin] is null or empty.
+String encodeVaultPin(String? pin) {
+  if (pin == null || pin.isEmpty) return '';
+  final random = Random.secure();
+  final salt = List<int>.generate(16, (_) => random.nextInt(256));
+  final saltHex = salt.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  final hash = sha256.convert(utf8.encode(saltHex + pin));
+  final hashHex = hash.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  return 'v1\$$saltHex\$$hashHex';
+}
+
+/// Verifies a candidate PIN against a stored representation.
+///
+/// Returns true if:
+/// - [stored] is null or empty (no PIN set)
+/// - [stored] starts with `v1$` and the recomputed hash matches
+/// - [stored] is a legacy plaintext value and equals [candidate] (best-effort
+///   migration hint: caller should re-encode on success)
+bool vaultPinMatches(String? stored, String candidate) {
+  if (stored == null || stored.isEmpty) return true;
+  if (stored.startsWith('v1\$')) {
+    final parts = stored.split('\$');
+    if (parts.length != 3) return false;
+    final saltHex = parts[1];
+    final expectedHash = parts[2];
+    final hash = sha256.convert(utf8.encode(saltHex + candidate));
+    final hashHex = hash.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return hashHex == expectedHash;
+  }
+  // Legacy plaintext: direct comparison.
+  return stored == candidate;
+}
+
 class VaultPinController extends Notifier<String?> {
   static const _key = 'playback.vault_pin';
 
@@ -427,27 +467,52 @@ class VaultPinController extends Notifier<String?> {
     }
   }
 
-  /// Current PIN value (null or empty = no PIN set).
+  /// Current stored PIN representation (opaque).
+  ///
+  /// Returns the persisted value which may be:
+  /// - `null` or empty: no PIN set
+  /// - `v1$<salt>$<hash>`: salted SHA-256 hash (current format)
+  /// - legacy plaintext: the raw PIN (pre-migration)
+  ///
+  /// Do NOT treat this as the raw PIN. Use [verify] for PIN checks.
   String? get currentPin => state;
 
-  /// Sets or clears the vault PIN. Empty string clears it.
-  void setPin(String? pin) {
-    state = pin;
-    _persist(pin);
+  /// Sets or clears the vault PIN. Empty string or null clears it.
+  Future<void> setPin(String? pin) async {
+    final encoded = encodeVaultPin(pin);
+    state = encoded;
+    await _persist(encoded);
   }
 
   /// Verifies [candidate] against the stored PIN. Returns true if no PIN is
   /// set (unlocked by default) or the candidate matches.
-  bool verify(String candidate) {
+  ///
+  /// If a legacy plaintext PIN is stored and matches, it is migrated to the
+  /// hashed format (best-effort, fire-and-forget).
+  Future<bool> verify(String candidate) async {
     final stored = state;
     if (stored == null || stored.isEmpty) return true;
-    return stored == candidate;
+
+    // Current hashed format.
+    if (stored.startsWith('v1\$')) {
+      return vaultPinMatches(stored, candidate);
+    }
+
+    // Legacy plaintext: direct compare, then migrate on success.
+    if (stored == candidate) {
+      // Best-effort migration to hashed format.
+      final encoded = encodeVaultPin(candidate);
+      state = encoded;
+      await _persist(encoded);
+      return true;
+    }
+    return false;
   }
 
-  void _persist(String? pin) {
+  Future<void> _persist(String pin) async {
     try {
-      AppSettingsStore(ref.read(databaseProvider))
-          .set(_key, pin ?? '')
+      await AppSettingsStore(ref.read(databaseProvider))
+          .set(_key, pin)
           .catchError((_) {});
     } catch (_) {}
   }

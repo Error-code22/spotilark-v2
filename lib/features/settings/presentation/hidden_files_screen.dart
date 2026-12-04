@@ -171,7 +171,7 @@ class _HiddenFilesScreenState extends ConsumerState<HiddenFilesScreen> {
       ),
     );
 
-    if (result != null && notifier.verify(result)) {
+    if (result != null && await notifier.verify(result)) {
       if (mounted) {
         setState(() {
           _unlocked = true;
