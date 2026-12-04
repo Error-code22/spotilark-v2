@@ -1,11 +1,11 @@
-/// Connect v1 screen: host a phone remote (desktop) or control a PC (phone).
+/// Connect v1 screen: host a library (PC or phone) or control a remote host.
 ///
 /// One screen, two panels. The mode is automatic (desktop hosts, Android is a
-/// client) but can be forced for tests and desktop-as-client experiments.
+/// client) but either device can take the other role. Explicit modes remain
+/// available for tests, deep links, and the desktop-as-client entry.
 library;
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -30,21 +30,54 @@ import '../../identify/presentation/identify_page.dart';
 
 enum ConnectMode { auto, host, client }
 
-class ConnectScreen extends ConsumerWidget {
+/// Whether Connect should open in host mode for [mode] on the current platform.
+///
+/// Auto hosts on desktop and acts as a client on Android, so both kinds of
+/// device can be the remote or the host.
+bool connectHostsByDefault({
+  required bool isAndroid,
+  required ConnectMode mode,
+}) {
+  return switch (mode) {
+    ConnectMode.host => true,
+    ConnectMode.client => false,
+    ConnectMode.auto => !isAndroid,
+  };
+}
+
+class ConnectScreen extends ConsumerStatefulWidget {
   const ConnectScreen({super.key, this.mode = ConnectMode.auto});
 
   final ConnectMode mode;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final hostMode = switch (mode) {
-      ConnectMode.host => true,
-      ConnectMode.client => false,
-      ConnectMode.auto => !Platform.isAndroid,
-    };
+  ConsumerState<ConnectScreen> createState() => _ConnectScreenState();
+}
+
+class _ConnectScreenState extends ConsumerState<ConnectScreen> {
+  /// Set only in auto mode when the user flips the "Control a PC" /
+  /// "Host this phone" switch. Explicit modes never show the switch.
+  bool? _hostOverride;
+
+  @override
+  Widget build(BuildContext context) {
+    final isAndroid = ref.watch(connectIsAndroidProvider);
+    final defaultHost = connectHostsByDefault(
+      isAndroid: isAndroid,
+      mode: widget.mode,
+    );
+    final hostMode = widget.mode == ConnectMode.auto
+        ? (_hostOverride ?? defaultHost)
+        : defaultHost;
 
     return Scaffold(
-      appBar: AppBar(title: Text(hostMode ? 'Phone remote' : 'Connect to PC')),
+      appBar: AppBar(
+        title: Text(
+          hostMode
+              ? (isAndroid ? 'Phone host' : 'Phone remote')
+              : 'Connect to PC',
+        ),
+      ),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
           16,
@@ -53,23 +86,90 @@ class ConnectScreen extends ConsumerWidget {
           MediaQuery.paddingOf(context).bottom + 24,
         ),
         children: [
-          _Intro(hostMode: hostMode),
+          if (widget.mode == ConnectMode.auto) ...[
+            _ModeSwitch(
+              hostMode: hostMode,
+              onChanged: (host) => setState(() => _hostOverride = host),
+            ),
+            const SizedBox(height: 12),
+          ],
+          _Intro(hostMode: hostMode, isAndroid: isAndroid),
+          const SizedBox(height: 12),
+          const _SecurityNote(),
           const SizedBox(height: 16),
           _AccountStrip(hostMode: hostMode),
           const SizedBox(height: 16),
           if (hostMode) const _HostPanel() else const _ClientPanel(),
-          const SizedBox(height: 24),
-          const _SecurityNote(),
+          if (hostMode && !isAndroid) ...[
+            const SizedBox(height: 8),
+            const _ConnectToPhoneEntry(),
+          ],
         ],
       ),
     );
   }
 }
 
-class _Intro extends StatelessWidget {
-  const _Intro({required this.hostMode});
+/// Compact role switch shown only in [ConnectMode.auto].
+class _ModeSwitch extends StatelessWidget {
+  const _ModeSwitch({required this.hostMode, required this.onChanged});
 
   final bool hostMode;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      key: const ValueKey('connect-mode-switch'),
+      alignment: WrapAlignment.center,
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        ChoiceChip(
+          key: const ValueKey('connect-mode-client'),
+          avatar: const Icon(Icons.computer, size: 18),
+          label: const Text('Control a PC'),
+          selected: !hostMode,
+          onSelected: (_) => onChanged(false),
+        ),
+        ChoiceChip(
+          key: const ValueKey('connect-mode-host'),
+          avatar: const Icon(Icons.phone_android, size: 18),
+          label: const Text('Host this phone'),
+          selected: hostMode,
+          onSelected: (_) => onChanged(true),
+        ),
+      ],
+    );
+  }
+}
+
+/// Desktop-only shortcut into the client panel for pairing with a phone host.
+class _ConnectToPhoneEntry extends StatelessWidget {
+  const _ConnectToPhoneEntry();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: TextButton.icon(
+        key: const ValueKey('connect-to-phone'),
+        icon: const Icon(Icons.phone_android),
+        label: const Text('Connect to a phone'),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const ConnectScreen(mode: ConnectMode.client),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Intro extends StatelessWidget {
+  const _Intro({required this.hostMode, required this.isAndroid});
+
+  final bool hostMode;
+  final bool isAndroid;
 
   @override
   Widget build(BuildContext context) {
@@ -79,7 +179,9 @@ class _Intro extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(
-          hostMode ? Icons.phonelink_ring : Icons.computer,
+          hostMode
+              ? (isAndroid ? Icons.phone_android : Icons.phonelink_ring)
+              : Icons.computer,
           color: accent,
           size: 36,
         ),
@@ -87,12 +189,17 @@ class _Intro extends StatelessWidget {
         Expanded(
           child: Text(
             hostMode
-                ? 'Control this PC from Spotilark on your phone. Scan the QR '
-                      'code on the same Wi-Fi, or sign in to both devices to '
-                      'use the internet relay when you are away.'
-                : 'Use this phone as a remote for Spotilark on your computer, '
+                ? (isAndroid
+                      ? 'Let Spotilark on your PC control this phone and stream '
+                            'its library over the same Wi-Fi. Show the QR code '
+                            'on the PC, or share the address and code.'
+                      : 'Control this PC from Spotilark on your phone. Scan the '
+                            'QR code on the same Wi-Fi, or sign in to both '
+                            'devices to use the internet relay when you are '
+                            'away.')
+                : 'Use this device as a remote for Spotilark on the other one, '
                       'or send a YouTube track there to play. Scan the QR code '
-                      'on the PC, or enter its address.',
+                      'on the host, or enter its address.',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
         ),
@@ -272,6 +379,8 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
         Theme.of(context).extension<SpotilarkPalette>()?.accent ??
         SpotilarkPalette.defaultAccent;
     final qrHost = preferredConnectHost(state.addresses);
+    // Identify needs a PC-side shazamio install; Android hosts cannot run it.
+    final isAndroid = ref.watch(connectIsAndroidProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -463,56 +572,60 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
               ],
             ),
           ),
-          const SizedBox(height: 16),
-          _SectionCard(
-            title: 'Identify',
-            child: Column(
-              children: [
-                SwitchListTile(
-                  key: const ValueKey('connect-identify'),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  secondary: Icon(Icons.graphic_eq, color: accent),
-                  title: const Text('Let paired devices identify music'),
-                  subtitle: const Text(
-                    'The phone records a short clip; this PC runs your own '
-                    'shazamio install on it. Off is safer.',
+          if (!isAndroid) ...[
+            const SizedBox(height: 16),
+            _SectionCard(
+              title: 'Identify',
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    key: const ValueKey('connect-identify'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    secondary: Icon(Icons.graphic_eq, color: accent),
+                    title: const Text('Let paired devices identify music'),
+                    subtitle: const Text(
+                      'The phone records a short clip; this PC runs your own '
+                      'shazamio install on it. Off is safer.',
+                    ),
+                    value: _allowIdentify,
+                    onChanged: (value) async {
+                      final store = ref.read(connectStoreProvider);
+                      await IdentifySettings(
+                        store.settingsStore,
+                      ).setAllowPairedDevices(value);
+                      // Re-send welcome so a connected phone sees the new
+                      // capability without reconnecting.
+                      await controller.reloadHostSettings();
+                      if (context.mounted) {
+                        setState(() => _allowIdentify = value);
+                      }
+                    },
                   ),
-                  value: _allowIdentify,
-                  onChanged: (value) async {
-                    final store = ref.read(connectStoreProvider);
-                    await IdentifySettings(
-                      store.settingsStore,
-                    ).setAllowPairedDevices(value);
-                    // Re-send welcome so a connected phone sees the new
-                    // capability without reconnecting.
-                    await controller.reloadHostSettings();
-                    if (context.mounted) setState(() => _allowIdentify = value);
-                  },
-                ),
-                SwitchListTile(
-                  key: const ValueKey('connect-identify-history'),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  secondary: Icon(Icons.history, color: accent),
-                  title: const Text('Keep recognition history'),
-                  subtitle: const Text(
-                    'Stored in this PC\'s local database only. Audio is never saved.',
+                  SwitchListTile(
+                    key: const ValueKey('connect-identify-history'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    secondary: Icon(Icons.history, color: accent),
+                    title: const Text('Keep recognition history'),
+                    subtitle: const Text(
+                      'Stored in this PC\'s local database only. Audio is never saved.',
+                    ),
+                    value: _saveIdentifyHistory,
+                    onChanged: (value) async {
+                      final store = ref.read(connectStoreProvider);
+                      await IdentifySettings(
+                        store.settingsStore,
+                      ).setSaveHistory(value);
+                      if (context.mounted) {
+                        setState(() => _saveIdentifyHistory = value);
+                      }
+                    },
                   ),
-                  value: _saveIdentifyHistory,
-                  onChanged: (value) async {
-                    final store = ref.read(connectStoreProvider);
-                    await IdentifySettings(
-                      store.settingsStore,
-                    ).setSaveHistory(value);
-                    if (context.mounted) {
-                      setState(() => _saveIdentifyHistory = value);
-                    }
-                  },
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 16),
           _SectionCard(
             title: 'Connected now',
@@ -1229,33 +1342,28 @@ class _ConnectedCard extends ConsumerWidget {
           const SizedBox(height: 16),
           _SectionCard(
             title: 'Remote library',
-            child: FilledButton.icon(
-              icon: const Icon(Icons.library_music_outlined),
-              label: const Text('Browse PC library'),
+            child: _WideActionButton(
+              icon: Icons.library_music_outlined,
+              label: 'Browse PC library',
               onPressed: () => context.pushNamed(RemoteLibraryPage.routeName),
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
             ),
           ),
         ],
         const SizedBox(height: 16),
         _IdentifyEntry(),
-        Row(
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
           children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: onDisconnect,
-                icon: const Icon(Icons.link_off),
-                label: const Text('Disconnect'),
-              ),
+            OutlinedButton.icon(
+              onPressed: onDisconnect,
+              icon: const Icon(Icons.link_off),
+              label: const Text('Disconnect'),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextButton(
-                onPressed: onUnpair,
-                child: const Text('Forget this PC'),
-              ),
+            TextButton(
+              onPressed: onUnpair,
+              child: const Text('Forget this PC'),
             ),
           ],
         ),
@@ -1321,6 +1429,47 @@ class _RemoteSeekBarState extends State<_RemoteSeekBar> {
 }
 
 // ── Shared bits ─────────────────────────────────────────────────────────────
+
+/// Full-width pill button that wraps its label instead of clipping it.
+///
+/// The old `FilledButton.icon` shrank to its content and overflowed at large
+/// system font scales. This keeps the icon and text on one line when they fit
+/// and lets the label wrap to a second line when they do not.
+class _WideActionButton extends StatelessWidget {
+  const _WideActionButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 20),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(label, textAlign: TextAlign.center, softWrap: true),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _SectionCard extends StatelessWidget {
   const _SectionCard({required this.title, required this.child, this.trailing});
@@ -1404,13 +1553,10 @@ class _IdentifyEntry extends ConsumerWidget {
         const SizedBox(height: 16),
         _SectionCard(
           title: 'Identify',
-          child: FilledButton.icon(
-            icon: const Icon(Icons.graphic_eq),
-            label: const Text('Identify a song'),
+          child: _WideActionButton(
+            icon: Icons.graphic_eq,
+            label: 'Identify a song',
             onPressed: () => context.pushNamed(IdentifyPage.routeName),
-            style: FilledButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-            ),
           ),
         ),
       ],
@@ -1423,13 +1569,24 @@ class _SecurityNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      'Connect prefers your local network, where traffic is not encrypted — '
-      'use LAN mode on a trusted Wi-Fi. Remote mode goes through Supabase and '
-      'requires the same account on both devices. The PC must approve every '
-      'phone, and QR codes carry a short-lived, single-use pairing token. '
-      'Access stops as soon as the PC unpairs the phone.',
-      style: Theme.of(context).textTheme.bodySmall,
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        'LAN mode works on your own Wi-Fi with no account. Either device can '
+        'host: a PC can share its library with your phone, and a phone can '
+        'share its library with a PC. Internet mode (away from home) goes '
+        'through a hosted Supabase relay: it needs the same Spotilark account '
+        'on both devices, and it carries control messages only — music still '
+        'streams over LAN. The host must approve every device before it '
+        'connects, and QR codes carry a short-lived, single-use pairing token. '
+        'Access stops as soon as the host unpairs it.',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
     );
   }
 }

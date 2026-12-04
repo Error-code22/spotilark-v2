@@ -993,7 +993,8 @@ class ConnectHostController extends Notifier<ConnectHostState> {
   void _sendWelcome(_HostSession session) {
     // Advertise capabilities based on current settings and platform.
     // - `remote-library` only when sharing is ON.
-    // - `recognize` only when Identify is enabled (IdentifySettings.allowPairedDevices).
+    // - `recognize` only on desktop with Identify enabled
+    //   (IdentifySettings.allowPairedDevices); Android has no Shazamio.
     // - `play-local-track` and `open-track` only on desktop (Windows/Linux/macOS).
     //   Android never advertises them (no local audio engine for PC playback).
     final isDesktop =
@@ -1002,7 +1003,7 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     final capabilities = <String>[
       for (final c in ConnectCapabilities.all)
         if (c != ConnectCapabilities.remoteLibrary || _shareLibrary)
-          if (c != ConnectCapabilities.recognize || _identifyAllowed)
+          if (c != ConnectCapabilities.recognize || (_identifyAllowed && isDesktop))
             if (c != ConnectCapabilities.playLocalTrack || isDesktop)
               if (c != ConnectCapabilities.openTrack || isDesktop) c,
     ];

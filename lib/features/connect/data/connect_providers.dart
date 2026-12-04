@@ -36,6 +36,13 @@ final connectClockProvider = Provider<DateTime Function()>((ref) {
   return DateTime.now;
 });
 
+/// Whether this build runs on Android.
+///
+/// Connect uses it to pick the default role (desktop hosts, phone is a client)
+/// and to hide the PC-only Identify controls. Injectable so widget tests can
+/// exercise the Android host UI on any test runner.
+final connectIsAndroidProvider = Provider<bool>((ref) => Platform.isAndroid);
+
 /// Best-effort human name for this device. Connect never blocks on a device
 /// info plugin, so the hostname (or a platform label) is enough.
 final connectDeviceNameProvider = Provider<String>((ref) {

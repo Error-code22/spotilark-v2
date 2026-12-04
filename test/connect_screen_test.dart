@@ -27,6 +27,124 @@ import 'package:spotilark/features/connect/presentation/connect_screen.dart';
 import 'package:spotilark/features/library/presentation/widgets/online_track_action_sheet.dart';
 
 void main() {
+  group('connectHostsByDefault', () {
+    test('explicit host mode always hosts', () {
+      expect(
+        connectHostsByDefault(isAndroid: true, mode: ConnectMode.host),
+        isTrue,
+      );
+      expect(
+        connectHostsByDefault(isAndroid: false, mode: ConnectMode.host),
+        isTrue,
+      );
+    });
+
+    test('explicit client mode never hosts', () {
+      expect(
+        connectHostsByDefault(isAndroid: true, mode: ConnectMode.client),
+        isFalse,
+      );
+      expect(
+        connectHostsByDefault(isAndroid: false, mode: ConnectMode.client),
+        isFalse,
+      );
+    });
+
+    test('auto hosts on desktop and is a client on Android', () {
+      expect(
+        connectHostsByDefault(isAndroid: false, mode: ConnectMode.auto),
+        isTrue,
+      );
+      expect(
+        connectHostsByDefault(isAndroid: true, mode: ConnectMode.auto),
+        isFalse,
+      );
+    });
+  });
+
+  testWidgets('explicit host mode has no role switch and shows the title', (
+    tester,
+  ) async {
+    final store = _MemoryConnectStore();
+    final transport = _WidgetHostTransport();
+    final container = _hostContainer(store, transport);
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ConnectScreen(mode: ConnectMode.host)),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Phone remote'), findsOneWidget);
+    expect(find.byKey(const ValueKey('connect-mode-switch')), findsNothing);
+    expect(find.text('Control a PC'), findsNothing);
+    expect(find.text('Host this phone'), findsNothing);
+  });
+
+  testWidgets('Android host hides the PC-only Identify controls', (
+    tester,
+  ) async {
+    final store = _MemoryConnectStore();
+    final transport = _WidgetHostTransport();
+    final container = _hostContainer(store, transport, isAndroid: true);
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ConnectScreen(mode: ConnectMode.host)),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Phone host'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('connect-enable')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('connect-enable')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+
+    expect(find.text('Identify'), findsNothing);
+    expect(find.byKey(const ValueKey('connect-identify')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('connect-identify-history')),
+      findsNothing,
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('auto mode on Android opens as a client and can host', (
+    tester,
+  ) async {
+    final store = _MemoryConnectStore();
+    final transport = _WidgetHostTransport();
+    final container = _hostContainer(store, transport, isAndroid: true);
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ConnectScreen()),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Connect to PC'), findsOneWidget);
+    expect(find.byKey(const ValueKey('connect-mode-switch')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('connect-mode-host')));
+    await tester.pump();
+
+    expect(find.text('Host this phone'), findsWidgets);
+    expect(find.text('Enable Connect'), findsOneWidget);
+  });
+
   testWidgets('host mode starts, shows code/address, rotates and stops', (
     tester,
   ) async {
@@ -46,6 +164,8 @@ void main() {
     expect(find.text('Enable Connect'), findsOneWidget);
     expect(find.text('Not listening'), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const ValueKey('connect-enable')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('connect-enable')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -67,6 +187,8 @@ void main() {
     expect(qrPayload.code, started.pairingCode);
 
     final firstCode = started.pairingCode;
+    await tester.ensureVisible(find.byTooltip('New code'));
+    await tester.pump();
     await tester.tap(find.byTooltip('New code'));
     await tester.pump();
     expect(container.read(connectHostProvider).pairingCode, isNot(firstCode));
@@ -82,6 +204,8 @@ void main() {
     );
     expect(rotatedPayload.code, isNot(firstCode));
 
+    await tester.ensureVisible(find.byKey(const ValueKey('connect-enable')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('connect-enable')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -108,6 +232,8 @@ void main() {
     );
     await tester.pump();
 
+    await tester.ensureVisible(find.byKey(const ValueKey('connect-enable')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('connect-enable')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -120,10 +246,7 @@ void main() {
     // Off by default: a paired phone must not silently turn this PC into a
     // Shazam client.
     expect(tester.widget<SwitchListTile>(identify).value, isFalse);
-    expect(
-      await store.settingsStore.get('identify.enabled'),
-      isNot('true'),
-    );
+    expect(await store.settingsStore.get('identify.enabled'), isNot('true'));
 
     await tester.tap(identify);
     await tester.pump();
@@ -155,6 +278,8 @@ void main() {
     );
     await tester.pump();
 
+    await tester.ensureVisible(find.byKey(const ValueKey('connect-enable')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('connect-enable')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -171,6 +296,10 @@ void main() {
     expect(qr.relayToken, hasLength(64));
     expect(qr.hostId, store.id);
 
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('connect-relay-allow-phone-9')),
+    );
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('connect-relay-allow-phone-9')));
     await tester.pump();
     await tester.pump();
@@ -196,6 +325,8 @@ void main() {
     );
     await tester.pump();
 
+    await tester.ensureVisible(find.byKey(const ValueKey('connect-enable')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('connect-enable')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -230,6 +361,8 @@ void main() {
       find.byKey(const ValueKey('connect-code')),
       '123456',
     );
+    await tester.ensureVisible(find.byKey(const ValueKey('connect-connect')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('connect-connect')));
     await tester.pump();
     await tester.pump();
@@ -285,6 +418,8 @@ void main() {
     expect(find.text('Host song'), findsOneWidget);
     expect(find.text('Host artist'), findsOneWidget);
 
+    await tester.ensureVisible(find.byIcon(Icons.pause_circle_filled));
+    await tester.pump();
     await tester.tap(find.byIcon(Icons.pause_circle_filled));
     await tester.pump();
 
@@ -588,8 +723,9 @@ class _SheetHost extends StatelessWidget {
 
 ProviderContainer _hostContainer(
   _MemoryConnectStore store,
-  _WidgetHostTransport transport,
-) {
+  _WidgetHostTransport transport, {
+  bool isAndroid = false,
+}) {
   return ProviderContainer(
     overrides: [
       connectStoreProvider.overrideWithValue(store),
@@ -598,6 +734,7 @@ ProviderContainer _hostContainer(
       connectDeviceNameProvider.overrideWithValue('Test PC'),
       connectClockProvider.overrideWithValue(() => DateTime(2026, 11, 16, 12)),
       connectRandomProvider.overrideWithValue(Random(1)),
+      connectIsAndroidProvider.overrideWithValue(isAndroid),
     ],
   );
 }
@@ -1079,8 +1216,7 @@ class _FakeBridge implements ConnectPlaybackBridge {
   Future<String> playTrack(
     ConnectPlayTrack request, {
     required String peerId,
-  }) async =>
-      'request-id';
+  }) async => 'request-id';
 
   @override
   Future<ConnectMediaResolution> resolve(ConnectResolve request) async {
