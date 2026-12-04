@@ -1,0 +1,2 @@
+-- No seed data required for Connect relay.
+-- Relay channels, members, commands, state, and pairings are created at runtime.
