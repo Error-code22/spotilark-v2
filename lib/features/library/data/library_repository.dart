@@ -144,6 +144,9 @@ class LibraryRepository {
   Stream<List<AlbumGroup>> watchAlbums({required LibrarySort sort}) =>
       _db.watchAlbums(sort: sort);
 
+  /// Fetches all albums that have an albumId (for cover art backfill).
+  Future<List<AlbumInfo>> fetchAlbumsWithArtId() => _db.fetchAlbumsWithArtId();
+
   Stream<List<FolderGroup>> watchFolders({required LibrarySort sort}) =>
       _db.watchFolders(sort: sort);
 

@@ -14,6 +14,7 @@ import '../../streaming/online_search.dart';
 import '../../streaming/stream_models.dart';
 import 'album_art_cache.dart';
 import 'album_art_source.dart';
+import 'cover_art_providers.dart';
 import 'file_system_scanner.dart';
 import 'library_repository.dart';
 import 'library_scanner.dart';
@@ -114,12 +115,41 @@ class LibraryController extends Notifier<LibraryStatus> {
         ScanOutcome.success => LibraryStatus.idle,
         ScanOutcome.empty => LibraryStatus.empty,
         ScanOutcome.noRoots => LibraryStatus.noFolders,
-        ScanOutcome.permissionDenied => LibraryStatus.permissionDenied,
-        ScanOutcome.error => LibraryStatus.error,
-      };
+        ScanOutcome.permissionDenied => ScanOutcome.permissionDenied,
+        ScanOutcome.error => ScanOutcome.error,
+      } as LibraryStatus;
     } catch (_) {
       state = LibraryStatus.error;
     }
+  }
+
+  /// Fetches missing cover art for albums that have an albumId but no cached art.
+  ///
+  /// Returns the number of covers successfully fetched and cached.
+  /// Never throws — failures are swallowed so the UI stays stable.
+  Future<int> fetchMissingCovers() async {
+    final repo = ref.read(libraryRepositoryProvider);
+    final cache = ref.read(albumArtCacheProvider);
+    final backfill = ref.read(coverArtBackfillProvider.notifier);
+
+    final albums = await repo.fetchAlbumsWithArtId();
+    if (albums.isEmpty) return 0;
+
+    // Filter to only albums missing cached art
+    final jobs = <AlbumArtJob>[];
+    for (final album in albums) {
+      final existing = await cache.read(album.albumId);
+      if (existing == null) {
+        jobs.add(AlbumArtJob(
+          albumId: album.albumId,
+          album: album.album,
+          artist: album.artist.isEmpty ? null : album.artist,
+        ));
+      }
+    }
+
+    if (jobs.isEmpty) return 0;
+    return backfill.backfill(jobs);
   }
 }
 
@@ -153,8 +183,8 @@ enum LibraryTab { video, music, playlists, folder, artists, albums }
 /// blocked list (M6 EQ pattern).
 final tabSortProvider =
     NotifierProvider<TabSortController, Map<LibraryTab, LibrarySort>>(
-      TabSortController.new,
-    );
+  TabSortController.new,
+);
 
 class TabSortController extends Notifier<Map<LibraryTab, LibrarySort>> {
   static const _keyPrefix = 'settings.sort.';
@@ -348,8 +378,8 @@ const videoFolderSortOptions = [
 /// `settings.sort.videoFolders`.
 final videoFolderSortProvider =
     NotifierProvider<VideoFolderSortController, LibrarySort>(
-      VideoFolderSortController.new,
-    );
+  VideoFolderSortController.new,
+);
 
 class VideoFolderSortController extends Notifier<LibrarySort> {
   static const _key = 'settings.sort.videoFolders';
@@ -463,8 +493,8 @@ class HiddenVideoFoldersController extends Notifier<Set<String>> {
 
 final hiddenVideoFoldersProvider =
     NotifierProvider<HiddenVideoFoldersController, Set<String>>(
-      HiddenVideoFoldersController.new,
-    );
+  HiddenVideoFoldersController.new,
+);
 
 /// Video quality for online YouTube playback. Stored as `settings.videoQuality`
 /// (one of the `VideoQuality` names) so it survives restarts and is applied
@@ -503,14 +533,14 @@ class VideoQualityController extends Notifier<VideoQuality> {
 
 final videoQualityProvider =
     NotifierProvider<VideoQualityController, VideoQuality>(
-      VideoQualityController.new,
-    );
+  VideoQualityController.new,
+);
 
 /// Live videos inside one folder. autoDispose — only the open detail matters.
 final videoFolderTracksProvider = StreamProvider.autoDispose
     .family<List<Track>, String>((ref, path) {
-      return ref.watch(libraryRepositoryProvider).watchVideoFolderTracks(path);
-    });
+  return ref.watch(libraryRepositoryProvider).watchVideoFolderTracks(path);
+});
 
 final artistsProvider = StreamProvider<List<ArtistGroup>>((ref) {
   final sort = ref.watch(tabSortProvider.select((s) => s[LibraryTab.artists]));
@@ -537,8 +567,8 @@ final foldersProvider = StreamProvider<List<FolderGroup>>((ref) {
 /// autoDispose — the query only matters while its screen is on top.
 final groupTracksProvider = StreamProvider.autoDispose
     .family<List<Track>, GroupQuery>((ref, query) {
-      return ref.watch(libraryRepositoryProvider).watchGroupTracks(query);
-    });
+  return ref.watch(libraryRepositoryProvider).watchGroupTracks(query);
+});
 
 /// Whether the Videos tab may query MediaStore video (Android 13+ needs its
 /// own grant). The tab calls `ref.invalidate(videoPermissionProvider)` after
@@ -563,19 +593,19 @@ final playlistsProvider = StreamProvider<List<PlaylistWithCount>>((ref) {
 /// [playlistEntriesProvider].
 final playlistTracksProvider = StreamProvider.autoDispose
     .family<List<Track>, int>((ref, playlistId) {
-      return ref
-          .watch(libraryRepositoryProvider)
-          .watchPlaylistTracks(playlistId);
-    });
+  return ref
+      .watch(libraryRepositoryProvider)
+      .watchPlaylistTracks(playlistId);
+});
 
 /// Detail feed: local + online rows in display order. autoDispose — only the
 /// open detail screen cares.
 final playlistEntriesProvider = StreamProvider.autoDispose
     .family<List<PlaylistEntry>, int>((ref, playlistId) {
-      return ref
-          .watch(libraryRepositoryProvider)
-          .watchPlaylistEntries(playlistId);
-    });
+  return ref
+      .watch(libraryRepositoryProvider)
+      .watchPlaylistEntries(playlistId);
+});
 
 /// Playlist mutations (M8b). Held by a plain Provider — it's an action
 /// holder, not state. Every method swallows failures: the drift streams

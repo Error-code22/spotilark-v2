@@ -1211,6 +1211,27 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  /// Returns all distinct albums that have an albumId, with a sample artist.
+  ///
+  /// Used by the cover art backfill to find albums that might need art.
+  Future<List<AlbumInfo>> fetchAlbumsWithArtId() async {
+    const where =
+        'is_deleted = 0 AND (is_hidden = 0 OR is_hidden_suppressed = 1) '
+        'AND is_user_hidden = 0 AND is_video = 0 AND album_id IS NOT NULL';
+    final rows = await customSelect(
+      'SELECT MAX(album_id) AS album_id, album, MAX(artist) AS artist '
+      'FROM tracks WHERE $where GROUP BY album',
+      readsFrom: {tracks},
+    ).get();
+    return rows.map(_readAlbumInfo).toList();
+  }
+
+  static AlbumInfo _readAlbumInfo(QueryRow row) => AlbumInfo(
+        albumId: row.read<int>('album_id'),
+        album: row.read<String>('album'),
+        artist: row.read<String>('artist'),
+      );
+
   // ── M8b: playlists ──────────────────────────────────────────────────────
 
   /// Playlists tab: every playlist plus its visible member count, in the
@@ -1604,6 +1625,19 @@ class AlbumGroup {
   final int totalMs;
   final int plays;
   final int? albumId;
+}
+
+/// Lightweight album info for cover art backfill.
+class AlbumInfo {
+  const AlbumInfo({
+    required this.albumId,
+    required this.album,
+    required this.artist,
+  });
+
+  final int albumId;
+  final String album;
+  final String artist;
 }
 
 /// One row of the Folder tab.
