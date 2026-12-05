@@ -102,7 +102,7 @@ Future<bool> startRemotePlayback({
         artist: row.artist,
         album: row.album,
         durationMs: row.durationMs,
-        artworkUrl: null, // No artwork endpoint in v1
+        artworkUrl: clientState.artworkUrlFor(row.id),
         hostId: clientState.pairing?.hostId,
       ),
     );

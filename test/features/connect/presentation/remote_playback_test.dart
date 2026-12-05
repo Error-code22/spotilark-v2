@@ -317,6 +317,32 @@ void main() {
       }
     });
 
+    test('all items carry an artwork URL derived from the media grant', () async {
+      await startRemotePlayback(
+        clientController: fakeController,
+        clientState: clientState,
+        rows: rows,
+        startIndex: 100,
+        audioHandler: fakeAudioHandler,
+        playCallback: (items, startIndex) async {
+          capturedItems = items;
+        },
+      );
+
+      // Items start at rows[100]; artworkUrlFor uses the row id (not the
+      // remote: prefixed MediaItem id).
+      for (var i = 0; i < capturedItems.length; i++) {
+        final rowId = rows[100 + i].id;
+        final item = capturedItems[i];
+        expect(item.artUri, isNotNull);
+        expect(item.artUri!.scheme, equals('http'));
+        expect(
+          item.artUri!.toString(),
+          equals(clientState.artworkUrlFor(rowId)),
+        );
+      }
+    });
+
     test('returns false when no valid token', () async {
       final invalidState = clientState.copyWith(
         mediaToken: null,
