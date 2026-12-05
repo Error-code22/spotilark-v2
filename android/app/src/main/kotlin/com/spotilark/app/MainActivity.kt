@@ -47,6 +47,7 @@ class MainActivity : AudioServiceActivity() {
     private val systemChannelName = "spotilark/system"
     private val filesChannelName = "spotilark/files"
     private val identifyMicChannelName = "spotilark/identify_mic"
+    private val downloadChannelName = "spotilark/download"
     private val reqAudioPermission = 4242
     private val reqVideoPermission = 4243
     private val reqNotificationPermission = 4244
@@ -184,6 +185,18 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // M12 — Mobile YouTube downloads (spotilark/download)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, downloadChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "startDownload" -> startDownloadService(call.arguments as Map<*, *>, result)
+                    "cancelDownload" -> cancelDownloadService(result)
+                    else -> result.notImplemented()
+                }
+            }
+            .also { DownloadService.setMethodChannel(it) }
+        DownloadService.setFlutterEngine(flutterEngine)
 
         // M6 — audio effects. Every mutating call returns the FULL info map,
         // so Dart re-syncs from one authoritative read instead of replaying
@@ -1151,6 +1164,47 @@ class MainActivity : AudioServiceActivity() {
         releaseEffects()
         releaseIdentifyRecorder()
         super.onDestroy()
+    }
+
+    // M12 — Mobile YouTube download service bridge
+    private fun startDownloadService(args: Map<*, *>, result: MethodChannel.Result) {
+        val videoId = args["videoId"] as? String ?: return result.error("INVALID_ARGS", "Missing videoId", null)
+        val url = args["url"] as? String ?: return result.error("INVALID_ARGS", "Missing url", null)
+        val destPath = args["destPath"] as? String ?: return result.error("INVALID_ARGS", "Missing destPath", null)
+        val title = args["title"] as? String ?: videoId
+        val totalBytes = (args["totalBytes"] as? Number)?.toLong() ?: 0L
+
+        val headers = mutableMapOf<String, String>()
+        (args["headers"] as? Map<*, *>)?.forEach { (k, v) ->
+            headers[k as String] = v as String
+        }
+
+        val intent = Intent(this, DownloadService::class.java).apply {
+            action = DownloadService.ACTION_START
+            putExtra(DownloadService.EXTRA_VIDEO_ID, videoId)
+            putExtra(DownloadService.EXTRA_URL, url)
+            putExtra(DownloadService.EXTRA_DEST_PATH, destPath)
+            putExtra(DownloadService.EXTRA_TITLE, title)
+            putExtra(DownloadService.EXTRA_TOTAL_BYTES, totalBytes)
+            putExtra(DownloadService.EXTRA_HEADERS, android.os.Bundle().apply {
+                headers.forEach { putString(it.key, it.value) }
+            })
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+        result.success(true)
+    }
+
+    private fun cancelDownloadService(result: MethodChannel.Result) {
+        val intent = Intent(this, DownloadService::class.java).apply {
+            action = DownloadService.ACTION_CANCEL
+        }
+        startService(intent)
+        result.success(true)
     }
 
     private fun stringOrNull(cursor: android.database.Cursor, index: Int): String? =

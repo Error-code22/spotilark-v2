@@ -16,6 +16,8 @@
          audio_service runs a foreground mediaPlayback service. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- M12 — Mobile YouTube downloads (foreground service type 'dataSync' on Android 14+) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Equalizer / BassBoost / Virtualizer / LoudnessEnhancer (M6) -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -106,6 +108,13 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </receiver>
+
+        <!-- M12 — Mobile YouTube download foreground service -->
+        <service
+            android:name=".DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            tools:ignore="Instantiatable" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
