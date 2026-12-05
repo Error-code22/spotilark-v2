@@ -6,6 +6,7 @@ import '../../../../core/utils/format.dart';
 import '../../library/presentation/widgets/library_states.dart';
 import '../../playback/data/playback_providers.dart';
 import '../data/connect_providers.dart';
+import '../data/remote_offline_provider.dart';
 import '../domain/connect_protocol.dart';
 import 'remote_library_provider.dart';
 import 'remote_playback.dart';
@@ -211,6 +212,7 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
     final clientState = ref.read(connectClientProvider);
     final clientController = ref.read(connectClientProvider.notifier);
     final libraryState = ref.read(remoteLibraryProvider);
+    final offlineNotifier = ref.read(remoteOfflineProvider.notifier);
 
     // Not connected — show connection lost message
     if (!clientState.isConnected) {
@@ -224,15 +226,16 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
       return;
     }
 
-    // Attempt remote playback
+    // Attempt remote playback with offline-first resolution
     try {
       final handler = ref.read(audioHandlerProvider);
-      final success = await startRemotePlayback(
+      final success = await startRemotePlaybackOfflineFirst(
         clientController: clientController,
         clientState: clientState,
         rows: libraryState.items,
         startIndex: index,
         audioHandler: handler,
+        offlineNotifier: offlineNotifier,
       );
 
       if (!mounted) return;
@@ -256,7 +259,7 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
   }
 }
 
-/// Individual library item row with host badge and long-press menu.
+/// Individual library item row with host badge, long-press menu, and save-offline action.
 class _LibraryItemTile extends ConsumerWidget {
   const _LibraryItemTile({
     required this.item,
@@ -271,10 +274,16 @@ class _LibraryItemTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final clientState = ref.watch(connectClientProvider);
+    final offlineState = ref.watch(remoteOfflineProvider);
+    final offlineNotifier = ref.read(remoteOfflineProvider.notifier);
     final artUrl = clientState.artworkUrlFor(item.id);
     final hostLabel = clientState.pairing?.hostName ??
         clientState.hostName ??
         'device';
+
+    final isSaved = offlineState.isSaved(item.id);
+    final isDownloading = offlineState.isDownloading(item.id);
+    final progress = offlineState.getProgress(item.id);
 
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -347,23 +356,159 @@ class _LibraryItemTile extends ConsumerWidget {
           color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
       ),
-      trailing: Text(
-        formatDurationMs(item.durationMs),
-        style: Theme.of(context).textTheme.bodySmall,
+      trailing: _buildTrailing(
+        context,
+        ref,
+        isSaved,
+        isDownloading,
+        progress,
+        offlineNotifier,
       ),
     );
+  }
+
+  Widget _buildTrailing(
+    BuildContext context,
+    WidgetRef ref,
+    bool isSaved,
+    bool isDownloading,
+    double? progress,
+    RemoteOfflineNotifier offlineNotifier,
+  ) {
+    final clientState = ref.read(connectClientProvider);
+    final accent = Theme.of(context).extension<SpotilarkPalette>()?.accent ??
+        SpotilarkPalette.defaultAccent;
+
+    if (isSaved) {
+      return Icon(
+        Icons.offline_pin,
+        color: accent,
+        size: 24,
+      );
+    }
+
+    if (isDownloading) {
+      return SizedBox(
+        width: 24,
+        height: 24,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            CircularProgressIndicator(
+              value: progress,
+              strokeWidth: 2.5,
+              valueColor: AlwaysStoppedAnimation<Color>(accent),
+            ),
+            if (progress != null && progress > 0)
+              Text(
+                '${(progress * 100).round()}%',
+                style: TextStyle(
+                  fontSize: 8,
+                  fontWeight: FontWeight.w600,
+                  color: accent,
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    // Show download button when not saved and not downloading
+    final hasValidGrant = clientState.mediaToken != null &&
+        clientState.mediaToken!.isNotEmpty &&
+        clientState.mediaExpiresAtMs > DateTime.now().millisecondsSinceEpoch &&
+        clientState.mediaHost != null &&
+        clientState.mediaHost!.isNotEmpty &&
+        clientState.mediaPort != null;
+
+    if (!hasValidGrant) {
+      return Text(
+        formatDurationMs(item.durationMs),
+        style: Theme.of(context).textTheme.bodySmall,
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          icon: Icon(Icons.download, color: accent, size: 22),
+          tooltip: 'Save offline',
+          onPressed: () => _saveOffline(context, ref, offlineNotifier),
+          constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          formatDurationMs(item.durationMs),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+
+  Future<void> _saveOffline(
+    BuildContext context,
+    WidgetRef ref,
+    RemoteOfflineNotifier offlineNotifier,
+  ) async {
+    final clientState = ref.read(connectClientProvider);
+    final token = clientState.mediaToken;
+    final host = clientState.mediaHost;
+    final port = clientState.mediaPort;
+
+    if (token == null || token.isEmpty || host == null || host.isEmpty || port == null) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No valid media grant. Reconnect to save offline.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final result = await offlineNotifier.saveTrack(
+      item: item,
+      token: token,
+      host: host,
+      port: port,
+    );
+
+    if (!context.mounted) return;
+
+    if (result.success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Saved "${item.title}" for offline playback'),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () => offlineNotifier.delete(item.id),
+          ),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to save: ${result.error ?? "Unknown error"}'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   void _showContextMenu(BuildContext context, WidgetRef ref) {
     final controller = ref.read(connectClientProvider.notifier);
     final state = ref.read(connectClientProvider);
-
-    // Only show "Open track" on host library rows (hide "Play on host" since already on host)
-    if (!state.canOpenTrack) return;
+    final offlineState = ref.read(remoteOfflineProvider);
+    final offlineNotifier = ref.read(remoteOfflineProvider.notifier);
 
     final hostLabel = state.pairing?.hostName ??
         state.hostName ??
         'device';
+
+    final isSaved = offlineState.isSaved(item.id);
+    final isDownloading = offlineState.isDownloading(item.id);
 
     showModalBottomSheet<void>(
       context: context,
@@ -383,6 +528,30 @@ class _LibraryItemTile extends ConsumerWidget {
                 controller.openTrack(trackRef: trackRef, target: 'host');
               },
             ),
+            if (!isSaved && !isDownloading)
+              ListTile(
+                leading: const Icon(Icons.download),
+                title: const Text('Save offline'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  _saveOffline(context, ref, offlineNotifier);
+                },
+              ),
+            if (isSaved)
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('Remove offline copy'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  offlineNotifier.delete(item.id);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Removed offline copy of "${item.title}"'),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                },
+              ),
           ],
         ),
       ),
