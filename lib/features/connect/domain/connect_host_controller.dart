@@ -11,6 +11,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/auth/account_gateway.dart';
@@ -422,6 +423,12 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       _codeExpiresAt = _now().add(connectPairingCodeTtl);
       _failedAttempts = 0;
       _ticker = Timer.periodic(connectStateTick, (_) => _onTick());
+
+      // On Android, start the foreground service so the host survives Doze/backgrounding.
+      if (Platform.isAndroid) {
+        unawaited(_startConnectHostForegroundService());
+      }
+
       state = ConnectHostState(
         status: ConnectHostStatus.listening,
         hostId: hostId,
@@ -498,6 +505,11 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     }
     _mediaTokens.revokeAll();
     await transport?.stop();
+
+    // On Android, stop the foreground service.
+    if (Platform.isAndroid) {
+      unawaited(_stopConnectHostForegroundService());
+    }
 
     _code = null;
     _codeExpiresAt = null;
@@ -1525,6 +1537,29 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       final AccountException account => account.message,
       _ => _message(error),
     };
+  }
+
+  /// Starts the Android foreground service for the Connect host.
+  /// Best-effort: failures are logged but don't fail the host start.
+  Future<void> _startConnectHostForegroundService() async {
+    try {
+      const channel = MethodChannel('spotilark/connectHost');
+      await channel.invokeMethod('startConnectHost');
+    } catch (error) {
+      // Foreground service start is best-effort; the host continues without it.
+      // This can happen if the platform channel isn't ready or the service fails.
+    }
+  }
+
+  /// Stops the Android foreground service for the Connect host.
+  /// Best-effort: failures are ignored.
+  Future<void> _stopConnectHostForegroundService() async {
+    try {
+      const channel = MethodChannel('spotilark/connectHost');
+      await channel.invokeMethod('stopConnectHost');
+    } catch (_) {
+      // Ignore errors; the service may already be stopped.
+    }
   }
 }
 

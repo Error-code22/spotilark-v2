@@ -48,6 +48,7 @@ class MainActivity : AudioServiceActivity() {
     private val filesChannelName = "spotilark/files"
     private val identifyMicChannelName = "spotilark/identify_mic"
     private val downloadChannelName = "spotilark/download"
+    private val connectHostChannelName = "spotilark/connectHost"
     private val reqAudioPermission = 4242
     private val reqVideoPermission = 4243
     private val reqNotificationPermission = 4244
@@ -197,6 +198,18 @@ class MainActivity : AudioServiceActivity() {
             }
             .also { DownloadService.setMethodChannel(it) }
         DownloadService.setFlutterEngine(flutterEngine)
+
+        // Connect host foreground service (spotilark/connectHost)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, connectHostChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "startConnectHost" -> startConnectHostService(result)
+                    "stopConnectHost" -> stopConnectHostService(result)
+                    else -> result.notImplemented()
+                }
+            }
+            .also { ConnectHostService.setMethodChannel(it) }
+        ConnectHostService.setFlutterEngine(flutterEngine)
 
         // M6 — audio effects. Every mutating call returns the FULL info map,
         // so Dart re-syncs from one authoritative read instead of replaying
@@ -1202,6 +1215,27 @@ class MainActivity : AudioServiceActivity() {
     private fun cancelDownloadService(result: MethodChannel.Result) {
         val intent = Intent(this, DownloadService::class.java).apply {
             action = DownloadService.ACTION_CANCEL
+        }
+        startService(intent)
+        result.success(true)
+    }
+
+    // Connect host foreground service bridge
+    private fun startConnectHostService(result: MethodChannel.Result) {
+        val intent = Intent(this, ConnectHostService::class.java).apply {
+            action = ConnectHostService.ACTION_START
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+        result.success(true)
+    }
+
+    private fun stopConnectHostService(result: MethodChannel.Result) {
+        val intent = Intent(this, ConnectHostService::class.java).apply {
+            action = ConnectHostService.ACTION_STOP
         }
         startService(intent)
         result.success(true)

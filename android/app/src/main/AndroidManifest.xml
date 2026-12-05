@@ -115,6 +115,13 @@
             android:exported="false"
             android:foregroundServiceType="dataSync"
             tools:ignore="Instantiatable" />
+
+        <!-- Connect host foreground service — keeps the LAN listener alive when backgrounded -->
+        <service
+            android:name=".ConnectHostService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            tools:ignore="Instantiatable" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
