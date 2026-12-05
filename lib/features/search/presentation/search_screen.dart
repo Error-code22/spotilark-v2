@@ -25,6 +25,7 @@ import '../../streaming/stream_models.dart';
 import '../../video/presentation/video_player_screen.dart';
 import '../../streaming/streaming_providers.dart';
 import '../data/song_search.dart';
+import '../data/search_history_provider.dart';
 
 /// M8f local search + M2 online discovery â€” unified hybrid screen.
 ///
@@ -144,6 +145,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   Future<void> _playOnline(OnlineTrack track) async {
+    if (_query.trim().isNotEmpty) {
+      unawaited(
+        ref.read(searchHistoryProvider.notifier).add(_query.trim()),
+      );
+    }
     if (_busyVideoId != null || _resolvingLink) return;
     setState(() => _busyVideoId = track.videoId);
     try {
@@ -316,6 +322,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final tracks = ref.watch(sortedTracksProvider);
+    final history = ref.watch(searchHistoryProvider);
+    final historyNotifier = ref.read(searchHistoryProvider.notifier);
 
     return Scaffold(
       appBar: AppBar(
@@ -331,6 +339,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           onChanged: _onQueryChanged,
           onSubmitted: (_) {
             _debounce?.cancel();
+            if (_query.trim().isNotEmpty) {
+              unawaited(historyNotifier.add(_query.trim()));
+            }
             unawaited(_runOnlineSearch());
           },
         ),
@@ -368,7 +379,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 message:
                     'The library is still loading â€” try again in a moment.',
               ),
-              data: (allTracks) => _buildResults(allTracks),
+              data: (allTracks) => _buildResults(allTracks, history, historyNotifier),
             ),
           ),
         ],
@@ -376,9 +387,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     );
   }
 
-  Widget _buildResults(List<Track> allTracks) {
+  Widget _buildResults(
+    List<Track> allTracks,
+    List<String> history,
+    SearchHistoryNotifier historyNotifier,
+  ) {
     final query = _query.trim();
     if (query.isEmpty) {
+      if (history.isNotEmpty) {
+        return _buildHistory(history, historyNotifier);
+      }
       return const _SearchMessage(
         icon: Icons.search,
         title: 'Search everything',
@@ -439,7 +457,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 density: density,
                 isPlaying: isCurrent,
                 playing: playing,
-                onTap: () => playTracks(ref, localResults, startIndex: index),
+                onTap: () {
+                  if (_query.trim().isNotEmpty) {
+                    unawaited(historyNotifier.add(_query.trim()));
+                  }
+                  playTracks(ref, localResults, startIndex: index);
+                },
                 onLongPress: () => showTrackActionSheet(context, ref, track),
                 trailing: IconButton(
                   icon: const Icon(Icons.more_vert),
@@ -473,6 +496,31 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         ),
         _buildOnlineSection(),
       ],
+    );
+  }
+
+  /// Recent searches shown when the field is empty. Each row re-runs that
+  /// search; the trailing X removes it.
+  Widget _buildHistory(List<String> history, SearchHistoryNotifier notifier) {
+    return ListView.builder(
+      itemCount: history.length,
+      itemBuilder: (context, index) {
+        final query = history[index];
+        return ListTile(
+          leading: const Icon(Icons.history),
+          title: Text(query, maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: IconButton(
+            tooltip: 'Remove from history',
+            icon: const Icon(Icons.close),
+            onPressed: () => unawaited(notifier.remove(query)),
+          ),
+          onTap: () {
+            _controller.text = query;
+            _onQueryChanged(query);
+            unawaited(notifier.add(query));
+          },
+        );
+      },
     );
   }
 

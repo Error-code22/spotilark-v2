@@ -603,6 +603,9 @@ class _FakePlaylistController implements PlaylistController {
   Future<void> removeEntry(int playlistId, int entryId) async {}
 
   @override
+  Future<void> removeEntries(int playlistId, Iterable<int> entryIds) async {}
+
+  @override
   Future<void> removeTrack(int playlistId, int trackId) async {}
 
   @override
