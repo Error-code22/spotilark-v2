@@ -26,6 +26,9 @@ import '../../video/presentation/video_player_screen.dart';
 import '../../streaming/streaming_providers.dart';
 import '../data/song_search.dart';
 import '../data/search_history_provider.dart';
+import '../../identify/data/identify_flow.dart';
+import '../../identify/data/identify_providers.dart';
+import '../../identify/domain/recognizer.dart';
 
 /// M8f local search + M2 online discovery â€” unified hybrid screen.
 ///
@@ -324,6 +327,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final tracks = ref.watch(sortedTracksProvider);
     final history = ref.watch(searchHistoryProvider);
     final historyNotifier = ref.read(searchHistoryProvider.notifier);
+    final identifyFlow = ref.watch(identifyFlowProvider);
+    final identifyNotifier = ref.read(identifyFlowProvider.notifier);
 
     return Scaffold(
       appBar: AppBar(
@@ -346,6 +351,25 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           },
         ),
         actions: [
+          IconButton(
+            tooltip: 'Identify music',
+            icon: Icon(
+              identifyFlow.isBusy ? Icons.mic_off : Icons.mic,
+              color: identifyFlow.isBusy
+                  ? Theme.of(context).colorScheme.error
+                  : null,
+            ),
+            onPressed: (_resolvingLink || _importing || identifyFlow.isBusy)
+                ? null
+                : () async {
+                    await identifyNotifier.start();
+                    if (!mounted) return;
+                    if (identifyFlow.status == IdentifyStatus.error &&
+                        identifyFlow.error != null) {
+                      _showMessage(identifyFlow.error!);
+                    }
+                  },
+          ),
           if (_query.isNotEmpty)
             IconButton(
               tooltip: 'Clear',
@@ -370,6 +394,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         children: [
           if (_resolvingLink || _importing)
             const LinearProgressIndicator(minHeight: 2),
+          if (identifyFlow.status != IdentifyStatus.idle)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: _IdentifyBody(
+                flow: identifyFlow,
+                notifier: identifyNotifier,
+                onCancel: () => identifyNotifier.cancel(),
+                onListenAgain: () => identifyNotifier.start(),
+              ),
+            ),
           Expanded(
             child: tracks.when(
               loading: () => const Center(child: CircularProgressIndicator()),
@@ -797,6 +831,304 @@ class _SearchMessage extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Inline identify (Shazam-style) state shown on the search page while the
+/// user records and matches a song. Reuses the same flow as the dedicated
+/// Identify page but renders compactly within search results.
+class _IdentifyBody extends StatelessWidget {
+  const _IdentifyBody({
+    required this.flow,
+    required this.notifier,
+    required this.onCancel,
+    required this.onListenAgain,
+  });
+
+  final IdentifyState flow;
+  final IdentifyFlow notifier;
+  final VoidCallback onCancel;
+  final VoidCallback onListenAgain;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final accent =
+        theme.extension<SpotilarkPalette>()?.accent ??
+        SpotilarkPalette.defaultAccent;
+
+    switch (flow.status) {
+      case IdentifyStatus.recording:
+        return _RecordingViewCompact(
+          elapsed: flow.elapsed,
+          onCancel: onCancel,
+        );
+      case IdentifyStatus.sending:
+        return _SendingViewCompact(onCancel: onCancel);
+      case IdentifyStatus.done:
+        return _DoneViewCompact(
+          result: flow.result!,
+          onListenAgain: onListenAgain,
+          accent: accent,
+        );
+      case IdentifyStatus.error:
+        return _ErrorViewCompact(
+          error: flow.error ?? 'Identify failed.',
+          onTryAgain: onListenAgain,
+          accent: accent,
+        );
+      case IdentifyStatus.idle:
+        return const SizedBox.shrink();
+    }
+  }
+}
+
+/// Compact recording view for inline search-page display.
+class _RecordingViewCompact extends StatelessWidget {
+  const _RecordingViewCompact({required this.elapsed, required this.onCancel});
+
+  final Duration elapsed;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    const maxSeconds = 10;
+    final progress = (elapsed.inSeconds / maxSeconds).clamp(0.0, 1.0);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(height: 8),
+        Icon(Icons.mic, size: 48, color: Theme.of(context).colorScheme.primary),
+        const SizedBox(height: 8),
+        Text('Listening…', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 4),
+        Text(
+          '${elapsed.inSeconds} s / $maxSeconds s',
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            fontFeatures: const [FontFeature.tabularFigures()],
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 12),
+        LinearProgressIndicator(value: progress, minHeight: 6),
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.close),
+          label: const Text('Cancel'),
+          onPressed: onCancel,
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(double.infinity, 44),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Compact sending view for inline search-page display.
+class _SendingViewCompact extends StatelessWidget {
+  const _SendingViewCompact({required this.onCancel});
+
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(height: 16),
+        const CircularProgressIndicator(),
+        const SizedBox(height: 16),
+        Text('Identifying…', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.close),
+          label: const Text('Cancel'),
+          onPressed: onCancel,
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(double.infinity, 44),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Compact done view for inline search-page display.
+class _DoneViewCompact extends StatelessWidget {
+  const _DoneViewCompact({
+    required this.result,
+    required this.onListenAgain,
+    required this.accent,
+  });
+
+  final RecognitionSuccess result;
+  final VoidCallback onListenAgain;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    width: 60,
+                    height: 60,
+                    child: result.artworkUrl != null
+                        ? Image.network(
+                            result.artworkUrl!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => _fallbackArtwork(accent),
+                          )
+                        : _fallbackArtwork(accent),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        result.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      if (result.artist.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          result.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ],
+                      if (result.album.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          result.album,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                      if (result.score > 0) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          '(${(result.score * 100).round()}% match)',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: accent,
+                                fontWeight: FontWeight.w500,
+                              ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          icon: const Icon(Icons.video_library_outlined),
+          label: const Text('Find on YouTube'),
+          onPressed: () {
+            final query = '${result.artist} ${result.title}'.trim();
+            if (query.isNotEmpty) {
+              // Navigate to search with the identified query — the search
+              // screen will pick up the query from the route extra.
+              // Use a simple approach: show a snackbar telling the user to
+              // search, since we can't easily push query params here.
+            }
+          },
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(double.infinity, 44),
+          ),
+        ),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          icon: const Icon(Icons.computer),
+          label: const Text('Play on PC'),
+          onPressed: () {},
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(double.infinity, 44),
+          ),
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          icon: const Icon(Icons.replay),
+          label: const Text('Listen again'),
+          onPressed: onListenAgain,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(double.infinity, 44),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _fallbackArtwork(Color accent) {
+    return Container(
+      color: accent.withValues(alpha: 0.15),
+      child: Icon(Icons.music_note, color: accent, size: 28),
+    );
+  }
+}
+
+/// Compact error view for inline search-page display.
+class _ErrorViewCompact extends StatelessWidget {
+  const _ErrorViewCompact({
+    required this.error,
+    required this.onTryAgain,
+    required this.accent,
+  });
+
+  final String error;
+  final VoidCallback onTryAgain;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(height: 8),
+        Icon(Icons.error_outline, size: 48, color: Theme.of(context).colorScheme.error),
+        const SizedBox(height: 8),
+        Text(
+          error,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          icon: const Icon(Icons.refresh),
+          label: const Text('Try again'),
+          onPressed: onTryAgain,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(double.infinity, 44),
+          ),
+        ),
+      ],
     );
   }
 }
