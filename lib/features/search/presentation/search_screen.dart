@@ -29,6 +29,8 @@ import '../data/search_history_provider.dart';
 import '../../identify/data/identify_flow.dart';
 import '../../identify/data/identify_providers.dart';
 import '../../identify/domain/recognizer.dart';
+import '../../connect/data/connect_providers.dart';
+import '../../connect/domain/connect_client_controller.dart';
 
 /// M8f local search + M2 online discovery â€” unified hybrid screen.
 ///
@@ -397,11 +399,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           if (identifyFlow.status != IdentifyStatus.idle)
             Padding(
               padding: const EdgeInsets.all(16),
-              child: _IdentifyBody(
-                flow: identifyFlow,
-                notifier: identifyNotifier,
-                onCancel: () => identifyNotifier.cancel(),
-                onListenAgain: () => identifyNotifier.start(),
+              child: SingleChildScrollView(
+                child: _IdentifyBody(
+                  flow: identifyFlow,
+                  notifier: identifyNotifier,
+                  onCancel: () => identifyNotifier.cancel(),
+                  onListenAgain: () => identifyNotifier.start(),
+                ),
               ),
             ),
           Expanded(
@@ -838,7 +842,7 @@ class _SearchMessage extends StatelessWidget {
 /// Inline identify (Shazam-style) state shown on the search page while the
 /// user records and matches a song. Reuses the same flow as the dedicated
 /// Identify page but renders compactly within search results.
-class _IdentifyBody extends StatelessWidget {
+class _IdentifyBody extends ConsumerWidget {
   const _IdentifyBody({
     required this.flow,
     required this.notifier,
@@ -852,7 +856,7 @@ class _IdentifyBody extends StatelessWidget {
   final VoidCallback onListenAgain;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final accent =
         theme.extension<SpotilarkPalette>()?.accent ??
@@ -957,7 +961,7 @@ class _SendingViewCompact extends StatelessWidget {
 }
 
 /// Compact done view for inline search-page display.
-class _DoneViewCompact extends StatelessWidget {
+class _DoneViewCompact extends ConsumerWidget {
   const _DoneViewCompact({
     required this.result,
     required this.onListenAgain,
@@ -968,8 +972,57 @@ class _DoneViewCompact extends StatelessWidget {
   final VoidCallback onListenAgain;
   final Color accent;
 
+  Future<void> _playOnPc(BuildContext context, WidgetRef ref) async {
+    final query = '${result.artist} ${result.title}'.trim();
+    final videoId = result.youtubeVideoId;
+    final connectClient = ref.read(connectClientProvider.notifier);
+
+    // Fast path: resolve the Shazam video ID to a direct audio URL on the
+    // phone, then send kind:'url' so the PC plays it immediately.
+    if (videoId != null && videoId.isNotEmpty) {
+      try {
+        final streamResolver = ref.read(streamResolverProvider);
+        final resolved = await streamResolver.resolveAudio(
+          videoId,
+          quality: AudioQuality.balanced128,
+        );
+        final audio = resolved.audio;
+        if (audio != null && audio.url.isNotEmpty) {
+          final urlTrackRef = <String, dynamic>{
+            'kind': 'url',
+            'id': audio.url,
+            'videoId': videoId,
+            'artist': result.artist,
+            'title': result.title,
+            'query': query,
+            'durationMs': resolved.extraction.duration.inMilliseconds,
+            if (resolved.extraction.thumbnailUrl != null &&
+                resolved.extraction.thumbnailUrl!.isNotEmpty)
+              'artworkUrl': resolved.extraction.thumbnailUrl,
+            if (audio.headers.isNotEmpty) 'headers': audio.headers,
+          };
+          await connectClient.playTrackOnHost(trackRef: urlTrackRef);
+          return;
+        }
+      } catch (_) {
+        // Fall through to the youtube fallback below.
+      }
+    }
+
+    // Fallback: send the YouTube video ID and let the host resolve it.
+    await connectClient.playTrackOnHost(
+      trackRef: {
+        'kind': 'youtube',
+        'id': videoId,
+        'artist': result.artist,
+        'title': result.title,
+        'query': query,
+      },
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1054,10 +1107,7 @@ class _DoneViewCompact extends StatelessWidget {
           onPressed: () {
             final query = '${result.artist} ${result.title}'.trim();
             if (query.isNotEmpty) {
-              // Navigate to search with the identified query — the search
-              // screen will pick up the query from the route extra.
-              // Use a simple approach: show a snackbar telling the user to
-              // search, since we can't easily push query params here.
+              context.pushNamed('search', queryParameters: {'q': query});
             }
           },
           style: FilledButton.styleFrom(
@@ -1068,7 +1118,7 @@ class _DoneViewCompact extends StatelessWidget {
         FilledButton.icon(
           icon: const Icon(Icons.computer),
           label: const Text('Play on PC'),
-          onPressed: () {},
+          onPressed: () => _playOnPc(context, ref),
           style: FilledButton.styleFrom(
             minimumSize: const Size(double.infinity, 44),
           ),
