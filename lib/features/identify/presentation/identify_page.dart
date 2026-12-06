@@ -8,8 +8,11 @@ import 'package:go_router/go_router.dart';
 import '../../../core/db/database_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../connect/data/connect_providers.dart';
+import '../../playback/data/playback_providers.dart';
 import '../../streaming/stream_models.dart';
+import '../../streaming/stream_resolver.dart';
 import '../../streaming/streaming_providers.dart';
+import '../../streaming/online_playback.dart';
 import '../data/identify_flow.dart';
 import '../data/identify_providers.dart';
 import '../data/recognition_history.dart';
@@ -429,6 +432,54 @@ class _ResultActions extends ConsumerWidget {
     );
 
     actions.add(const SizedBox(height: 8));
+
+    // Play on phone — resolve the identified video to a stream URL and play
+    // it locally on this phone. Only offered when we have a YouTube video id
+    // we can resolve.
+    final videoId = result.youtubeVideoId;
+    if (videoId != null && videoId.isNotEmpty) {
+      actions.add(
+        FilledButton.icon(
+          icon: const Icon(Icons.phone_android),
+          label: const Text('Play on phone'),
+          onPressed: () async {
+            try {
+              await playOnlineVideo(ref, videoId);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Playing on phone.'),
+                    backgroundColor: Colors.green,
+                  ),
+                );
+              }
+            } on StreamResolutionException catch (e) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Could not play on phone: ${e.message}'),
+                    backgroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                );
+              }
+            } catch (_) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Could not play on phone.'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+              }
+            }
+          },
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(double.infinity, 48),
+          ),
+        ),
+      );
+      actions.add(const SizedBox(height: 8));
+    }
 
     // Play on PC — shown when host supports play-local-track.
     // The host searches YouTube and plays the result that matches this song.
