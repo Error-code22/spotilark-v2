@@ -38,6 +38,14 @@ class ConnectHostService : Service() {
 
         private var methodChannel: MethodChannel? = null
         private var flutterEngine: io.flutter.embedding.engine.FlutterEngine? = null
+
+        fun setMethodChannel(channel: MethodChannel) {
+            methodChannel = channel
+        }
+
+        fun setFlutterEngine(engine: io.flutter.embedding.engine.FlutterEngine) {
+            flutterEngine = engine
+        }
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
@@ -127,18 +135,4 @@ class ConnectHostService : Service() {
 
     @Nullable
     override fun onBind(intent: Intent?): IBinder? = null
-
-    /**
-     * Sets the MethodChannel for communicating with Dart.
-     * Called from MainActivity when the Flutter engine is ready.
-     */
-    companion object {
-        fun setMethodChannel(channel: MethodChannel) {
-            methodChannel = channel
-        }
-
-        fun setFlutterEngine(engine: io.flutter.embedding.engine.FlutterEngine) {
-            flutterEngine = engine
-        }
-    }
 }

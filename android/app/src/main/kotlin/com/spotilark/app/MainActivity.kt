@@ -189,26 +189,30 @@ class MainActivity : AudioServiceActivity() {
 
         // M12 — Mobile YouTube downloads (spotilark/download)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, downloadChannelName)
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "startDownload" -> startDownloadService(call.arguments as Map<*, *>, result)
-                    "cancelDownload" -> cancelDownloadService(result)
-                    else -> result.notImplemented()
+            .apply {
+                setMethodCallHandler { call, result ->
+                    when (call.method) {
+                        "startDownload" -> startDownloadService(call.arguments as Map<*, *>, result)
+                        "cancelDownload" -> cancelDownloadService(result)
+                        else -> result.notImplemented()
+                    }
                 }
+                DownloadService.setMethodChannel(this@apply)
             }
-            .also { DownloadService.setMethodChannel(it) }
         DownloadService.setFlutterEngine(flutterEngine)
 
         // Connect host foreground service (spotilark/connectHost)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, connectHostChannelName)
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "startConnectHost" -> startConnectHostService(result)
-                    "stopConnectHost" -> stopConnectHostService(result)
-                    else -> result.notImplemented()
+            .apply {
+                setMethodCallHandler { call, result ->
+                    when (call.method) {
+                        "startConnectHost" -> startConnectHostService(result)
+                        "stopConnectHost" -> stopConnectHostService(result)
+                        else -> result.notImplemented()
+                    }
                 }
+                ConnectHostService.setMethodChannel(this@apply)
             }
-            .also { ConnectHostService.setMethodChannel(it) }
         ConnectHostService.setFlutterEngine(flutterEngine)
 
         // M6 — audio effects. Every mutating call returns the FULL info map,

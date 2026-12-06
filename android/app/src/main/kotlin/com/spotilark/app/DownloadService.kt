@@ -60,6 +60,14 @@ class DownloadService : Service() {
 
         private var methodChannel: MethodChannel? = null
         private var flutterEngine: io.flutter.embedding.engine.FlutterEngine? = null
+
+        fun setMethodChannel(channel: MethodChannel) {
+            methodChannel = channel
+        }
+
+        fun setFlutterEngine(engine: io.flutter.embedding.engine.FlutterEngine) {
+            flutterEngine = engine
+        }
     }
 
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -137,17 +145,19 @@ class DownloadService : Service() {
             destPath = destPath,
             title = title,
             totalBytes = totalBytes,
-        ) { progress, bytesWritten ->
-            sendProgress(progress, bytesWritten)
-        } onComplete = { success, message ->
-            downloadComplete(success, message)
-        }
+            onProgress = { progress, bytesWritten ->
+                sendProgress(progress, bytesWritten)
+            },
+            onComplete = { success, message ->
+                downloadComplete(success, message)
+            },
+        )
 
         currentDownload = task
         executor.execute(task)
 
         // Show initial notification
-        showNotification("Downloading…", 0)
+        showNotification("Downloading\u2026", 0.0)
     }
 
     private fun cancelDownload() {
@@ -164,7 +174,7 @@ class DownloadService : Service() {
         ))
         // Update notification with progress
         val percent = (progress * 100).toInt()
-        showNotification("Downloading… $percent%", progress)
+        showNotification("Downloading\u2026 $percent%", progress)
     }
 
     private fun downloadComplete(success: Boolean, message: String?) {
@@ -193,7 +203,6 @@ class DownloadService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setCategory(NotificationCompat.CATEGORY_DOWNLOAD)
             .apply {
                 if (!isIndeterminate) {
                     setProgress(100, (progress * 100).toInt(), false)
@@ -226,20 +235,6 @@ class DownloadService : Service() {
 
     @Nullable
     override fun onBind(intent: Intent?): IBinder? = null
-
-    /**
-     * Sets the MethodChannel for communicating with Dart.
-     * Called from MainActivity when the Flutter engine is ready.
-     */
-    companion object {
-        fun setMethodChannel(channel: MethodChannel) {
-            methodChannel = channel
-        }
-
-        fun setFlutterEngine(engine: io.flutter.embedding.engine.FlutterEngine) {
-            flutterEngine = engine
-        }
-    }
 
     /**
      * Download task that runs on a background thread.
@@ -280,7 +275,8 @@ class DownloadService : Service() {
                     val end = start + CHUNK_SIZE - 1
 
                     connection = openConnection(start, end)
-                    val responseCode = connection.responseCode
+                    val conn = connection ?: break
+                    val responseCode = conn.responseCode
 
                     if (responseCode == HttpURLConnection.HTTP_FORBIDDEN) {
                         // 403 — Dart side handles re-resolve; we just report error
@@ -294,20 +290,20 @@ class DownloadService : Service() {
                         return
                     }
 
-                    val inputStream = connection.inputStream
+                    val inputStream = conn.inputStream
                     outputStream = FileOutputStream(partFile, true) // append
 
                     val buffer = ByteArray(8192)
-                    var read: Int
+                    var read = 0
                     while (!cancelled && inputStream.read(buffer).also { read = it } != -1) {
-                        outputStream.write(buffer, 0, read)
+                        outputStream!!.write(buffer, 0, read)
                         bytesWritten += read
                     }
 
                     inputStream.close()
-                    outputStream.close()
+                    outputStream?.close()
                     outputStream = null
-                    connection.disconnect()
+                    conn.disconnect()
                     connection = null
 
                     // Progress update
@@ -315,7 +311,7 @@ class DownloadService : Service() {
                     onProgress(progress, bytesWritten)
 
                     // Check if stream ended (got fewer bytes than requested)
-                    val contentLength = connection.getHeaderField("Content-Length")?.toLong() ?: 0
+                    val contentLength = conn.getHeaderField("Content-Length")?.toLong() ?: 0L
                     if (contentLength > 0 && contentLength < CHUNK_SIZE) {
                         break // stream ended
                     }
