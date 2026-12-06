@@ -13,6 +13,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
+import '../../library/presentation/widgets/album_art.dart';
 import '../data/download_models.dart';
 import '../data/download_playback.dart';
 import '../data/download_providers.dart';
@@ -66,9 +67,20 @@ class DownloadsScreen extends ConsumerWidget {
             ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
-        children: [
+      body: RefreshIndicator(
+        onRefresh: () async {
+          final notifier = isMobile
+              ? ref.read(mobileDownloadManagerProvider.notifier)
+              : ref.read(downloadManagerProvider.notifier);
+          if (isMobile) {
+            await (notifier as MobileDownloadManager).engine?.load();
+          } else {
+            await (notifier as DownloadManager).engine?.load();
+          }
+        },
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
           ListTile(
             leading: Icon(Icons.offline_pin_outlined, color: accent),
             title: Text(
@@ -130,6 +142,7 @@ class DownloadsScreen extends ConsumerWidget {
               ),
             ),
         ],
+      ),
       ),
     );
   }
@@ -319,7 +332,13 @@ class _SavedTrackTile extends ConsumerWidget {
     ].join(' · ');
 
     return ListTile(
-      leading: const Icon(Icons.audiotrack),
+      leading: AlbumArt(
+        albumId: null,
+        imageUrl: track.thumbnailUrl,
+        size: 48,
+        brandedPlaceholder: true,
+        borderRadius: BorderRadius.circular(8),
+      ),
       title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(subtitle),
       onTap: () async {
