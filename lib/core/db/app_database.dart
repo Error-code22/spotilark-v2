@@ -836,13 +836,22 @@ class AppDatabase extends _$AppDatabase {
       updates: {tracks},
       updateKind: UpdateKind.update,
     );
-    await into(playHistory).insert(
-      PlayHistoryCompanion(
-        trackId: Value(trackId),
-        playedAtMs: Value(nowMs),
-        listenedMs: const Value(0),
-      ),
-    );
+    // Play history is "nice to have" for Memories ("On this day"). A remote or
+    // offline track might not have a row in `tracks` (its id lives in the
+    // downloads index instead), so the FK constraint would crash playback.
+    // Never let a missing track row kill playback.
+    try {
+      await into(playHistory).insert(
+        PlayHistoryCompanion(
+          trackId: Value(trackId),
+          playedAtMs: Value(nowMs),
+          listenedMs: const Value(0),
+        ),
+      );
+    } catch (_) {
+      // FK violation or other constraint error — skip play history, playback
+      // continues unaffected.
+    }
   }
 
   /// M12 — "On this day": tracks played on this month/day in any previous
