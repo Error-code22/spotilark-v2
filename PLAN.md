@@ -305,7 +305,7 @@ Partly built: browse, the host `/media/` route, grants and Android playback are
 in; desktop playback, Save offline and the Android host role are not.
 
 ### 4.3 v3 — "Extras"
-Audio editor · iOS · Web · waveform scrubber · M3U export · duplicate finder
+Audio editor · iOS · Web · waveform scrubber · M3U export · duplicate finder · **manual mood tags** (per-track mood/vibe/genre tags, filter tabs by mood, smart-playlist mood rules — manual tagging only; no auto audio analysis)
 
 ### 4.4 The old Android 4.4 tablet (API 19) → **remote control, not a player**
 
