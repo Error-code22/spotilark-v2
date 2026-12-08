@@ -1,9 +1,9 @@
 // Downloads — what is saved, what is still arriving, and what failed.
 //
 // This is the SnapTube half of the app made honest: no format matrix, no
-// hidden extractor. One audio file per track, in app data, with a size and a
-// delete button. Video downloads are deliberately absent (they need muxing,
-// which needs ffmpeg).
+// hidden extractor. One file per track, in app data, with a size and a delete
+// button. Desktop can save audio or a combined video (with a cover sidecar);
+// mobile stays audio-only.
 
 import 'dart:io';
 
@@ -14,6 +14,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
 import '../../library/presentation/widgets/album_art.dart';
+import '../../video/presentation/video_player_screen.dart';
 import '../data/download_models.dart';
 import '../data/download_playback.dart';
 import '../data/download_providers.dart';
@@ -120,9 +121,14 @@ class DownloadsScreen extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
               child: Text(
-                'Search YouTube, tap the ⋮ on a result and choose '
-                '"Download for offline". No ffmpeg is involved — the audio '
-                'stream is saved as-is.',
+                isMobile
+                    ? 'Search YouTube, tap the ⋮ on a result and choose '
+                          '"Download for offline". The audio stream is saved '
+                          'as-is, cover included.'
+                    : 'Search YouTube, tap the ⋮ on a result and choose '
+                          '"Download audio" or "Download video". The cover is '
+                          'saved next to the file; videos above 720p need '
+                          'ffmpeg on PATH.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.hintColor,
                   height: 1.5,
@@ -312,18 +318,35 @@ class _SavedTrackTile extends ConsumerWidget {
       formatBytes(track.bytes),
       if (track.extension.isNotEmpty) track.extension.toUpperCase(),
     ].join(' · ');
+    final artwork = track.artworkPath;
+    final cover = artwork != null && artwork.isNotEmpty
+        ? Uri.file(artwork).toString()
+        : track.thumbnailUrl;
 
     return ListTile(
       leading: AlbumArt(
         albumId: null,
-        imageUrl: track.thumbnailUrl,
+        imageUrl: cover,
         size: 48,
+        icon: track.isVideo ? Icons.videocam : Icons.music_note,
         brandedPlaceholder: true,
         borderRadius: BorderRadius.circular(8),
       ),
       title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(subtitle),
       onTap: () async {
+        if (track.isVideo) {
+          context.push(
+            '/video',
+            extra: VideoArgs(
+              videos: const [],
+              initialIndex: 0,
+              localFilePath: track.path,
+              localTitle: track.title,
+            ),
+          );
+          return;
+        }
         try {
           await playDownloadedTrack(ref, track);
         } catch (_) {

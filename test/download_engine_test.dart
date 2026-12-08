@@ -161,6 +161,42 @@ void main() {
     expect(reloaded.keys, [videoId]);
   });
 
+  test('a video run records its kind and the cover sidecar', () async {
+    final engine = engineWith((binary, args) async {
+      final process = FakeDownloadProcess();
+      final template = args[args.indexOf('-o') + 1];
+      Future<void>(() async {
+        writeOutput(template, extension: 'mp4', size: 4096);
+        writeOutput(template, extension: 'jpg', size: 32);
+        await process.closeLines();
+        process.finish(0);
+      });
+      return process;
+    });
+    await engine.load();
+
+    await engine.enqueue(
+      const DownloadRequest(
+        videoId: videoId,
+        title: 'A clip',
+        kind: DownloadMediaKind.video,
+      ),
+    );
+    await engine.idle;
+
+    final track = engine.state.value.trackFor(videoId)!;
+    expect(track.kind, DownloadMediaKind.video);
+    expect(track.isVideo, isTrue);
+    expect(track.path, endsWith('.mp4'));
+    expect(track.artworkPath, endsWith('.jpg'));
+    expect(File(track.artworkPath!).existsSync(), isTrue);
+
+    // The new fields round-trip through the index.
+    final reloaded = await repository.readIndex();
+    expect(reloaded[videoId]!.kind, DownloadMediaKind.video);
+    expect(reloaded[videoId]!.artworkPath, track.artworkPath);
+  });
+
   test('a failing run leaves no file and reports stderr', () async {
     final engine = engineWith(
       starter(
@@ -378,7 +414,7 @@ void main() {
   });
 
   group('buildDownloadArguments', () {
-    test('asks for audio only, with no ffmpeg post-processing', () {
+    test('audio asks for audio only, with a no-ffmpeg cover sidecar', () {
       final args = buildDownloadArguments(
         videoId: videoId,
         outputTemplate: r'C:\downloads\dQw4w9WgXcQ.%(ext)s',
@@ -387,11 +423,65 @@ void main() {
       expect(args, contains('--no-playlist'));
       expect(args, contains('--newline'));
       expect(args, contains('bestaudio[ext=m4a]/bestaudio/best'));
+      expect(args, contains('--write-thumbnail'));
       expect(args.last, 'https://www.youtube.com/watch?v=$videoId');
       expect(args, isNot(contains('--extract-audio')));
       expect(args, isNot(contains('--audio-format')));
-      expect(args, isNot(contains('--embed-metadata')));
+      expect(args, isNot(contains('--embed-thumbnail')));
+      expect(args, isNot(contains('--convert-thumbnails')));
       expect(args, isNot(contains('--ffmpeg-location')));
+    });
+
+    test('audio with ffmpeg converts and embeds the cover', () {
+      final args = buildDownloadArguments(
+        videoId: videoId,
+        outputTemplate: r'C:\downloads\dQw4w9WgXcQ.%(ext)s',
+        hasFfmpeg: true,
+      );
+
+      expect(
+        args,
+        containsAllInOrder([
+          '--write-thumbnail',
+          '--convert-thumbnails',
+          'jpg',
+          '--embed-thumbnail',
+        ]),
+      );
+      expect(args, isNot(contains('--merge-output-format')));
+    });
+
+    test('video without ffmpeg stays a progressive single file', () {
+      final args = buildDownloadArguments(
+        videoId: videoId,
+        outputTemplate: r'C:\downloads\dQw4w9WgXcQ.%(ext)s',
+        kind: DownloadMediaKind.video,
+      );
+
+      expect(args, contains('best[ext=mp4]/best'));
+      expect(args, isNot(contains('--merge-output-format')));
+      expect(args, isNot(contains('--embed-thumbnail')));
+      // Still asks for a cover; the sidecar works without ffmpeg.
+      expect(args, contains('--write-thumbnail'));
+    });
+
+    test('video with ffmpeg merges video + audio into mp4', () {
+      final args = buildDownloadArguments(
+        videoId: videoId,
+        outputTemplate: r'C:\downloads\dQw4w9WgXcQ.%(ext)s',
+        kind: DownloadMediaKind.video,
+        hasFfmpeg: true,
+      );
+
+      expect(
+        args,
+        contains('bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best'),
+      );
+      expect(
+        args,
+        containsAllInOrder(['--merge-output-format', 'mp4']),
+      );
+      expect(args, contains('--embed-thumbnail'));
     });
   });
 

@@ -31,6 +31,14 @@ final downloadsSupportedProvider = Provider<bool>((ref) {
       Platform.isAndroid;
 });
 
+/// Whether combined video downloads are offered (desktop yt-dlp only).
+///
+/// Mobile stays audio-only: NewPipe yields an audio stream, and muxing a video
+/// would need ffmpeg, which the app deliberately does not ship.
+final videoDownloadsSupportedProvider = Provider<bool>((ref) {
+  return Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+});
+
 /// Desktop download manager (yt-dlp). Null on mobile.
 final downloadManagerProvider =
     NotifierProvider<DownloadManager, DownloadState>(DownloadManager.new);
@@ -95,6 +103,11 @@ class DownloadManager extends ActiveDownloadManager {
   DownloadEngine? get engine => _engine;
 
   Future<DownloadEngine?> _createEngine() async {
+    // Desktop only: the mobile engine owns Android, and other platforms have
+    // no yt-dlp story at all.
+    if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+      return null;
+    }
     final Directory appData;
     try {
       appData = await getApplicationSupportDirectory();
@@ -109,6 +122,9 @@ class DownloadManager extends ActiveDownloadManager {
       ytDlpBinary: ref.read(ytDlpBinaryProvider)?.path,
     );
     final runtime = JsRuntime(toolsDirectory: toolsDir);
+    // ffmpeg is optional: without it video downloads fall back to a
+    // progressive stream and covers stay as sidecar images.
+    final ffmpeg = await detectFfmpeg(toolsDirectory: toolsDir);
     final engine = DownloadEngine(
       repository: DownloadRepository(
         Directory(p.join(appData.path, folderName)),
@@ -117,6 +133,7 @@ class DownloadManager extends ActiveDownloadManager {
       jsArgs: () => runtime.args(
         ytDlpBinary: ref.read(ytDlpBinaryProvider)?.path,
       ),
+      hasFfmpeg: ffmpeg != null,
     );
     if (!ref.mounted) {
       engine.dispose();

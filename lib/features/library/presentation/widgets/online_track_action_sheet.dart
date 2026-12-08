@@ -93,6 +93,7 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
     final downloaded = downloads.trackFor(videoId);
     final activeJob = downloads.jobFor(videoId);
     final canDownload = ref.watch(downloadsSupportedProvider);
+    final canDownloadVideo = ref.watch(videoDownloadsSupportedProvider);
     // Capture the notifier before closing: the sheet's ref dies with the sheet.
     final downloadManager = ref.read(activeDownloadManagerProvider);
     final subtitle = [
@@ -101,6 +102,43 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
     ].join(' · ');
 
     void close() => Navigator.of(sheetContext).maybePop();
+
+    Future<void> startDownload(DownloadMediaKind kind) async {
+      close();
+      try {
+        // Mobile builds need one-time consent before the first download; ask
+        // here instead of failing with a generic "could not queue" after the
+        // sheet has closed.
+        if (!await downloadManager.hasOptIn) {
+          if (!hostContext.mounted) return;
+          final confirmed = await showYouTubeDownloadOptInDialog(hostContext);
+          if (!confirmed) return;
+          await downloadManager.setOptIn(true);
+        }
+        await downloadManager.download(
+          DownloadRequest(
+            videoId: videoId,
+            title: title,
+            uploader: uploader,
+            duration: duration,
+            thumbnailUrl: thumbnailUrl,
+            kind: kind,
+          ),
+        );
+        if (hostContext.mounted) {
+          _snack(
+            hostContext,
+            kind == DownloadMediaKind.video
+                ? 'Downloading video'
+                : 'Downloading for offline',
+          );
+        }
+      } catch (_) {
+        if (hostContext.mounted) {
+          _snack(hostContext, 'Could not queue the download.');
+        }
+      }
+    }
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -165,21 +203,9 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
                   );
                 },
               ),
-            // Offline copy. Desktop-only while NewPipe has no download API.
-            if (downloaded != null)
-              _Action(
-                icon: Icons.delete_outline,
-                label: 'Delete download',
-                destructive: true,
-                onTap: () async {
-                  close();
-                  await downloadManager.remove(videoId);
-                  if (hostContext.mounted) {
-                    _snack(hostContext, 'Download deleted');
-                  }
-                },
-              )
-            else if (activeJob != null)
+            // Offline copy. Desktop offers audio and combined video; mobile
+            // stays audio-only (NewPipe yields an audio stream).
+            if (activeJob != null)
               _Action(
                 icon: Icons.close,
                 label: activeJob.stage == DownloadStage.running
@@ -191,40 +217,34 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
                   downloadManager.cancel(videoId);
                 },
               )
-            else if (canDownload)
+            else ...[
+              if (canDownload &&
+                  downloaded?.kind != DownloadMediaKind.audio)
+                _Action(
+                  icon: Icons.download_outlined,
+                  label: canDownloadVideo
+                      ? 'Download audio'
+                      : 'Download for offline',
+                  onTap: () => startDownload(DownloadMediaKind.audio),
+                ),
+              if (canDownload && canDownloadVideo)
+                if (downloaded?.kind != DownloadMediaKind.video)
+                  _Action(
+                    icon: Icons.videocam_outlined,
+                    label: 'Download video',
+                    onTap: () => startDownload(DownloadMediaKind.video),
+                  ),
+            ],
+            if (downloaded != null)
               _Action(
-                icon: Icons.download_outlined,
-                label: 'Download for offline',
+                icon: Icons.delete_outline,
+                label: 'Delete download',
+                destructive: true,
                 onTap: () async {
                   close();
-                  try {
-                    // Mobile builds need one-time consent before the first
-                    // download; ask here instead of failing with a generic
-                    // "could not queue" after the sheet has closed.
-                    if (!await downloadManager.hasOptIn) {
-                      if (!hostContext.mounted) return;
-                      final confirmed = await showYouTubeDownloadOptInDialog(
-                        hostContext,
-                      );
-                      if (!confirmed) return;
-                      await downloadManager.setOptIn(true);
-                    }
-                    await downloadManager.download(
-                      DownloadRequest(
-                        videoId: videoId,
-                        title: title,
-                        uploader: uploader,
-                        duration: duration,
-                        thumbnailUrl: thumbnailUrl,
-                      ),
-                    );
-                    if (hostContext.mounted) {
-                      _snack(hostContext, 'Downloading for offline');
-                    }
-                  } catch (_) {
-                    if (hostContext.mounted) {
-                      _snack(hostContext, 'Could not queue the download.');
-                    }
+                  await downloadManager.remove(videoId);
+                  if (hostContext.mounted) {
+                    _snack(hostContext, 'Download deleted');
                   }
                 },
               ),

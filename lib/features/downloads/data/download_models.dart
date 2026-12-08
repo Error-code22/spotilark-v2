@@ -1,11 +1,16 @@
 /// Download bookkeeping: what was saved, what is queued, and what the queue
 /// currently looks like.
 ///
-/// Downloads are audio-only and land in app data, never in the user's music
-/// folders — the same rule as the album-art cache. The metadata here is the
-/// source of truth for "available offline", because the saved files carry no
-/// tags we can rely on (yt-dlp embeds tags only when ffmpeg is present).
+/// Saved media lands in app data, never in the user's music folders — the same
+/// rule as the album-art cache. Desktop can save audio or a combined video;
+/// mobile stays audio-only (NewPipe yields an audio stream). The metadata here
+/// is the source of truth for "available offline", because the saved files
+/// carry no tags we can rely on (yt-dlp embeds tags only when ffmpeg is
+/// present).
 library;
+
+/// What a download request should save.
+enum DownloadMediaKind { audio, video }
 
 /// One stream saved to disk.
 class DownloadedTrack {
@@ -18,6 +23,8 @@ class DownloadedTrack {
     this.uploader = '',
     this.duration = Duration.zero,
     this.thumbnailUrl,
+    this.artworkPath,
+    this.kind = DownloadMediaKind.audio,
   });
 
   /// YouTube id, without the `youtube:` prefix.
@@ -28,13 +35,22 @@ class DownloadedTrack {
   final Duration duration;
   final String? thumbnailUrl;
 
-  /// Absolute path of the saved audio file.
+  /// Optional sidecar cover written next to the media file (yt-dlp
+  /// `--write-thumbnail`). Works without ffmpeg.
+  final String? artworkPath;
+
+  /// Audio or combined video.
+  final DownloadMediaKind kind;
+
+  /// Absolute path of the saved media file.
   final String path;
 
   final int bytes;
   final DateTime downloadedAt;
 
-  /// Container extension without the dot (`m4a`, `webm`, `opus`, …).
+  bool get isVideo => kind == DownloadMediaKind.video;
+
+  /// Container extension without the dot (`m4a`, `webm`, `mp4`, …).
   String get extension {
     final dot = path.lastIndexOf('.');
     if (dot < 0 || dot == path.length - 1) return '';
@@ -47,6 +63,8 @@ class DownloadedTrack {
     'uploader': uploader,
     'durationMs': duration.inMilliseconds,
     'thumbnailUrl': thumbnailUrl,
+    'artworkPath': artworkPath,
+    'kind': kind.name,
     'path': path,
     'bytes': bytes,
     'downloadedAtMs': downloadedAt.millisecondsSinceEpoch,
@@ -74,6 +92,12 @@ class DownloadedTrack {
       thumbnailUrl: raw['thumbnailUrl'] is String
           ? raw['thumbnailUrl'] as String
           : null,
+      artworkPath: raw['artworkPath'] is String
+          ? raw['artworkPath'] as String
+          : null,
+      kind: raw['kind'] == 'video'
+          ? DownloadMediaKind.video
+          : DownloadMediaKind.audio,
       path: path,
       bytes: bytes is num ? bytes.toInt() : 0,
       downloadedAt: DateTime.fromMillisecondsSinceEpoch(
@@ -93,6 +117,7 @@ class DownloadRequest {
     this.uploader = '',
     this.duration = Duration.zero,
     this.thumbnailUrl,
+    this.kind = DownloadMediaKind.audio,
   });
 
   final String videoId;
@@ -100,6 +125,7 @@ class DownloadRequest {
   final String uploader;
   final Duration duration;
   final String? thumbnailUrl;
+  final DownloadMediaKind kind;
 
   DownloadRequest copyWith({String? videoId}) {
     return DownloadRequest(
@@ -108,6 +134,7 @@ class DownloadRequest {
       uploader: uploader,
       duration: duration,
       thumbnailUrl: thumbnailUrl,
+      kind: kind,
     );
   }
 }

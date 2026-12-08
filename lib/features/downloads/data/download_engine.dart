@@ -8,6 +8,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
@@ -17,17 +18,30 @@ import 'download_models.dart';
 import 'download_process.dart';
 import 'download_repository.dart';
 
-/// The yt-dlp argument list for one audio download.
+/// The yt-dlp argument list for one download.
 ///
-/// `bestaudio[ext=m4a]/bestaudio/best` asks for the best audio-only stream,
-/// preferring m4a (AAC) because every target player handles it. No `--extract-
-/// audio`, no `--embed-metadata`: both need ffmpeg, and neither is required to
-/// play the file back.
+/// Audio: `bestaudio[ext=m4a]/bestaudio/best` asks for the best audio-only
+/// stream, preferring m4a (AAC) because every target player handles it.
+///
+/// Video: with ffmpeg, a separate video + audio pair is merged into mp4 (the
+/// only way past YouTube's 720p ceiling on progressive streams). Without
+/// ffmpeg, a progressive combined stream is the only playable choice, so the
+/// selectors stay single-file and no merge flags are emitted.
+///
+/// A thumbnail sidecar (`--write-thumbnail`) needs no ffmpeg and gives every
+/// saved track a cover. Conversion and embedding are ffmpeg-only extras.
 List<String> buildDownloadArguments({
   required String videoId,
   required String outputTemplate,
   List<String> jsArgs = const <String>[],
+  DownloadMediaKind kind = DownloadMediaKind.audio,
+  bool hasFfmpeg = false,
 }) {
+  final format = kind == DownloadMediaKind.video
+      ? hasFfmpeg
+            ? 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best'
+            : 'best[ext=mp4]/best'
+      : 'bestaudio[ext=m4a]/bestaudio/best';
   return [
     '--no-playlist',
     '--no-warnings',
@@ -35,12 +49,55 @@ List<String> buildDownloadArguments({
     '--no-mtime',
     if (jsArgs.isNotEmpty) ...jsArgs,
     '-f',
-    'bestaudio[ext=m4a]/bestaudio/best',
+    format,
     '-o',
     outputTemplate,
+    '--write-thumbnail',
+    if (hasFfmpeg) ...[
+      '--convert-thumbnails',
+      'jpg',
+      '--embed-thumbnail',
+      if (kind == DownloadMediaKind.video) ...['--merge-output-format', 'mp4'],
+    ],
     '--',
     'https://www.youtube.com/watch?v=$videoId',
   ];
+}
+
+/// Locates an ffmpeg binary: a copy in the app's tools folder first, then
+/// PATH.
+///
+/// Returns null when neither exists. Callers then keep video downloads to a
+/// progressive (single-file) stream and skip thumbnail embedding.
+Future<String?> detectFfmpeg({String? toolsDirectory}) async {
+  if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+    return null;
+  }
+  if (toolsDirectory != null && toolsDirectory.isNotEmpty) {
+    final name = Platform.isWindows ? 'ffmpeg.exe' : 'ffmpeg';
+    try {
+      final local = File(p.join(toolsDirectory, name));
+      if (await local.exists()) return local.path;
+    } catch (_) {
+      // Fall through to the PATH lookup.
+    }
+  }
+  try {
+    final result = await Process.run(
+      Platform.isWindows ? 'where' : 'which',
+      ['ffmpeg'],
+      runInShell: true,
+    );
+    if (result.exitCode != 0) return null;
+    final out = result.stdout is String ? result.stdout as String : '';
+    for (final line in out.split(RegExp(r'\r?\n'))) {
+      final path = line.trim();
+      if (path.isNotEmpty) return path;
+    }
+  } catch (_) {
+    // No PATH lookup available; treat ffmpeg as missing.
+  }
+  return null;
 }
 
 /// `[download]  42.3% of 3.12MiB at 1.2MiB/s ETA 00:02` -> 42.3.
@@ -63,6 +120,7 @@ class DownloadEngine {
     required String? Function() binary,
     List<String> Function()? jsArgs,
     DownloadProcessStarter? starter,
+    this.hasFfmpeg = false,
     this.progressInterval = const Duration(milliseconds: 250),
     this.timeout = const Duration(minutes: 30),
   }) : _binary = binary,
@@ -70,6 +128,10 @@ class DownloadEngine {
        _starter = starter ?? startDownloadProcess;
 
   final DownloadRepository repository;
+
+  /// Whether an ffmpeg binary was found at startup. Video downloads use a
+  /// merged stream and embed the cover when true; audio never needs it.
+  final bool hasFfmpeg;
 
   /// Resolved lazily: the path can change after the user updates yt-dlp.
   final String? Function() _binary;
@@ -118,11 +180,14 @@ class DownloadEngine {
     state.dispose();
   }
 
-  /// Queues [request]. No-ops when it is already saved or already queued.
+  /// Queues [request]. No-ops when the same kind is already saved or already
+  /// queued. A request for the other kind (audio after video) replaces the
+  /// saved file.
   Future<void> enqueue(DownloadRequest request) async {
     final videoId = normalizeVideoId(request.videoId);
     if (videoId.isEmpty) return;
-    if (_tracks.containsKey(videoId)) return;
+    final existing = _tracks[videoId];
+    if (existing != null && existing.kind == request.kind) return;
     if (_jobs.any((job) => job.request.videoId == videoId && job.isActive)) {
       return;
     }
@@ -137,12 +202,14 @@ class DownloadEngine {
   /// reset. No-ops when the track is already saved or the job is still active,
   /// so a double tap cannot start two processes for one video.
   Future<void> retry(String videoId) async {
-    if (_tracks.containsKey(videoId)) return;
     final index = _jobs.indexWhere(
       (job) => job.request.videoId == videoId && !job.isActive,
     );
     if (index < 0) return;
-    final job = _jobs.removeAt(index);
+    final job = _jobs[index];
+    final existing = _tracks[videoId];
+    if (existing != null && existing.kind == job.request.kind) return;
+    _jobs.removeAt(index);
     _jobs.insert(
       0,
       job.copyWith(
@@ -230,6 +297,19 @@ class DownloadEngine {
       return;
     }
 
+    final request = _jobs
+        .firstWhere((job) => job.request.videoId == videoId)
+        .request;
+
+    // Switching between audio and video reuses the same file prefix. Clear the
+    // old copy first so the folder never holds two playable files for one id.
+    final existing = _tracks[videoId];
+    if (existing != null && existing.kind != request.kind) {
+      _tracks.remove(videoId);
+      await repository.deleteFiles(videoId);
+      _emit();
+    }
+
     _update(
       videoId,
       (job) => job.copyWith(
@@ -248,6 +328,8 @@ class DownloadEngine {
           videoId: videoId,
           outputTemplate: p.join(repository.directory.path, '$videoId.%(ext)s'),
           jsArgs: _jsArgs(),
+          kind: request.kind,
+          hasFfmpeg: hasFfmpeg,
         ),
       );
     } catch (error) {
@@ -333,20 +415,22 @@ class DownloadEngine {
       _finish(
         videoId,
         DownloadStage.failed,
-        message: 'yt-dlp finished but wrote no audio file.',
+        message: request.kind == DownloadMediaKind.video
+            ? 'yt-dlp finished but wrote no video file.'
+            : 'yt-dlp finished but wrote no audio file.',
       );
       return;
     }
 
-    final request = _jobs
-        .firstWhere((job) => job.request.videoId == videoId)
-        .request;
+    final artwork = await repository.findArtworkFile(videoId);
     final track = DownloadedTrack(
       videoId: videoId,
       title: request.title.isEmpty ? videoId : request.title,
       uploader: request.uploader,
       duration: request.duration,
       thumbnailUrl: request.thumbnailUrl,
+      artworkPath: artwork?.path,
+      kind: request.kind,
       path: file.path,
       bytes: await file.length(),
       downloadedAt: DateTime.now(),

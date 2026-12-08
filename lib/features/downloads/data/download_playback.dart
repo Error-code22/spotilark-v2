@@ -19,14 +19,20 @@ import 'download_models.dart';
 MediaItem downloadedMediaItem(DownloadedTrack track) {
   final fileUrl = Uri.file(track.path).toString();
   final thumbnail = track.thumbnailUrl;
+  final artwork = track.artworkPath;
+  // A saved cover sidecar wins over the remote URL: it works offline and it is
+  // exactly what yt-dlp wrote next to the media file.
+  final artUri = artwork != null && artwork.isNotEmpty
+      ? Uri.file(artwork)
+      : thumbnail == null || thumbnail.isEmpty
+      ? null
+      : Uri.tryParse(thumbnail);
   return MediaItem(
     id: 'youtube:${track.videoId}',
     title: track.title,
     artist: track.uploader.isEmpty ? null : track.uploader,
     duration: track.duration > Duration.zero ? track.duration : null,
-    artUri: thumbnail == null || thumbnail.isEmpty
-        ? null
-        : Uri.tryParse(thumbnail),
+    artUri: artUri,
     extras: <String, dynamic>{
       'source': 'download',
       'videoId': track.videoId,

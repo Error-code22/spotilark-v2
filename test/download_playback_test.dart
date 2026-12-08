@@ -50,4 +50,21 @@ void main() {
     expect(item.artUri, isNull);
     expect(item.extras!.containsKey('artUrl'), isFalse);
   });
+
+  test('prefers the saved cover sidecar over the remote URL', () {
+    final artworkPath = p.join('data', 'downloads', 'abcdefghijk.jpg');
+    final withArt = DownloadedTrack(
+      videoId: 'abcdefghijk',
+      title: 'Saved song',
+      thumbnailUrl: 'https://example.test/thumb.jpg',
+      artworkPath: artworkPath,
+      path: p.join('data', 'downloads', 'abcdefghijk.m4a'),
+      bytes: 5000,
+      downloadedAt: DateTime.fromMillisecondsSinceEpoch(0),
+    );
+
+    final item = downloadedMediaItem(withArt);
+
+    expect(item.artUri, Uri.file(artworkPath));
+  });
 }

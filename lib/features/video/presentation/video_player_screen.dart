@@ -40,6 +40,8 @@ class VideoArgs {
     required this.videos,
     required this.initialIndex,
     this.onlineVideoId,
+    this.localFilePath,
+    this.localTitle,
     this.onStarted,
   });
 
@@ -55,6 +57,13 @@ class VideoArgs {
   /// YouTube video id for online playback. When set, [videos] is ignored and
   /// the screen resolves a stream URL via NewPipe / yt-dlp before opening.
   final String? onlineVideoId;
+
+  /// A downloaded video file (offline copy). Mutually exclusive with
+  /// [videos] and [onlineVideoId].
+  final String? localFilePath;
+
+  /// Display title for [localFilePath] (the saved track's title).
+  final String? localTitle;
 
   /// Fired once whenever a video is opened (first one or a prev/next move).
   /// The library grid supplies this to count plays without the player
@@ -172,9 +181,12 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     return '${t.folderPath.replaceAll(RegExp(r'/+$'), '')}/${t.fileName}';
   }
 
-  /// The title to show in controls: online track title or local track title.
+  /// The title to show in controls: online track title, saved download title
+  /// or local track title.
   String get _currentTitle {
     if (_onlineTrack != null) return _onlineTrack!.title;
+    final local = widget.args.localTitle;
+    if (local != null && local.isNotEmpty) return local;
     return widget.args.videos.isEmpty ? 'Video' : _current.title;
   }
 
@@ -212,7 +224,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     _enterVideoMode();
     // Restore persisted video quality before opening.
     _videoQuality = ref.read(videoQualityProvider);
-    if (widget.args.videos.isEmpty && widget.args.onlineVideoId == null) {
+    if (widget.args.videos.isEmpty &&
+        widget.args.onlineVideoId == null &&
+        widget.args.localFilePath == null) {
       _error = 'No video selected';
     } else {
       _openCurrent();
@@ -312,6 +326,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       } catch (e) {
         setState(() => _error = 'Could not resolve video stream.');
       }
+      return;
+    }
+
+    // Offline download: the file is already on disk, no resolution needed.
+    final localFile = widget.args.localFilePath;
+    if (localFile != null && localFile.isNotEmpty) {
+      _sourceResolvedAt = DateTime.now();
+      _currentPath = localFile;
+      await _engine.open(localFile);
       return;
     }
 
@@ -558,6 +581,16 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   /// keeps playing in the background (lock screen / notification) after the
   /// video screen is popped.
   Future<void> _playAsAudio() async {
+    // Only a library video has a Track to hand to the music player; online and
+    // downloaded-video playback have no Track row.
+    if (widget.args.videos.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Audio-only mode is for library videos.'),
+        ),
+      );
+      return;
+    }
     await playVideoAsAudio(ref, _current, from: _position);
     if (mounted) Navigator.of(context).maybePop();
   }

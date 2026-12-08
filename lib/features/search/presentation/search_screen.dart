@@ -607,7 +607,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             final track = results[index];
             return _OnlineTrackTile(
               track: track,
-              downloaded: downloads.trackFor(track.videoId) != null,
+              // Only an audio copy counts for the audio row's offline badge.
+              downloaded: downloads.trackFor(track.videoId)?.isVideo == false,
               busy: _busyVideoId == track.videoId,
               onPlay: () => unawaited(_playOnline(track)),
               onPlayVideo: () => context.push(

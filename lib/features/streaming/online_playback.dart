@@ -37,7 +37,11 @@ Future<MediaItem> onlineMediaItemFor(
   DownloadedTrack? downloaded,
 }) async {
   final normalized = normalizeVideoId(videoId);
-  if (downloaded != null) return downloadedMediaItem(downloaded);
+  // A saved video file is not playable by the music engine; fall through to
+  // extraction so streaming audio still works when only the video was saved.
+  if (downloaded != null && !downloaded.isVideo) {
+    return downloadedMediaItem(downloaded);
+  }
   final resolved = await resolver.resolveAudio(normalized, quality: quality);
   final extraction = resolved.extraction;
   final audio = resolved.audio;

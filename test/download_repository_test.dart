@@ -118,6 +118,29 @@ void main() {
     expect(await repository.findAudioFile('ddddddddddd'), isNull);
   });
 
+  test('findAudioFile never mistakes a cover sidecar for media', () async {
+    final cover = writeAudio('aaaaaaaaaaa', extension: 'webp', size: 800);
+    final audio = writeAudio('aaaaaaaaaaa', extension: 'm4a', size: 100);
+
+    final found = await repository.findAudioFile('aaaaaaaaaaa');
+
+    expect(found, isNotNull);
+    expect(found!.path, audio.path);
+    // The sidecar is kept for the UI, not deleted as a stale leftover.
+    expect(cover.existsSync(), isTrue);
+  });
+
+  test('findArtworkFile finds the thumbnail sidecar', () async {
+    writeAudio('bbbbbbbbbbb', extension: 'm4a', size: 100);
+    final cover = writeAudio('bbbbbbbbbbb', extension: 'jpg', size: 20);
+
+    final found = await repository.findArtworkFile('bbbbbbbbbbb');
+
+    expect(found, isNotNull);
+    expect(found!.path, cover.path);
+    expect(await repository.findArtworkFile('nnnnnnnnnnn'), isNull);
+  });
+
   test('deleteFiles removes one video id and nothing else', () async {
     final keep = writeAudio('eeeeeeeeeee');
     final part = writeAudio('fffffffffff', extension: 'm4a.part');

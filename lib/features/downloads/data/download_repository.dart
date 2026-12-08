@@ -25,6 +25,11 @@ class DownloadRepository {
   /// bookkeeping, plus our staged temp.
   static const _nonPlayableSuffixes = ['.part', '.ytdl', '.temp', '.tmp'];
 
+  /// yt-dlp thumbnail sidecars (`--write-thumbnail`). They share the media
+  /// file's `videoId.` prefix, so they must never be mistaken for the media
+  /// file itself.
+  static const _imageSuffixes = ['.jpg', '.jpeg', '.png', '.webp', '.avif'];
+
   File get indexFile => File(p.join(directory.path, indexFileName));
 
   Future<void> ensureDirectory() async {
@@ -97,6 +102,10 @@ class DownloadRepository {
       final name = p.basename(entity.path);
       if (!name.startsWith(prefix)) continue;
       if (name == indexFileName) continue;
+      if (_imageSuffixes.any(name.toLowerCase().endsWith)) {
+        // Cover sidecar, not media. findArtworkFile picks it up separately.
+        continue;
+      }
       if (_nonPlayableSuffixes.any(name.endsWith)) {
         stale.add(entity);
         continue;
@@ -127,6 +136,28 @@ class DownloadRepository {
     return winner;
   }
 
+  /// Finds the cover sidecar yt-dlp wrote for [videoId], if any.
+  ///
+  /// `--write-thumbnail` names the image `<id>.<ext>` (occasionally with a
+  /// language tag before the extension), so the match is prefix + image
+  /// suffix rather than one exact name. Returns the largest match; older
+  /// duplicate images are left in place (they are tiny and harmless).
+  Future<File?> findArtworkFile(String videoId) async {
+    if (!await directory.exists()) return null;
+    final prefix = '$videoId.';
+    final candidates = <File>[];
+    await for (final entity in directory.list()) {
+      if (entity is! File) continue;
+      final name = p.basename(entity.path);
+      if (!name.startsWith(prefix)) continue;
+      if (!_imageSuffixes.any(name.toLowerCase().endsWith)) continue;
+      candidates.add(entity);
+    }
+    if (candidates.isEmpty) return null;
+    candidates.sort((a, b) => b.lengthSync().compareTo(a.lengthSync()));
+    return candidates.first;
+  }
+
   /// Deletes every file that belongs to [videoId], playable or partial.
   ///
   /// Used when a download fails or is cancelled: nothing half-written may be
@@ -151,7 +182,8 @@ class DownloadRepository {
     }
   }
 
-  /// Deletes one saved track's file. Missing files are not an error.
+  /// Deletes one saved track's file and its cover sidecar. Missing files are
+  /// not an error.
   Future<void> deleteFile(DownloadedTrack track) async {
     try {
       final file = File(track.path);
@@ -159,6 +191,14 @@ class DownloadRepository {
     } catch (_) {
       // The caller drops the index entry regardless: a file we cannot delete
       // is no longer claimed as an offline copy.
+    }
+    final art = track.artworkPath;
+    if (art == null || art.isEmpty) return;
+    try {
+      final file = File(art);
+      if (await file.exists()) await file.delete();
+    } catch (_) {
+      // Same rule: housekeeping never breaks the feature.
     }
   }
 }
