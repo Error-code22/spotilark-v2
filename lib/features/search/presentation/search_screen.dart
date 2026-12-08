@@ -23,6 +23,7 @@ import '../../streaming/spotify_playlist.dart';
 import '../../streaming/spotify_url_importer.dart';
 import '../../streaming/stream_models.dart';
 import '../../video/presentation/video_player_screen.dart';
+import 'package:spotilark/features/library/presentation/widgets/cover_art_widget.dart';
 import '../../streaming/streaming_providers.dart';
 import '../data/song_search.dart';
 import '../data/search_history_provider.dart';
@@ -690,29 +691,13 @@ class _OnlineTrackTile extends StatelessWidget {
     final subtitle = [
       if (track.uploader.isNotEmpty) track.uploader,
       if (duration.isNotEmpty) duration,
-    ].join(' Â· ');
-
-    final thumbnail = Container(
-      width: 64,
-      height: 40,
-      color: accent.withValues(alpha: 0.15),
-      child: Icon(Icons.music_video_outlined, color: accent, size: 22),
-    );
+    ].join(' · ');
 
     return ListTile(
-      leading: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: track.thumbnailUrl == null
-            ? thumbnail
-            : Image.network(
-                track.thumbnailUrl!,
-                width: 64,
-                height: 40,
-                fit: BoxFit.cover,
-                loadingBuilder: (_, child, progress) =>
-                    progress == null ? child : thumbnail,
-                errorBuilder: (_, _, _) => thumbnail,
-              ),
+      leading: CoverArt(
+        url: track.thumbnailUrl,
+        size: 40,
+        borderRadius: 8,
       ),
       title: Text(
         track.title,
@@ -734,6 +719,9 @@ class _OnlineTrackTile extends StatelessWidget {
                 semanticLabel: 'Available offline',
               ),
             ),
+          if (downloaded)
+            const SizedBox(width: 4),
+          _ytBadge(),
           if (busy)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 12),
@@ -754,6 +742,27 @@ class _OnlineTrackTile extends StatelessWidget {
       onTap: busy
           ? null
           : () => _showPlayFormatPopup(context, onPlay, onPlayVideo),
+    );
+  }
+
+  /// YT badge for online tracks.
+  Widget _ytBadge() {
+    return Container(
+      margin: const EdgeInsets.only(left: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      decoration: BoxDecoration(
+        color: Colors.red.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: const Text(
+        'YT',
+        style: TextStyle(
+          fontSize: 8,
+          fontWeight: FontWeight.w900,
+          color: Colors.red,
+          letterSpacing: 0.5,
+        ),
+      ),
     );
   }
 
