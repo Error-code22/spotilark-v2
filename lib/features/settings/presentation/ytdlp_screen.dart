@@ -71,10 +71,16 @@ class _YtDlpScreenState extends ConsumerState<YtDlpScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
             child: Text(
-              'Spotilark reads YouTube metadata and stream URLs with yt-dlp; '
-              'nothing is converted and no ffmpeg is needed. YouTube changes '
-              'its player every few weeks, so an old copy starts failing with '
-              '"unable to extract" — updating here is the fix.',
+              Platform.isWindows || Platform.isLinux || Platform.isMacOS
+                  ? 'yt-dlp reads YouTube metadata and stream URLs on this PC. '
+                      'Nothing is converted and no ffmpeg is needed for audio. '
+                      'YouTube changes its player every few weeks, so an old '
+                      'copy starts failing with "unable to extract" — updating '
+                      'here fetches a fresh binary from GitHub, no reinstall '
+                      'needed.'
+                  : 'This build uses NewPipe on-device for YouTube audio. '
+                      'No yt-dlp, no QuickJS, and no ffmpeg are involved on '
+                      'your phone — everything runs locally.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.hintColor,
                 height: 1.4,
@@ -161,6 +167,29 @@ class _YtDlpScreenState extends ConsumerState<YtDlpScreen> {
                     : 'Reinstall JavaScript runtime',
               ),
             ),
+          ),
+          const Divider(),
+          ListTile(
+            leading: Icon(
+              Icons.video_library,
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+            ),
+            title: const Text('ffmpeg (optional)'),
+            subtitle: Text(
+              'Needed only for 1080p+ video downloads and embedded cover art. '
+                  'Spotilark detects ffmpeg on your PATH or in its tools folder '
+                  'automatically — audio and 720p video work without it.\n'
+                  'Download ffmpeg yourself (ffmpeg.org) and add ffmpeg.exe to '
+                  'PATH, or place it in Spotilark\'s tools folder. Windows may '
+                  'show a SmartScreen warning because ffmpeg is not '
+                  'code-signed — that is expected and safe to run.',
+              maxLines: 6,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.hintColor,
+              ),
+            ),
+            isThreeLine: true,
           ),
           const Divider(),
           Padding(
