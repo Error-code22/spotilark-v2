@@ -13,10 +13,13 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 
 import '../../../core/auth/account_gateway.dart';
 import '../../../core/auth/account_providers.dart';
 import '../../../core/db/database_provider.dart';
+import '../../library/data/cover_art_providers.dart';
+import '../../library/data/cover_art_service.dart';
 import '../../library/data/library_providers.dart';
 import '../../identify/data/identify_settings.dart';
 import '../data/connect_providers.dart';
@@ -225,6 +228,15 @@ class ConnectHostController extends Notifier<ConnectHostState> {
   /// instance, reset on stop/dispose.
   RecognizeService? _recognizeService;
 
+  /// In-memory cover cache for the /artwork endpoint.
+  ///
+  /// Keyed by track id so repeated player/list requests never hit MediaStore
+  /// twice. Misses are cached too for the lifetime of the host session.
+  final Map<int, Future<Uint8List?>> _artworkCache =
+      <int, Future<Uint8List?>>{};
+
+  static const int _artworkCacheMaxEntries = 300;
+
   @override
   ConnectHostState build() {
     _mediaTokens = ref.read(connectMediaTokenStoreProvider);
@@ -261,6 +273,73 @@ class ConnectHostController extends Notifier<ConnectHostState> {
           message: message,
         ),
       );
+    }
+  }
+
+  /// Cover bytes for the /artwork endpoint, memoized per track.
+  ///
+  /// Tries MediaStore first, then the app-data cover cache, and finally a
+  /// public catalog (MusicBrainz → iTunes) so phone-hosted tracks without
+  /// embedded art still show a cover on a paired PC. Never throws.
+  Future<Uint8List?> _artworkForTrack(int trackId) {
+    final existing = _artworkCache[trackId];
+    if (existing != null) return existing;
+
+    final future = _loadArtwork(trackId);
+    if (_artworkCache.length >= _artworkCacheMaxEntries) {
+      _artworkCache.remove(_artworkCache.keys.first);
+    }
+    _artworkCache[trackId] = future;
+    return future;
+  }
+
+  Future<Uint8List?> _loadArtwork(int trackId) async {
+    try {
+      final db = ref.read(databaseProvider);
+      final info = await db.fetchTrackArtworkInfo(trackId);
+      if (info == null) return null;
+
+      final albumId = info.albumId;
+      if (albumId != null) {
+        // MediaStore art is the most accurate; the app cache may already hold
+        // a catalog fallback written by an earlier request.
+        final local = await ref.read(albumArtSourceProvider).albumArt(albumId);
+        if (local != null && local.isNotEmpty) return local;
+
+        final cached = await ref.read(albumArtCacheProvider).read(albumId);
+        if (cached != null && cached.isNotEmpty) return cached;
+      }
+
+      final album = info.album.trim();
+      if (album.isEmpty) return null;
+
+      final service = ref.read(coverArtServiceProvider);
+      final url = await service.fetchCoverUrl(
+        album,
+        info.artist.trim().isEmpty ? null : info.artist.trim(),
+      );
+      if (url == null) return null;
+
+      final response = await http
+          .get(Uri.parse(url), headers: {'User-Agent': CoverArtService.userAgent})
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
+        return null;
+      }
+
+      // Persist the fetched cover so the phone UI benefits too, and the next
+      // request skips the catalog round-trip.
+      if (albumId != null) {
+        await ref.read(albumArtCacheProvider).write(
+          albumId,
+          response.bodyBytes,
+          mimeType: response.headers['content-type'],
+        );
+      }
+      return response.bodyBytes;
+    } catch (_) {
+      // A missing cover is a normal miss — never fail the media request.
+      return null;
     }
   }
 
@@ -388,13 +467,7 @@ class ConnectHostController extends Notifier<ConnectHostState> {
           MediaRequestRouter(
             tokens: _mediaTokens,
             lookup: (id) => ref.read(databaseProvider).fetchTrackLocation(id),
-            artwork: (id) async {
-              final albumId = await ref
-                  .read(databaseProvider)
-                  .fetchTrackAlbumId(id);
-              if (albumId == null) return null;
-              return ref.read(albumArtSourceProvider).albumArt(albumId);
-            },
+            artwork: _artworkForTrack,
             sharingEnabled: () => _shareLibrary,
             downloadsAllowed: () => _allowOfflineSaves,
           ).handle,

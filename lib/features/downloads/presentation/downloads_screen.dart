@@ -50,6 +50,19 @@ class DownloadsScreen extends ConsumerWidget {
       }
     }
 
+    // Reloads the on-disk index. Pull-to-refresh is awkward with a mouse on
+    // desktop, so the same action also lives in the app bar.
+    Future<void> refresh() async {
+      final fresh = isMobile
+          ? ref.read(mobileDownloadManagerProvider.notifier)
+          : ref.read(downloadManagerProvider.notifier);
+      if (isMobile) {
+        await (fresh as MobileDownloadManager).engine?.load();
+      } else {
+        await (fresh as DownloadManager).engine?.load();
+      }
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Downloads'),
@@ -59,6 +72,11 @@ class DownloadsScreen extends ConsumerWidget {
               context.canPop() ? context.pop() : context.go('/settings'),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            icon: const Icon(Icons.refresh),
+            onPressed: refresh,
+          ),
           if (finished.isNotEmpty)
             IconButton(
               tooltip: 'Clear finished',
@@ -68,16 +86,7 @@ class DownloadsScreen extends ConsumerWidget {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: () async {
-          final notifier = isMobile
-              ? ref.read(mobileDownloadManagerProvider.notifier)
-              : ref.read(downloadManagerProvider.notifier);
-          if (isMobile) {
-            await (notifier as MobileDownloadManager).engine?.load();
-          } else {
-            await (notifier as DownloadManager).engine?.load();
-          }
-        },
+        onRefresh: refresh,
         child: ListView(
           padding: const EdgeInsets.only(bottom: 24),
           children: [

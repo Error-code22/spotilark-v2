@@ -202,6 +202,8 @@ void main() {
     void setUpArtworkRouter({
       required Future<Uint8List?> Function(int) artworkLookup,
       bool sharingEnabled = true,
+      int maxRequestsPerWindow = 200,
+      int maxArtworkRequestsPerWindow = 2000,
     }) {
       tokenStore = MediaTokenStore(
         now: () => DateTime(2026, 11, 16, 12),
@@ -213,6 +215,8 @@ void main() {
         sharingEnabled: () => sharingEnabled,
         downloadsAllowed: () => true,
         artwork: artworkLookup,
+        maxRequestsPerWindow: maxRequestsPerWindow,
+        maxArtworkRequestsPerWindow: maxArtworkRequestsPerWindow,
       );
     }
 
@@ -325,6 +329,28 @@ void main() {
         expect(resp.statusCode, HttpStatus.ok);
       }
       expect(artworkCalls, equals(10));
+    });
+
+    test('artwork requests do not consume the audio rate budget', () async {
+      setUpArtworkRouter(
+        artworkLookup: (id) async => jpegBytes,
+        // Audio may make one request per minute; artwork must still load.
+        maxRequestsPerWindow: 1,
+        maxArtworkRequestsPerWindow: 2000,
+      );
+      final token = tokenStore.mint('test-peer').token;
+
+      for (var i = 0; i < 20; i++) {
+        final resp = await request('/media/$token/42/artwork');
+        expect(resp.statusCode, HttpStatus.ok);
+      }
+
+      // The audio path is unaffected by the artwork traffic and still 429s
+      // once its own single-request budget is used.
+      final audio = await request('/media/$token/42');
+      expect(audio.statusCode, HttpStatus.notFound);
+      final audio2 = await request('/media/$token/42');
+      expect(audio2.statusCode, HttpStatus.tooManyRequests);
     });
   });
 }

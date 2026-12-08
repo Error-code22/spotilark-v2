@@ -821,6 +821,27 @@ class AppDatabase extends _$AppDatabase {
     return row.albumId;
   }
 
+  /// Album id, album title and artist for one visible library row.
+  ///
+  /// Used by the Connect host to fetch cover art from a public catalog when
+  /// MediaStore has no embedded artwork. Returns null for invisible rows.
+  Future<({int? albumId, String album, String artist})?> fetchTrackArtworkInfo(
+    int id,
+  ) async {
+    final query = select(tracks)
+      ..where(
+        (t) =>
+            t.id.equals(id) &
+            t.isDeleted.equals(false) &
+            t.isVideo.equals(false) &
+            t.isUserHidden.equals(false) &
+            (t.isHidden.equals(false) | t.isHiddenSuppressed.equals(true)),
+      );
+    final row = await query.getSingleOrNull();
+    if (row == null) return null;
+    return (albumId: row.albumId, album: row.album, artist: row.artist);
+  }
+
   /// Called by the playback handler when a track starts (M4 play counting).
   /// v7 also stamps the Recently-played clock in the same statement.
   /// M12: also appends a row to `play_history` for Memories ("On this day").

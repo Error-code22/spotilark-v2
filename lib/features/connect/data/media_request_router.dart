@@ -41,6 +41,7 @@ class MediaRequestRouter {
     Clock? clock,
     this.maxConcurrentStreams = 8,
     this.maxRequestsPerWindow = 200,
+    this.maxArtworkRequestsPerWindow = 2000,
     this.window = const Duration(minutes: 1),
   }) : _tokens = tokens,
        _lookup = lookup,
@@ -56,11 +57,17 @@ class MediaRequestRouter {
   final MediaArtworkLookup? artwork;
   final int maxConcurrentStreams;
   final int maxRequestsPerWindow;
+
+  /// Artwork gets its own, much larger bucket: a library scroll requests one
+  /// cover per visible row and must not starve (or be starved by) audio.
+  final int maxArtworkRequestsPerWindow;
   final Duration window;
 
   // Per-peer in-flight stream count and request timestamps
   final Map<String, int> _inFlight = <String, int>{};
   final Map<String, List<DateTime>> _requestTimes = <String, List<DateTime>>{};
+  final Map<String, List<DateTime>> _artworkRequestTimes =
+      <String, List<DateTime>>{};
 
   /// Handles an incoming /media/ HTTP request.
   ///
@@ -119,8 +126,14 @@ class MediaRequestRouter {
       return;
     }
 
-    // Rate limiting: check request rate (rolling window) per peer
-    if (!_checkRequestRate(peerId)) {
+    // Rate limiting: artwork has its own generous bucket (thumbnails are
+    // small and cached host-side); audio uses the strict stream budget.
+    if (isArtwork) {
+      if (!_checkArtworkRate(peerId)) {
+        _send429(request);
+        return;
+      }
+    } else if (!_checkRequestRate(peerId)) {
       _send429(request);
       return;
     }
@@ -251,16 +264,29 @@ class MediaRequestRouter {
   /// Checks the request rate for [peerId] against the rolling window limit.
   /// Returns true if the request is allowed, false if rate limited.
   bool _checkRequestRate(String peerId) {
+    return _checkRate(_requestTimes, peerId, maxRequestsPerWindow);
+  }
+
+  /// Checks the artwork request rate for [peerId] against its own window.
+  bool _checkArtworkRate(String peerId) {
+    return _checkRate(_artworkRequestTimes, peerId, maxArtworkRequestsPerWindow);
+  }
+
+  bool _checkRate(
+    Map<String, List<DateTime>> buckets,
+    String peerId,
+    int limit,
+  ) {
     final now = _clock();
     final windowStart = now.subtract(window);
-    final times = _requestTimes[peerId] ?? <DateTime>[];
+    final times = buckets[peerId] ?? <DateTime>[];
     // Remove timestamps outside the window
     times.removeWhere((t) => t.isBefore(windowStart));
-    if (times.length >= maxRequestsPerWindow) {
+    if (times.length >= limit) {
       return false;
     }
     times.add(now);
-    _requestTimes[peerId] = times;
+    buckets[peerId] = times;
     return true;
   }
 
