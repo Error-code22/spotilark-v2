@@ -13,12 +13,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
-import '../../library/presentation/widgets/album_art.dart';
 import '../../video/presentation/video_player_screen.dart';
 import '../data/download_models.dart';
 import '../data/download_playback.dart';
 import '../data/download_providers.dart';
 import 'download_opt_in_dialog.dart';
+import 'package:spotilark/features/library/presentation/widgets/track_tile.dart';
 
 class DownloadsScreen extends ConsumerWidget {
   const DownloadsScreen({super.key});
@@ -312,29 +312,23 @@ class _SavedTrackTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final subtitle = [
-      if (track.uploader.isNotEmpty) track.uploader,
-      formatBytes(track.bytes),
-      if (track.extension.isNotEmpty) track.extension.toUpperCase(),
-    ].join(' · ');
     final artwork = track.artworkPath;
     final cover = artwork != null && artwork.isNotEmpty
         ? Uri.file(artwork).toString()
         : track.thumbnailUrl;
 
-    return ListTile(
-      leading: AlbumArt(
-        albumId: null,
-        imageUrl: cover,
-        size: 48,
-        icon: track.isVideo ? Icons.videocam : Icons.music_note,
-        brandedPlaceholder: true,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(subtitle),
-      onTap: () async {
+    final storage = track.isVideo
+        ? TrackStorage.stream
+        : TrackStorage.local;
+
+    return TrackTile(
+      videoId: track.videoId,
+      title: track.title,
+      uploader: track.uploader,
+      duration: track.duration,
+      thumbnailUrl: cover,
+      storage: storage,
+      onPlay: () async {
         if (track.isVideo) {
           context.push(
             '/video',
@@ -359,11 +353,13 @@ class _SavedTrackTile extends ConsumerWidget {
           );
         }
       },
-      trailing: IconButton(
-        tooltip: 'Delete download',
-        icon: Icon(Icons.delete_outline, color: theme.hintColor),
-        onPressed: () => _confirmDelete(context, ref),
-      ),
+      trailing: [
+        IconButton(
+          tooltip: 'Delete download',
+          icon: Icon(Icons.delete_outline, color: Theme.of(context).hintColor),
+          onPressed: () => _confirmDelete(context, ref),
+        ),
+      ],
     );
   }
 
