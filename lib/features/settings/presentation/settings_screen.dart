@@ -25,6 +25,7 @@ import '../data/backup_providers.dart';
 import '../data/backup_service.dart';
 import '../data/settings_providers.dart';
 import 'scan_folders_sheet.dart';
+import 'widgets/settings_section_grid.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
