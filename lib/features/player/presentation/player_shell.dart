@@ -13,7 +13,7 @@ import 'widgets/full_controls.dart';
 import 'widgets/inline_lyric.dart';
 import 'widgets/lyrics_page.dart';
 import 'widgets/marquee_text.dart';
-import 'widgets/mini_controls.dart';
+import 'widgets/mini_player.dart';
 import 'widgets/player_seek_bar.dart';
 import 'widgets/queue_panel.dart';
 import 'widgets/waveform_seek_bar.dart';
@@ -510,35 +510,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                               ),
                             ),
                           ),
-                          child: Stack(
-                            children: [
-                              // The reference player's mini line: it floats below
-                              // the sheet's top edge (never flush against the
-                              // border) and runs the full transport width, from
-                              // after the cover to the sheet's own right padding.
-                              // It passes above the button glyphs (their top
-                              // padding keeps them clear), so it never looks cut
-                              // short. Decorative input-wise.
-                              const Positioned(
-                                top: 6,
-                                // Starts a few dp clear of the 56 dp cover
-                                // (cover right edge is 16 + 56 = 72).
-                                left: 76,
-                                right: 12,
-                                child: _MiniBarProgressLine(),
-                              ),
-                              const Align(
-                                alignment: Alignment.centerRight,
-                                child: Padding(
-                                  // Nudges the cluster 4 dp below the row's
-                                  // centre (top + bottom padding, centre-aligned)
-                                  // so it sits with the cover rather than the line.
-                                  padding: EdgeInsets.only(right: 8, top: 8),
-                                  child: _MiniBarButtons(),
-                                ),
-                              ),
-                            ],
-                          ),
+                          child: MiniPlayer(),
                         ),
                       ),
                     ),
@@ -1215,68 +1187,6 @@ class _HeaderSeek extends ConsumerWidget {
       accent: theme.colorScheme.primary,
       showLabels: false,
       onSeek: (target) => ref.read(audioHandlerProvider).seek(target),
-    );
-  }
-}
-
-/// The minibar's thin transport line. It is intentionally a separate leaf from
-/// [_MiniBarButtons]: the 4 Hz tick repaints three logical pixels, not the whole
-/// control row. It is inset from the sheet's top edge so it reads as a floating
-/// pill rather than a compressed sliver pinned to the border.
-class _MiniBarProgressLine extends ConsumerWidget {
-  const _MiniBarProgressLine();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final item = ref.watch(mediaItemProvider).value;
-    final position = ref.watch(positionTickerProvider).value ?? Duration.zero;
-    final duration = _effectiveDuration(ref, item);
-
-    final raw = duration.inMicroseconds > 0
-        ? position.inMicroseconds / duration.inMicroseconds
-        : 0.0;
-    final progress = raw.isFinite ? raw.clamp(0.0, 1.0) : 0.0;
-
-    return IgnorePointer(
-      child: SizedBox(
-        height: 3,
-        child: LinearProgressIndicator(
-          key: const ValueKey('mini-progress-line'),
-          value: progress,
-          minHeight: 3,
-          color: theme.colorScheme.primary,
-          // A quiet track keeps the floating pill legible even at 0:00, so the
-          // line never looks clipped by the sheet's edge.
-          backgroundColor: theme.colorScheme.onSurface.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(1.5),
-        ),
-      ),
-    );
-  }
-}
-
-/// Mini-bar button cluster. It no longer consumes the position ticker (the
-/// progress ring is gone); the 4 Hz tick now only repaints the seek block, the
-/// compact-header seek and the sheet line, never the shell (PLAN §2.4).
-class _MiniBarButtons extends ConsumerWidget {
-  const _MiniBarButtons();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final playing = ref.watch(isPlayingProvider);
-
-    return MiniControls(
-      isPlaying: playing,
-      onPlayPause: () {
-        final handler = ref.read(audioHandlerProvider);
-        if (playing) {
-          handler.pause();
-        } else {
-          handler.play();
-        }
-      },
-      onNext: () => ref.read(audioHandlerProvider).skipToNext(),
     );
   }
 }

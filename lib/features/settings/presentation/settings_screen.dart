@@ -61,7 +61,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               context.canPop() ? context.pop() : context.go('/library'),
         ),
       ),
-      body: const SettingsSectionGrid(),
+      body: SettingsSectionGrid(),
     );
   }
 
