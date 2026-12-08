@@ -1,0 +1,200 @@
+// Settings section grid — ported from spotilark-app v1 settings sections
+// ADD DON'T DELETE
+//
+// A grid of section buttons, each with an icon/logo, that navigates to the
+// corresponding settings page when pressed.
+
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../core/theme/app_theme.dart';
+
+/// A settings section definition.
+class SettingsSection {
+  const SettingsSection({
+    required this.id,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.route,
+  });
+
+  final String id;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String route;
+}
+
+/// All settings sections, ported from v1's settings_screen.dart.
+///
+/// The route is a go_router path that the grid navigates to on tap.
+final List<SettingsSection> kSettingsSections = const [
+  SettingsSection(
+    id: 'appearance',
+    icon: Icons.palette_outlined,
+    title: 'Appearance',
+    subtitle: 'Theme, accent, fonts',
+    route: '/settings/theme',
+  ),
+  SettingsSection(
+    id: 'playback',
+    icon: Icons.music_note_outlined,
+    title: 'Playback',
+    subtitle: 'Sleep timer, speed, gapless',
+    route: '/settings/playback',
+  ),
+  SettingsSection(
+    id: 'audioEffects',
+    icon: Icons.equalizer_outlined,
+    title: 'Audio Effects',
+    subtitle: 'EQ, bass boost, virtualizer',
+    route: '/settings/eq',
+  ),
+  SettingsSection(
+    id: 'audioQuality',
+    icon: Icons.high_quality_outlined,
+    title: 'Audio Quality',
+    subtitle: 'Streaming and downloads',
+    route: '/settings/quality',
+  ),
+  SettingsSection(
+    id: 'library',
+    icon: Icons.library_music_outlined,
+    title: 'Library',
+    subtitle: 'Scan folders, filters',
+    route: '/settings/library',
+  ),
+  SettingsSection(
+    id: 'downloads',
+    icon: Icons.download_done_outlined,
+    title: 'Downloads',
+    subtitle: 'yt-dlp, ffmpeg, opt-in',
+    route: '/settings/downloads',
+  ),
+  SettingsSection(
+    id: 'connect',
+    icon: Icons.laptop_chromebook_outlined,
+    title: 'Connect',
+    subtitle: 'Laptop remote & pairing',
+    route: '/settings/connect',
+  ),
+  SettingsSection(
+    id: 'lyrics',
+    icon: Icons.lyrics_outlined,
+    title: 'Lyrics',
+    subtitle: 'AI sync & Groq key',
+    route: '/settings/lyrics',
+  ),
+  SettingsSection(
+    id: 'about',
+    icon: Icons.info_outlined,
+    title: 'About',
+    subtitle: 'Version and legal',
+    route: '/settings/about',
+  ),
+];
+
+/// Grid of settings section buttons. Each button shows an icon, title, and
+/// subtitle, and navigates to [SettingsSection.route] on tap.
+class SettingsSectionGrid extends StatelessWidget {
+  const SettingsSectionGrid({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final accent =
+        theme.extension<SpotilarkPalette>()?.accent ??
+        SpotilarkPalette.defaultAccent;
+    final isDark = theme.brightness == Brightness.dark;
+
+    return GridView.builder(
+      padding: const EdgeInsets.all(16),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        childAspectRatio: 1.6,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+      ),
+      itemCount: kSettingsSections.length,
+      itemBuilder: (context, index) {
+        final section = kSettingsSections[index];
+        return _SectionButton(
+          section: section,
+          accent: accent,
+          isDark: isDark,
+        );
+      },
+    );
+  }
+}
+
+/// One section button in the grid.
+class _SectionButton extends StatelessWidget {
+  final SettingsSection section;
+  final Color accent;
+  final bool isDark;
+
+  const _SectionButton({
+    required this.section,
+    required this.accent,
+    required this.isDark,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.cardColor,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => context.push(section.route),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  section.icon,
+                  color: accent,
+                  size: 24,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                section.title,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: theme.colorScheme.onSurface,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                section.subtitle,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
