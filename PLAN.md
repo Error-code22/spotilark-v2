@@ -525,3 +525,45 @@ code still may not be mixed in.
 **Order:** M10a -> M10b -> M10c -> M10d. Record a baseline on the real device
 first (library size, scan time, cold start, first tap, scroll jank, memory) so
 each item can be measured rather than felt.
+
+---
+
+## 11. ffmpeg — manual now, optional auto-download later (2026-12-08)
+
+**Current v1/v2 state: manual only.**
+
+`detectFfmpeg()` looks for `ffmpeg(.exe)` in two places only:
+1. `<app support>/tools/ffmpeg(.exe)` — the app's own tools folder
+2. `PATH` via `where`/`which`
+
+When ffmpeg is found, PC video downloads use a merged `bestvideo+bestaudio`
+stream into mp4 (1080p+) and embed the cover thumbnail. When not found, video
+falls back to a progressive `best[ext=mp4]/best` stream (≤720p) with a
+sidecar cover image. Audio never needs ffmpeg. Android never uses ffmpeg
+(NewPipe audio-only).
+
+The Tools screen (`Settings → YouTube engine`) already tells users ffmpeg is
+user-installed, not bundled, and that Windows SmartScreen may flag the unsigned
+binary — expected and safe to run.
+
+**Why manual for now:**
+- ffmpeg.org publishes source only; Windows builds come from third parties
+  (gyan.dev, BtbN/FFmpeg-Builds) as zip/7z archives, not a raw `.exe`
+- Those builds are GPLv3 and unsigned — distributing/hosting them triggers
+  source-offer obligations and SmartScreen warnings
+- No trusted, pinned SHA-256 source exists that the app can verify against
+  automatically (unlike yt-dlp's `SHA2-256SUMS` per release)
+- User's upload/download is slow (~2/0.8 mbps) — no Cloudflare hosting
+
+**Future: optional auto-download button on the Tools screen.**
+
+If added later, it would:
+- Download ffmpeg from a user-controlled URL (e.g. self-hosted on Cloudflare)
+- Fetch a `.sha256` first, write to a `.download` temp file, verify, then
+  atomically rename into `<app support>/tools/ffmpeg.exe`
+- Show download progress; crash-proof — a partial temp file is never used
+- `detectFfmpeg()` picks it up automatically after install
+
+This stays out of v1/v2. It is a **future-only** item; nothing in the current
+build references a remote ffmpeg URL or downloads anything but yt-dlp and
+QuickJS.
