@@ -46,7 +46,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final hiddenFiles = ref.watch(hiddenFileCountProvider).value ?? 0;
     final minScan = ref.watch(scanMinDurationProvider);
     final onlineLyrics = ref.watch(lyricsOnlineProvider);
-    final downloads = ref.watch(downloadManagerProvider);
+    final downloads = ref.watch(activeDownloadStateProvider);
     final ytDlp = ref.watch(ytDlpBinaryProvider);
     final palette = Theme.of(context).extension<SpotilarkPalette>();
 

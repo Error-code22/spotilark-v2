@@ -8,6 +8,7 @@ import '../../../../core/utils/format.dart';
 import '../../../connect/data/connect_providers.dart';
 import '../../../downloads/data/download_models.dart';
 import '../../../downloads/data/download_providers.dart';
+import '../../../downloads/presentation/download_opt_in_dialog.dart';
 import '../../../streaming/online_search.dart';
 import '../../../streaming/stream_models.dart';
 import '../../data/library_providers.dart';
@@ -88,12 +89,12 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
     final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
     final connect = ref.watch(connectClientProvider);
     final canPlayOnPc = connect.isConnected && connect.canPlayOnHost;
-    final downloads = ref.watch(downloadManagerProvider);
+    final downloads = ref.watch(activeDownloadStateProvider);
     final downloaded = downloads.trackFor(videoId);
     final activeJob = downloads.jobFor(videoId);
     final canDownload = ref.watch(downloadsSupportedProvider);
     // Capture the notifier before closing: the sheet's ref dies with the sheet.
-    final downloadManager = ref.read(downloadManagerProvider.notifier);
+    final downloadManager = ref.read(activeDownloadManagerProvider);
     final subtitle = [
       if (uploader.isNotEmpty) uploader,
       if (duration > Duration.zero) formatDuration(duration),
@@ -197,6 +198,17 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
                 onTap: () async {
                   close();
                   try {
+                    // Mobile builds need one-time consent before the first
+                    // download; ask here instead of failing with a generic
+                    // "could not queue" after the sheet has closed.
+                    if (!await downloadManager.hasOptIn) {
+                      if (!hostContext.mounted) return;
+                      final confirmed = await showYouTubeDownloadOptInDialog(
+                        hostContext,
+                      );
+                      if (!confirmed) return;
+                      await downloadManager.setOptIn(true);
+                    }
                     await downloadManager.download(
                       DownloadRequest(
                         videoId: videoId,

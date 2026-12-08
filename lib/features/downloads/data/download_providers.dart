@@ -41,8 +41,44 @@ final mobileDownloadManagerProvider =
   MobileDownloadManager.new,
 );
 
+/// The download manager that actually runs on this platform.
+///
+/// UI and playback code talk to this instead of the desktop or mobile provider
+/// directly, so an Android install never consults the (unavailable) yt-dlp
+/// engine when checking whether a track is saved offline.
+final activeDownloadManagerProvider = Provider<ActiveDownloadManager>((ref) {
+  return Platform.isAndroid
+      ? ref.watch(mobileDownloadManagerProvider.notifier)
+      : ref.watch(downloadManagerProvider.notifier);
+});
+
+/// The live download state for this platform.
+final activeDownloadStateProvider = Provider<DownloadState>((ref) {
+  return Platform.isAndroid
+      ? ref.watch(mobileDownloadManagerProvider)
+      : ref.watch(downloadManagerProvider);
+});
+
+/// Shared surface of the desktop and mobile download managers.
+abstract class ActiveDownloadManager extends Notifier<DownloadState> {
+  Future<void> download(DownloadRequest request);
+  Future<void> cancel(String videoId);
+  Future<void> retry(String videoId);
+  Future<void> remove(String videoId);
+  void clearFinished();
+
+  /// Re-reads the on-disk index (pull-to-refresh / Refresh button).
+  Future<void> reload();
+
+  /// Whether YouTube downloads need explicit consent on this platform.
+  Future<bool> get hasOptIn;
+
+  /// Persists the consent choice. A no-op on desktop, which has no gate.
+  Future<void> setOptIn(bool value);
+}
+
 /// Thin Riverpod face over [DownloadEngine].
-class DownloadManager extends Notifier<DownloadState> {
+class DownloadManager extends ActiveDownloadManager {
   DownloadEngine? _engine;
   late final Future<DownloadEngine?> _ready;
 
@@ -108,6 +144,7 @@ class DownloadManager extends Notifier<DownloadState> {
     _engine = null;
   }
 
+  @override
   Future<void> download(DownloadRequest request) async {
     final engine = await _ready;
     if (engine == null) {
@@ -116,25 +153,43 @@ class DownloadManager extends Notifier<DownloadState> {
     await engine.enqueue(request);
   }
 
+  /// Desktop downloads have no consent gate.
+  @override
+  Future<bool> get hasOptIn async => true;
+
+  @override
+  Future<void> setOptIn(bool value) async {
+    // No gate on desktop — nothing to persist.
+  }
+
+  @override
+  Future<void> reload() async {
+    await (await _ready)?.load();
+  }
+
+  @override
   Future<void> cancel(String videoId) async {
     await (await _ready)?.cancel(videoId);
   }
 
   /// Re-queues a failed or cancelled download.
+  @override
   Future<void> retry(String videoId) async {
     await (await _ready)?.retry(videoId);
   }
 
   /// Deletes the saved file and its index entry.
+  @override
   Future<void> remove(String videoId) async {
     await (await _ready)?.delete(videoId);
   }
 
+  @override
   void clearFinished() => _engine?.clearFinished();
 }
 
 /// Thin Riverpod face over [MobileDownloadEngine].
-class MobileDownloadManager extends Notifier<DownloadState> {
+class MobileDownloadManager extends ActiveDownloadManager {
   MobileDownloadEngine? _engine;
   late final Future<MobileDownloadEngine?> _ready;
 
@@ -192,17 +247,20 @@ class MobileDownloadManager extends Notifier<DownloadState> {
   }
 
   /// Whether the user has opted in to mobile YouTube downloads.
+  @override
   Future<bool> get hasOptIn async {
     final engine = await _ready;
     return engine?.hasOptIn ?? false;
   }
 
   /// Sets the opt-in choice (persisted).
+  @override
   Future<void> setOptIn(bool value) async {
     final engine = await _ready;
     await engine?.setOptIn(value);
   }
 
+  @override
   Future<void> download(DownloadRequest request) async {
     final engine = await _ready;
     if (engine == null) {
@@ -211,19 +269,28 @@ class MobileDownloadManager extends Notifier<DownloadState> {
     await engine.enqueue(request);
   }
 
+  @override
   Future<void> cancel(String videoId) async {
     await (await _ready)?.cancel(videoId);
   }
 
   /// Re-queues a failed or cancelled download.
+  @override
   Future<void> retry(String videoId) async {
     await (await _ready)?.retry(videoId);
   }
 
   /// Deletes the saved file and its index entry.
+  @override
   Future<void> remove(String videoId) async {
     await (await _ready)?.delete(videoId);
   }
 
+  @override
   void clearFinished() => _engine?.clearFinished();
+
+  @override
+  Future<void> reload() async {
+    await (await _ready)?.load();
+  }
 }

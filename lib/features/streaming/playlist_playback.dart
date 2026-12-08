@@ -58,7 +58,7 @@ Future<void> playPlaylistEntries(
   final resolver = ref.read(streamResolverProvider);
   final session = ref.read(queueSessionProvider.notifier);
   final notice = ref.read(playbackNoticeProvider.notifier);
-  final downloads = ref.read(downloadManagerProvider);
+  final downloads = ref.read(activeDownloadStateProvider);
   final token = session.begin();
 
   MediaItem? first;

@@ -30,7 +30,6 @@ import '../../identify/data/identify_flow.dart';
 import '../../identify/data/identify_providers.dart';
 import '../../identify/domain/recognizer.dart';
 import '../../connect/data/connect_providers.dart';
-import '../../connect/domain/connect_client_controller.dart';
 
 /// M8f local search + M2 online discovery â€” unified hybrid screen.
 ///
@@ -563,7 +562,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   Widget _buildOnlineSection() {
-    final downloads = ref.watch(downloadManagerProvider);
+    final downloads = ref.watch(activeDownloadStateProvider);
     return _online.when(
       loading: () => const SliverFillRemaining(
         hasScrollBody: false,

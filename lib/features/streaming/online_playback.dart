@@ -91,7 +91,7 @@ Future<void> playOnlineVideo(
     videoId,
     hint: hint,
     downloaded: ref
-        .read(downloadManagerProvider)
+        .read(activeDownloadStateProvider)
         .trackFor(normalizeVideoId(videoId)),
   );
 

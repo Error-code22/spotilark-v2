@@ -17,6 +17,7 @@ import '../../library/presentation/widgets/album_art.dart';
 import '../data/download_models.dart';
 import '../data/download_playback.dart';
 import '../data/download_providers.dart';
+import 'download_opt_in_dialog.dart';
 
 class DownloadsScreen extends ConsumerWidget {
   const DownloadsScreen({super.key});
@@ -28,40 +29,18 @@ class DownloadsScreen extends ConsumerWidget {
     final accent = palette?.accent ?? theme.colorScheme.primary;
     final isMobile = Platform.isAndroid;
 
-    // Watch the correct provider for the platform.
-    final state = isMobile
-        ? ref.watch(mobileDownloadManagerProvider)
-        : ref.watch(downloadManagerProvider);
-    final notifier = isMobile
-        ? ref.read(mobileDownloadManagerProvider.notifier)
-        : ref.read(downloadManagerProvider.notifier);
+    // The platform's real manager — never the desktop yt-dlp engine on Android.
+    final state = ref.watch(activeDownloadStateProvider);
+    final manager = ref.read(activeDownloadManagerProvider);
 
     final saved = state.tracks.values.toList()
       ..sort((a, b) => b.downloadedAt.compareTo(a.downloadedAt));
     final active = state.activeJobs;
     final finished = state.finishedJobs;
 
-    // Helper to call clearFinished on either manager type.
-    void clearFinished() {
-      if (isMobile) {
-        (notifier as MobileDownloadManager).clearFinished();
-      } else {
-        (notifier as DownloadManager).clearFinished();
-      }
-    }
-
     // Reloads the on-disk index. Pull-to-refresh is awkward with a mouse on
     // desktop, so the same action also lives in the app bar.
-    Future<void> refresh() async {
-      final fresh = isMobile
-          ? ref.read(mobileDownloadManagerProvider.notifier)
-          : ref.read(downloadManagerProvider.notifier);
-      if (isMobile) {
-        await (fresh as MobileDownloadManager).engine?.load();
-      } else {
-        await (fresh as DownloadManager).engine?.load();
-      }
-    }
+    Future<void> refresh() => manager.reload();
 
     return Scaffold(
       appBar: AppBar(
@@ -81,7 +60,7 @@ class DownloadsScreen extends ConsumerWidget {
             IconButton(
               tooltip: 'Clear finished',
               icon: const Icon(Icons.clear_all),
-              onPressed: clearFinished,
+              onPressed: manager.clearFinished,
             ),
         ],
       ),
@@ -120,17 +99,17 @@ class DownloadsScreen extends ConsumerWidget {
           // Mobile opt-in gate.
           if (isMobile) ...[
             const Divider(),
-            _MobileOptInGate(notifier: notifier as MobileDownloadManager),
+            _MobileOptInGate(manager: manager),
           ],
           if (active.isNotEmpty) ...[
             const Divider(),
             const _Section('Downloading'),
-            for (final job in active) _ActiveJobTile(job: job, notifier: notifier),
+            for (final job in active) _ActiveJobTile(job: job, manager: manager),
           ],
           if (finished.isNotEmpty) ...[
             const Divider(),
             const _Section('Finished'),
-            for (final job in finished) _FinishedJobTile(job: job, notifier: notifier),
+            for (final job in finished) _FinishedJobTile(job: job, manager: manager),
           ],
           if (saved.isNotEmpty) ...[
             const Divider(),
@@ -158,66 +137,60 @@ class DownloadsScreen extends ConsumerWidget {
 }
 
 /// Shows the one-time opt-in dialog for mobile YouTube downloads.
-class _MobileOptInGate extends ConsumerWidget {
-  const _MobileOptInGate({required this.notifier});
+class _MobileOptInGate extends StatefulWidget {
+  const _MobileOptInGate({required this.manager});
 
-  final MobileDownloadManager notifier;
+  final ActiveDownloadManager manager;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return FutureBuilder<bool>(
-      future: notifier.hasOptIn,
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) {
-          return const Padding(
-            padding: EdgeInsets.all(16),
-            child: Center(child: CircularProgressIndicator()),
-          );
-        }
-        final optedIn = snapshot.data!;
-        if (optedIn) return const SizedBox.shrink();
+  State<_MobileOptInGate> createState() => _MobileOptInGateState();
+}
 
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-          child: FilledButton.tonalIcon(
-            icon: const Icon(Icons.cloud_download_outlined),
-            label: const Text('Enable YouTube audio downloads'),
-            onPressed: () => _showOptInDialog(context),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-            ),
-          ),
-        );
-      },
-    );
+class _MobileOptInGateState extends State<_MobileOptInGate> {
+  bool? _optedIn;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
   }
 
-  Future<void> _showOptInDialog(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Download YouTube audio?'),
-        content: const Text(
-          'Downloading YouTube audio may violate YouTube\'s Terms of Service. '
-          'Spotilark doesn\'t host anything; files stay on your device. '
-          'Continue?',
+  Future<void> _load() async {
+    final value = await widget.manager.hasOptIn;
+    if (!mounted) return;
+    setState(() => _optedIn = value);
+  }
+
+  Future<void> _enable() async {
+    final confirmed = await showYouTubeDownloadOptInDialog(context);
+    if (!confirmed) return;
+    await widget.manager.setOptIn(true);
+    if (!mounted) return;
+    setState(() => _optedIn = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final optedIn = _optedIn;
+    if (optedIn == null) {
+      return const Padding(
+        padding: EdgeInsets.all(16),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (optedIn) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: FilledButton.tonalIcon(
+        icon: const Icon(Icons.cloud_download_outlined),
+        label: const Text('Enable YouTube audio downloads'),
+        onPressed: _enable,
+        style: FilledButton.styleFrom(
+          minimumSize: const Size.fromHeight(48),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Not now'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Enable downloads'),
-          ),
-        ],
       ),
     );
-    if (confirmed == true) {
-      await notifier.setOptIn(true);
-      // Trigger rebuild by invalidating the provider (handled by state change).
-    }
   }
 }
 
@@ -242,10 +215,10 @@ class _Section extends StatelessWidget {
 }
 
 class _ActiveJobTile extends ConsumerWidget {
-  const _ActiveJobTile({required this.job, required this.notifier});
+  const _ActiveJobTile({required this.job, required this.manager});
 
   final DownloadJob job;
-  final dynamic notifier; // DownloadManager or MobileDownloadManager
+  final ActiveDownloadManager manager;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -274,17 +247,17 @@ class _ActiveJobTile extends ConsumerWidget {
       trailing: IconButton(
         tooltip: 'Cancel download',
         icon: const Icon(Icons.close),
-        onPressed: () => notifier.cancel(job.request.videoId),
+        onPressed: () => manager.cancel(job.request.videoId),
       ),
     );
   }
 }
 
 class _FinishedJobTile extends ConsumerWidget {
-  const _FinishedJobTile({required this.job, required this.notifier});
+  const _FinishedJobTile({required this.job, required this.manager});
 
   final DownloadJob job;
-  final dynamic notifier; // DownloadManager or MobileDownloadManager
+  final ActiveDownloadManager manager;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -319,7 +292,7 @@ class _FinishedJobTile extends ConsumerWidget {
           ? IconButton(
               tooltip: 'Retry download',
               icon: const Icon(Icons.refresh),
-              onPressed: () => notifier.retry(job.request.videoId),
+              onPressed: () => manager.retry(job.request.videoId),
             )
           : null,
     );
@@ -393,6 +366,6 @@ class _SavedTrackTile extends ConsumerWidget {
       ),
     );
     if (confirmed != true) return;
-    await ref.read(downloadManagerProvider.notifier).remove(track.videoId);
+    await ref.read(activeDownloadManagerProvider).remove(track.videoId);
   }
 }
