@@ -137,16 +137,16 @@ class _MarqueeTextState extends State<_MarqueeText>
   }
 }
 
-/// Bottom mini player, 80px tall, always visible above the navigation.
+/// Bottom mini player, 52px tall, always visible above the navigation.
 class MiniPlayer extends ConsumerWidget {
   const MiniPlayer({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return const SizedBox(
-      height: 80,
-      child: _MiniPlayerContent(),
-    );
+    return _MiniPlayerContent();
+
+
+
   }
 }
 
@@ -160,26 +160,10 @@ class _MiniPlayerContent extends ConsumerWidget {
     final isDesktop =
         Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
-    final larkExt = theme.extension<LarkThemeExtension>();
-    final defaultBg = larkExt?.miniPlayerBg ?? theme.cardColor;
-
-    final Color bgColor;
-    if (isDesktop) {
-      final dominantColor = ref.watch(dominantColorProvider);
-      final base = dominantColor != null
-          ? Color.lerp(dominantColor, defaultBg, 0.4) ?? defaultBg
-          : defaultBg;
-      final hsl = HSLColor.fromColor(base);
-      bgColor = hsl.withLightness(
-        theme.brightness == Brightness.dark
-            ? hsl.lightness.clamp(0.0, 0.38).toDouble()
-            : hsl.lightness.clamp(0.6, 1.0).toDouble(),
-      ).toColor();
-    } else {
-      bgColor = theme.brightness == Brightness.dark
-          ? const Color(0xFF1E1E1E)
-          : Colors.white;
-    }
+    // Pill background — distinct from app background so it's always visible.
+    final Color bgColor = theme.brightness == Brightness.dark
+        ? const Color(0xFF1A1A1A)
+        : const Color(0xFFF5F5F5);
 
     final debounce = _DebounceTimer();
     final isDark = theme.brightness == Brightness.dark;
