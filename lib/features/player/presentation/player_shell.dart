@@ -460,7 +460,9 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                 ),
               ),
 
-              if (item != null) ...[
+              // ── full-player background (decorative, never takes input) ─
+              // Only rendered when a track is playing.
+              if (mediaItem != null) ...[
                 // ── full-player background (decorative, never takes input) ─
                 IgnorePointer(
                   child: Opacity(
@@ -523,40 +525,44 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                 // background, transparent to input. The inline lyric line
                 // below is wrapped in its own GestureDetector so taps pass
                 // through the morph layer to it.
-                IgnorePointer(
-                  child: _MorphLayer(
-                    screen: screen,
-                    t: t,
-                    p: pc,
-                    bottomInset: bottomInset,
-                    item: item,
-                    coverRect: _coverRect(screen, t, p, bottomInset),
-                    detailCover: _fullCover(screen),
+                // Only rendered when a track is playing.
+                if (mediaItem != null)
+                  IgnorePointer(
+                    child: _MorphLayer(
+                      screen: screen,
+                      t: t,
+                      p: pc,
+                      bottomInset: bottomInset,
+                      item: mediaItem!,
+                      coverRect: _coverRect(screen, t, p, bottomInset),
+                      detailCover: _fullCover(screen),
+                    ),
                   ),
-                ),
 
                 // ── full-player controls (late chrome, fades in 0.35→0.75) ─
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: bottomInset + 48,
-                  child: IgnorePointer(
-                    ignoring: t < 0.5,
-                    child: Opacity(
-                      opacity: ((t - 0.35) / 0.4).clamp(0.0, 1.0),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 32),
-                            child: const _SeekBarBlock(),
-                          ),
-                          const SizedBox(height: 24),
-                          FullControls(
-                            isPlaying: isPlaying,
-                            isFavorite: currentTrack?.isFavorite ?? false,
-                            onPlayPause: _togglePlayPause,
-                            onNext: () =>
+                // Only rendered when a track is playing.
+                if (mediaItem != null)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: bottomInset + 48,
+                    child: IgnorePointer(
+                      ignoring: t < 0.5,
+                      child: Opacity(
+                        opacity: ((t - 0.35) / 0.4).clamp(0.0, 1.0),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 32),
+                              child: const _SeekBarBlock(),
+                            ),
+                            const SizedBox(height: 24),
+                            FullControls(
+                              isPlaying: isPlaying,
+                              isFavorite: currentTrack?.isFavorite ?? false,
+                              onPlayPause: _togglePlayPause,
+                              onNext: () =>
                                 ref.read(audioHandlerProvider).skipToNext(),
                             onPrevious: () =>
                                 ref.read(audioHandlerProvider).skipToPrevious(),
@@ -709,7 +715,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                           color: theme.colorScheme.surface,
                           child: SafeArea(
                             child: _LandscapePlayer(
-                              item: item,
+                              item: mediaItem!,
                               isPlaying: isPlaying,
                               isFavorite: currentTrack?.isFavorite ?? false,
                               speed: speed,
@@ -797,7 +803,6 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                     ),
                   ),
                 ],
-
                 // ── queue panel (top-anchored sub-page) ─────────────────────
                 // Fills 84.4% of the view from 15.6%h down — dump
                 // `13_player_queue`; the compact header above it carries
@@ -816,7 +821,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                           CurvedAnimation(parent: _queue, curve: _panelCurve),
                         ),
                     child: QueuePanel(
-                      currentId: item.id,
+                      currentId: mediaItem!.id,
                       onSelect: (index) =>
                           ref.read(audioHandlerProvider).skipToQueueItem(index),
                       onDismiss: () => _queue.reverse(),
@@ -839,7 +844,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                           CurvedAnimation(parent: _lyrics, curve: _panelCurve),
                         ),
                     child: LyricsPage(
-                      itemId: item.id,
+                      itemId: mediaItem!.id,
                       onDismiss: () => _lyrics.reverse(),
                     ),
                   ),
