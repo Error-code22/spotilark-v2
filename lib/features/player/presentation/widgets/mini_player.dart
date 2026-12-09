@@ -189,6 +189,21 @@ class _MiniPlayerContent extends ConsumerWidget {
     }
 
     final debounce = _DebounceTimer();
+    final isDark = theme.brightness == Brightness.dark;
+
+    // Skeleton state — no track loaded. Show shimmer placeholders instead of
+    // real content; the bar stays visible either way.
+    final item = ref.watch(mediaItemProvider).value;
+    if (item == null) {
+      if (isDesktop) {
+        return _DesktopSkeleton(theme: theme);
+      }
+      return _MobileSkeleton(
+        theme: theme,
+        base: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFE0E0E0),
+        highlight: isDark ? const Color(0xFF3A3A3A) : const Color(0xFFF0F0F0),
+      );
+    }
 
     Future<void> _openNowPlaying() async {
       if (!debounce.canFire()) return;
@@ -464,6 +479,211 @@ class _MiniPlayerContent extends ConsumerWidget {
     );
   }
 }
+
+// ─── DESKTOP SKELETON ────────────────────────────────────────────────────
+  Widget _DesktopSkeleton({required ThemeData theme}) {
+    final isDark = theme.brightness == Brightness.dark;
+    final base = isDark ? const Color(0xFF2A2A2A) : const Color(0xFFE0E0E0);
+    final highlight =
+        isDark ? const Color(0xFF3A3A3A) : const Color(0xFFF0F0F0);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 260,
+            child: Row(
+              children: [
+                _ShimmerBox(
+                  size: 48,
+                  radius: 10,
+                  base: base,
+                  highlight: highlight,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _ShimmerLine(
+                        widthFraction: 0.72,
+                        height: 18,
+                        base: base,
+                        highlight: highlight,
+                      ),
+                      const SizedBox(height: 6),
+                      _ShimmerLine(
+                        widthFraction: 0.55,
+                        height: 14,
+                        base: base,
+                        highlight: highlight,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _ShimmerBox(
+                      size: 44,
+                      radius: 22,
+                      base: base,
+                      highlight: highlight,
+                    ),
+                    const SizedBox(height: 8),
+                    _ShimmerLine(
+                      widthFraction: 1.0,
+                      height: 3,
+                      base: base,
+                      highlight: highlight,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _ShimmerBox(
+                size: 28,
+                radius: 14,
+                base: base,
+                highlight: highlight,
+              ),
+              const SizedBox(width: 8),
+              _ShimmerBox(
+                size: 28,
+                radius: 14,
+                base: base,
+                highlight: highlight,
+              ),
+              const SizedBox(width: 8),
+              _ShimmerBox(
+                size: 28,
+                radius: 14,
+                base: base,
+                highlight: highlight,
+              ),
+            ],
+          ),
+          const SizedBox(width: 4),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _ShimmerBox(
+                size: 28,
+                radius: 14,
+                base: base,
+                highlight: highlight,
+              ),
+              const SizedBox(height: 6),
+              _ShimmerLine(
+                widthFraction: 1.0,
+                height: 3,
+                base: base,
+                highlight: highlight,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─── MOBILE SKELETON ─────────────────────────────────────────────────────
+  Widget _MobileSkeleton({
+    required ThemeData theme,
+    required Color base,
+    required Color highlight,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 56, right: 4),
+            child: _ShimmerLine(
+              widthFraction: 1.0,
+              height: 3,
+              base: base,
+              highlight: highlight,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    _ShimmerBox(
+                      size: 48,
+                      radius: 10,
+                      base: base,
+                      highlight: highlight,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _ShimmerLine(
+                            widthFraction: 0.72,
+                            height: 18,
+                            base: base,
+                            highlight: highlight,
+                          ),
+                          const SizedBox(height: 6),
+                          _ShimmerLine(
+                            widthFraction: 0.55,
+                            height: 14,
+                            base: base,
+                            highlight: highlight,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _ShimmerBox(
+                    size: 44,
+                    radius: 22,
+                    base: base,
+                    highlight: highlight,
+                  ),
+                  const SizedBox(width: 8),
+                  _ShimmerBox(
+                    size: 36,
+                    radius: 18,
+                    base: base,
+                    highlight: highlight,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
 // ─── TRACK INFO LEFT ────────────────────────────────────────────────────────
 class _TrackInfoLeft extends ConsumerWidget {
@@ -986,3 +1206,179 @@ class _NowPlayingPlaceholder extends StatelessWidget {
 
 /// Placeholder provider for dominant color on desktop mini player.
 final dominantColorProvider = Provider<Color?>((ref) => null);
+
+/// Shimmer box — animated placeholder box for skeleton state.
+class _ShimmerBox extends StatefulWidget {
+  final double size;
+  final double radius;
+  final Color base;
+  final Color highlight;
+
+  const _ShimmerBox({
+    required this.size,
+    required this.radius,
+    required this.base,
+    required this.highlight,
+  });
+
+  @override
+  State<_ShimmerBox> createState() => _ShimmerBoxState();
+}
+
+class _ShimmerBoxState extends State<_ShimmerBox>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 1, milliseconds: 500),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final value = _controller.value;
+        return CustomPaint(
+          size: Size(widget.size, widget.size),
+          painter: _ShimmerPainter(
+            progress: value,
+            base: widget.base,
+            highlight: widget.highlight,
+            radius: widget.radius,
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Shimmer line — animated placeholder line for skeleton text/progress.
+class _ShimmerLine extends StatefulWidget {
+  final double widthFraction;
+  final double height;
+  final Color base;
+  final Color highlight;
+
+  const _ShimmerLine({
+    required this.widthFraction,
+    required this.height,
+    required this.base,
+    required this.highlight,
+  });
+
+  @override
+  State<_ShimmerLine> createState() => _ShimmerLineState();
+}
+
+class _ShimmerLineState extends State<_ShimmerLine>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 1, milliseconds: 500),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth * widget.widthFraction;
+        return AnimatedBuilder(
+          animation: _controller,
+          builder: (context, child) {
+            final value = _controller.value;
+            return CustomPaint(
+              size: Size(width, widget.height),
+              painter: _ShimmerPainter(
+                progress: value,
+                base: widget.base,
+                highlight: widget.highlight,
+                radius: widget.height / 2,
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+/// Paints a sweeping gradient highlight across a base color — the skeleton
+/// shimmer effect.
+class _ShimmerPainter extends CustomPainter {
+  @override
+  bool shouldRepaint(covariant _ShimmerPainter old) =>
+      old.progress != progress;
+  final double progress;
+  final Color base;
+  final Color highlight;
+  final double radius;
+
+  _ShimmerPainter({
+    required this.progress,
+    required this.base,
+    required this.highlight,
+    required this.radius,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Base rect
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(0, 0, size.width, size.height),
+        Radius.circular(radius),
+      ),
+      Paint()..color = base,
+    );
+
+    // Sweeping highlight — a lighter band moving left to right
+    const sweepWidth = 0.4; // 40% of width
+    final center = progress * (1.0 + sweepWidth) - sweepWidth / 2;
+    if (center > -sweepWidth / 2 && center < 1.0 + sweepWidth / 2) {
+      final sweepLeft = (center - sweepWidth / 2) * size.width;
+      final sweepRight = (center + sweepWidth / 2) * size.width;
+      final sweepPaint = Paint()
+        ..shader = LinearGradient(
+          colors: [
+            highlight.withValues(alpha: 0.0),
+            highlight,
+            highlight.withValues(alpha: 0.0),
+          ],
+          stops: const [0.0, 0.5, 1.0],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+        ).createShader(Rect.fromLTWH(sweepLeft, 0, sweepRight - sweepLeft, size.height));
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(sweepLeft, 0, sweepRight - sweepLeft, size.height),
+          Radius.circular(radius),
+        ),
+        sweepPaint,
+      );
+    }
+  }
+}

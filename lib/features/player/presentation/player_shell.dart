@@ -43,7 +43,7 @@ class PlayerShell extends ConsumerStatefulWidget {
   final Widget child;
 
   /// Lark minibar content-row height (dp), excluding the bottom safe inset.
-  static const double miniBarHeight = 64;
+  static const double miniBarHeight = 80;
 
   @override
   ConsumerState<PlayerShell> createState() => _PlayerShellState();
@@ -1225,6 +1225,11 @@ class _MorphLayer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final playing = ref.watch(isPlayingProvider);
+
+    // When collapsed (t == 0), MiniPlayer owns the minibar. Only render the
+    // morph layer while expanding or expanded — otherwise cover + title render
+    // twice (once in MiniPlayer, once here).
+    if (t <= 0.0) return const SizedBox.shrink();
 
     // The shell only sees the MediaItem, never the DB row: the album id is
     // carried on the queue item's extras by _toMediaItem.
