@@ -1467,3 +1467,4 @@ Duration _effectiveDuration(WidgetRef ref, MediaItem? item) {
   if (live != null && live > Duration.zero) return live;
   return item?.duration ?? Duration.zero;
 }
+
