@@ -162,7 +162,7 @@ class _MiniPlayerContent extends ConsumerWidget {
 
     // Pill background — distinct from app background so it's always visible.
     final Color bgColor = theme.brightness == Brightness.dark
-        ? const Color(0xFF1A1A1A)
+        ? const Color(0xFF2A2A2A)   // clearly lighter than app bg (0xFF121212)
         : const Color(0xFFF5F5F5);
 
     final debounce = _DebounceTimer();
