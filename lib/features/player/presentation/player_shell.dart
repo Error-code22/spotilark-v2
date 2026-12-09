@@ -43,7 +43,7 @@ class PlayerShell extends ConsumerStatefulWidget {
   final Widget child;
 
   /// Lark minibar content-row height (dp), excluding the bottom safe inset.
-  static const double miniBarHeight = 80;
+  static const double miniBarHeight = 52;
 
   @override
   ConsumerState<PlayerShell> createState() => _PlayerShellState();
