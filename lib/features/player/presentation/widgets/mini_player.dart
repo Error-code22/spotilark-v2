@@ -169,17 +169,18 @@ class _MiniPlayerContent extends ConsumerWidget {
     final isDark = theme.brightness == Brightness.dark;
 
     // Skeleton state — no track loaded. Show shimmer placeholders instead of
-    // real content; the bar stays visible either way.
+    // real content; the pill itself stays visible either way.
     final item = ref.watch(mediaItemProvider).value;
     if (item == null) {
-      if (isDesktop) {
-        return _DesktopSkeleton(theme: theme);
-      }
-      return _MobileSkeleton(
-        theme: theme,
-        base: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFE0E0E0),
-        highlight: isDark ? const Color(0xFF3A3A3A) : const Color(0xFFF0F0F0),
-      );
+      final Widget inner = isDesktop
+          ? _DesktopSkeleton(theme: theme)
+          : _MobileSkeleton(
+              theme: theme,
+              base: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFE0E0E0),
+              highlight:
+                  isDark ? const Color(0xFF3A3A3A) : const Color(0xFFF0F0F0),
+            );
+      return _pill(theme: theme, bgColor: bgColor, child: inner);
     }
 
     Future<void> _openNowPlaying() async {
@@ -231,32 +232,47 @@ class _MiniPlayerContent extends ConsumerWidget {
                   handler.skipToNext();
                 }
               },
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: Container(
-              height: 52,
-              margin: const EdgeInsets.symmetric(vertical: 8),
-              decoration: BoxDecoration(
-                color: bgColor,
-                borderRadius: BorderRadius.circular(26),
-                border: Border.all(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.08),
-                  width: 1,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.25),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: isDesktop
-                  ? _buildDesktopLayout(context, theme, ref)
-                  : _buildMobileLayout(context, theme, ref, _openNowPlaying),
+        child: _pill(
+          theme: theme,
+          bgColor: bgColor,
+          child: isDesktop
+              ? _buildDesktopLayout(context, theme, ref)
+              : _buildMobileLayout(context, theme, ref, _openNowPlaying),
+        ),
+      ),
+    );
+  }
+
+  // ─── PILL SHELL ──────────────────────────────────────────────────────────
+  // The rounded bar itself. Shared by the playing state and the skeleton
+  // state so the bar is ALWAYS visible, even with no track loaded.
+  Widget _pill({
+    required ThemeData theme,
+    required Color bgColor,
+    required Widget child,
+  }) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: Container(
+          height: 52,
+          margin: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.14),
+              width: 1,
             ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.35),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
+          child: child,
         ),
       ),
     );
