@@ -176,9 +176,9 @@ class _MiniPlayerContent extends ConsumerWidget {
           ? _DesktopSkeleton(theme: theme)
           : _MobileSkeleton(
               theme: theme,
-              base: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFE0E0E0),
+              base: isDark ? const Color(0xFF3C3C3C) : const Color(0xFFE0E0E0),
               highlight:
-                  isDark ? const Color(0xFF3A3A3A) : const Color(0xFFF0F0F0),
+                  isDark ? const Color(0xFF4E4E4E) : const Color(0xFFF0F0F0),
             );
       return _pill(theme: theme, bgColor: bgColor, child: inner);
     }
@@ -457,9 +457,9 @@ class _MiniPlayerContent extends ConsumerWidget {
 // ─── DESKTOP SKELETON ────────────────────────────────────────────────────
   Widget _DesktopSkeleton({required ThemeData theme}) {
     final isDark = theme.brightness == Brightness.dark;
-    final base = isDark ? const Color(0xFF2A2A2A) : const Color(0xFFE0E0E0);
+    final base = isDark ? const Color(0xFF3C3C3C) : const Color(0xFFE0E0E0);
     final highlight =
-        isDark ? const Color(0xFF3A3A3A) : const Color(0xFFF0F0F0);
+        isDark ? const Color(0xFF4E4E4E) : const Color(0xFFF0F0F0);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
