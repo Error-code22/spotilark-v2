@@ -325,6 +325,11 @@ class LibraryRepository {
   Future<bool> hasVideoPermission() => _scanner.hasVideoPermission();
 
   TracksCompanion _toCompanion(ScannedTrack s) {
+    // MediaStore returns 0 for unknown durations; treat as unknown (null) so the
+    // database can distinguish "unknown" from a real 0 (which never occurs).
+    // The column is non-nullable with default 0 for now; a future migration will
+    // make it nullable. For now we store 0 but the ScannedTrack correctly carries
+    // null for unknown.
     return TracksCompanion(
       id: Value(s.id),
       title: Value(_fallbackTitle(s)),

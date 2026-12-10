@@ -21,8 +21,13 @@ import '../../features/identify/presentation/identify_page.dart';
 import '../../features/identify/presentation/track_detail_page.dart';
 import '../../features/search/presentation/search_screen.dart';
 import '../../features/settings/presentation/about_screen.dart';
+import '../../features/settings/presentation/audio_effects_screen.dart';
+import '../../features/settings/presentation/audio_quality_screen.dart';
 import '../../features/settings/presentation/hidden_files_screen.dart';
+import '../../features/settings/presentation/library_settings_screen.dart';
 import '../../features/settings/presentation/listening_stats_screen.dart';
+import '../../features/settings/presentation/lyrics_settings_screen.dart';
+import '../../features/settings/presentation/playback_settings_screen.dart';
 import '../../features/settings/presentation/removed_songs_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/settings/presentation/ytdlp_screen.dart';
@@ -234,6 +239,36 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: 'duplicates',
             name: 'settings-duplicates',
             builder: (_, _) => const DuplicateFinderScreen(),
+          ),
+          // Playback: speed + sleep timer (persisted via playbackSpeedProvider).
+          GoRoute(
+            path: 'playback',
+            name: 'settings-playback',
+            builder: (_, _) => const PlaybackSettingsScreen(),
+          ),
+          // Audio Effects: EQ, bass boost, virtualizer (bound to eqControllerProvider).
+          GoRoute(
+            path: 'eq',
+            name: 'settings-eq',
+            builder: (_, _) => const AudioEffectsScreen(),
+          ),
+          // Audio Quality: read-only info about streaming/download behaviour.
+          GoRoute(
+            path: 'quality',
+            name: 'settings-quality',
+            builder: (_, _) => const AudioQualityScreen(),
+          ),
+          // Library: scan filter + links to hidden/removed/duplicates/stats + rescan.
+          GoRoute(
+            path: 'library',
+            name: 'settings-library',
+            builder: (_, _) => const LibrarySettingsScreen(),
+          ),
+          // Lyrics: online toggle + source list (no AI/Groq in this build).
+          GoRoute(
+            path: 'lyrics',
+            name: 'settings-lyrics',
+            builder: (_, _) => const LyricsSettingsScreen(),
           ),
           // Desktop tool management (yt-dlp). Android never shows it.
           GoRoute(

@@ -806,7 +806,10 @@ class MainActivity : AudioServiceActivity() {
                         row["artist"] = stringOrNull(cursor, idxArtist)
                         row["album"] = stringOrNull(cursor, idxAlbum)
                         row["albumId"] = longOrNull(cursor, idxAlbumId)
-                        row["durationMs"] = longOrNull(cursor, idxDuration)
+                        // MediaStore reports 0 for unknown durations; treat as null so
+                        // the Dart side can distinguish unknown from a real duration.
+                        val dur = longOrNull(cursor, idxDuration)
+                        row["durationMs"] = if (dur == 0L) null else dur
                         row["trackNumber"] = longOrNull(cursor, idxTrack)?.toInt()
                         row["year"] = longOrNull(cursor, idxYear)?.toInt()
                         row["sizeBytes"] = longOrNull(cursor, idxSize)

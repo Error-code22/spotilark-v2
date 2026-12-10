@@ -530,34 +530,42 @@ class _MiniPlayerContent extends ConsumerWidget {
   }
 
   // ─── MOBILE SKELETON ─────────────────────────────────────────────────────
+  // Height budget (52dp pill):
+  //   vertical padding: 4 + 4 = 8
+  //   progress line:     2
+  //   gap:               2
+  //   content row:      40  (cover 40, title 14 + gap 2 + artist 12 = 28, controls 40)
+  //   Total: 8 + 2 + 2 + 40 = 52
   Widget _MobileSkeleton({
     required ThemeData theme,
     required Color base,
     required Color highlight,
   }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Thin progress line (2dp)
           Padding(
             padding: const EdgeInsets.only(left: 44, right: 4),
             child: _ShimmerLine(
               widthFraction: 1.0,
-              height: 3,
+              height: 2,
               base: base,
               highlight: highlight,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 2),
+          // Content row: cover (40) + title/artist (28) + controls (40)
           Row(
             children: [
               Expanded(
                 child: Row(
                   children: [
                     _ShimmerBox(
-                      size: 48,
-                      radius: 10,
+                      size: 40,
+                      radius: 8,
                       base: base,
                       highlight: highlight,
                     ),
@@ -569,14 +577,14 @@ class _MiniPlayerContent extends ConsumerWidget {
                         children: [
                           _ShimmerLine(
                             widthFraction: 0.72,
-                            height: 18,
+                            height: 14,
                             base: base,
                             highlight: highlight,
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 2),
                           _ShimmerLine(
                             widthFraction: 0.55,
-                            height: 14,
+                            height: 12,
                             base: base,
                             highlight: highlight,
                           ),
@@ -591,12 +599,12 @@ class _MiniPlayerContent extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _ShimmerBox(
-                    size: 44,
-                    radius: 22,
+                    size: 40,
+                    radius: 20,
                     base: base,
                     highlight: highlight,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   _ShimmerBox(
                     size: 36,
                     radius: 18,

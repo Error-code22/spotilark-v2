@@ -17,6 +17,7 @@ import 'tabs/folders_tab.dart';
 import 'tabs/playlists_tab.dart';
 import 'tabs/songs_tab.dart';
 import 'tabs/videos_tab.dart';
+import 'widgets/desktop_sidebar.dart';
 import 'widgets/playlist_dialogs.dart';
 
 /// The six-tab host (Lark's `MainFragment` + `MainHeadView`).
@@ -119,56 +120,83 @@ class _MainScreenState extends ConsumerState<MainScreen> {
         children: [
           Scaffold(
             body: SafeArea(
-              child: Column(
-                children: [
-                  if (selecting)
-                    _SelectionHead(
-                      count: selection.length,
-                      onClose: () =>
-                          ref.read(selectionProvider.notifier).clear(),
-                      onSelectAll: () {
-                        final tracks =
-                            ref.read(sortedTracksProvider).value ?? const [];
-                        final ids = <int>[];
-                        for (final t in tracks.whereType<Track>()) {
-                          ids.add(t.id);
-                        }
-                        ref
-                            .read(selectionProvider.notifier)
-                            .replaceAll(ids);
-                      },
-                    )
-                  else
-                    _MainHeadView(
-                      onSort: () => showSortSheet(context, _tabs[_index]),
-                      onSearch: () => context.push('/search'),
-                      onConnect: () => context.pushNamed('settings-connect'),
-                      // Lark's playlists tab adds a `+` to the shared head
-                      // (Screen-Spec §3.3) → the §17.2 create dialog.
-                      onAdd: _tabs[_index] == LibraryTab.playlists
-                          ? () => showCreatePlaylistDialog(context)
-                          : null,
-                      // M12 — Memories tab accessible from any library tab.
-                      onMemories: () => context.push('/memories'),
-                    ),
-                  if (!selecting)
-                    _TabStrip(selected: _index, onSelect: _select, tabs: _tabs),
-                  Expanded(
-                    child: PageView(
-                      controller: _pager,
-                      physics: const NeverScrollableScrollPhysics(),
-                      onPageChanged: (i) => setState(() => _index = i),
-                      children: const [
-                        VideosTab(),
-                        SongsTab(),
-                        PlaylistsTab(),
-                        FoldersTab(),
-                        ArtistsTab(),
-                        AlbumsTab(),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  // Desktop-only sidebar: platform gate matters because a
+                  // phone in landscape can exceed 900dp in width and must
+                  // keep the original layout.
+                  final desktopPlatform =
+                      defaultTargetPlatform == TargetPlatform.windows ||
+                      defaultTargetPlatform == TargetPlatform.macOS ||
+                      defaultTargetPlatform == TargetPlatform.linux;
+                  final isDesktop =
+                      desktopPlatform && constraints.maxWidth >= 900;
+                  final content = Column(
+                    children: [
+                      if (selecting)
+                        _SelectionHead(
+                          count: selection.length,
+                          onClose: () =>
+                              ref.read(selectionProvider.notifier).clear(),
+                          onSelectAll: () {
+                            final tracks =
+                                ref.read(sortedTracksProvider).value ?? const [];
+                            final ids = <int>[];
+                            for (final t in tracks.whereType<Track>()) {
+                              ids.add(t.id);
+                            }
+                            ref
+                                .read(selectionProvider.notifier)
+                                .replaceAll(ids);
+                          },
+                        )
+                      else
+                        _MainHeadView(
+                          onSort: () => showSortSheet(context, _tabs[_index]),
+                          onSearch: () => context.push('/search'),
+                          onConnect: () => context.pushNamed('settings-connect'),
+                          // Lark's playlists tab adds a `+` to the shared head
+                          // (Screen-Spec §3.3) → the §17.2 create dialog.
+                          onAdd: _tabs[_index] == LibraryTab.playlists
+                              ? () => showCreatePlaylistDialog(context)
+                              : null,
+                          // M12 — Memories tab accessible from any library tab.
+                          onMemories: () => context.push('/memories'),
+                        ),
+                      if (!selecting)
+                        _TabStrip(selected: _index, onSelect: _select, tabs: _tabs),
+                      Expanded(
+                        child: PageView(
+                          controller: _pager,
+                          physics: const NeverScrollableScrollPhysics(),
+                          onPageChanged: (i) => setState(() => _index = i),
+                          children: const [
+                            VideosTab(),
+                            SongsTab(),
+                            PlaylistsTab(),
+                            FoldersTab(),
+                            ArtistsTab(),
+                            AlbumsTab(),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+
+                  if (isDesktop) {
+                    return Row(
+                      children: [
+                        DesktopSidebar(
+                          selectedIndex: _index,
+                          onSelect: _select,
+                        ),
+                        Expanded(child: content),
                       ],
-                    ),
-                  ),
-                ],
+                    );
+                  }
+
+                  return content;
+                },
               ),
             ),
           ),
