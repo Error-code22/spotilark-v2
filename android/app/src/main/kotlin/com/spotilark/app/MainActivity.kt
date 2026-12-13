@@ -743,6 +743,8 @@ class MainActivity : AudioServiceActivity() {
      * Queries MediaStore for every IS_MUSIC audio file and returns a list of
      * maps. Runs the query on a background thread — a big library (5k+ files)
      * would jank the platform main thread otherwise (PLAN.md §6b risk #5).
+     * Includes conservative folder filtering to hide backup/project folders
+     * that MediaStore mistakenly marks as music.
      */
     private fun scanAudio(result: MethodChannel.Result) {
         if (!hasAudioPermission()) {
@@ -824,9 +826,96 @@ class MainActivity : AudioServiceActivity() {
                     }
                 }
 
+                // ── Conservative folder filtering ─────────────────────────────
+                // Group rows by folder so we can evaluate each folder once.
+                val byFolder = rows.groupBy { it["folderPath"] as? String ?: "" }
+
+                // Cache of folder -> immediate child file names (lowercased).
+                // Only folders that actually hold audio rows are inspected.
+                val folderChildrenCache = mutableMapOf<String, List<String>>()
+
+                fun getFolderChildren(folder: String): List<String> {
+                    return folderChildrenCache.getOrPut(folder) {
+                        try {
+                            File(folder).listFiles()?.map { it.name.lowercase() } ?: emptyList()
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    }
+                }
+
+                // Project/DAW marker extensions. Deliberately NOT generic
+                // archives/databases: a backup phone may keep .zip/.db sidecars
+                // in real music folders too.
+                val markerExts = setOf(
+                    "vlc", "aup", "aup3", "prproj", "veg", "flp", "als", "rpp",
+                    "band", "ptx", "cpr", "logicx", "sesx", "omf", "aaf", "mxr",
+                    "vip", "zvr", "acd", "hea", "mmp", "mus", "npr", "sfk", "sfl",
+                    "drp"
+                )
+
+                // Individual rows that are almost certainly corrupt/project
+                // data: no duration at all and an impossibly small file.
+                val dropRowIds = mutableSetOf<Long>()
+                for (row in rows) {
+                    val dur = row["durationMs"] as? Long
+                    val size = row["sizeBytes"] as? Long
+                    if ((dur == null || dur == 0L) && size != null && size < 64 * 1024) {
+                        (row["id"] as? Long)?.let { dropRowIds.add(it) }
+                    }
+                }
+
+                val dropFolders = mutableSetOf<String>()
+
+                for ((folder, folderRows) in byFolder) {
+                    if (folder.isBlank()) continue
+
+                    // If every row is already suspect, the folder is not music.
+                    if (folderRows.all { row ->
+                            val id = row["id"] as? Long
+                            id != null && id in dropRowIds
+                        }) {
+                        dropFolders.add(folder)
+                        continue
+                    }
+
+                    // DAW/project marker file sitting next to the audio rows.
+                    val hasMarker = getFolderChildren(folder).any { name ->
+                        name.substringAfterLast('.').lowercase() in markerExts
+                    }
+                    if (hasMarker) {
+                        dropFolders.add(folder)
+                        continue
+                    }
+
+                    // Numeric-named folder with exactly one untagged audio row.
+                    // Backup/project folders often look like "12345" with one
+                    // export inside; a real numeric album is multi-track or
+                    // carries artist/album metadata.
+                    val folderName = nameOf(folder)
+                    if (Regex("^\\d{1,8}$").matches(folderName) && folderRows.size == 1) {
+                        val onlyRow = folderRows[0]
+                        val artist = onlyRow["artist"] as? String
+                        val album = onlyRow["album"] as? String
+                        val noUsefulMeta =
+                            (artist.isNullOrBlank() || artist == "<unknown>") &&
+                            (album.isNullOrBlank() || album == "<unknown>")
+                        if (noUsefulMeta) {
+                            dropFolders.add(folder)
+                        }
+                    }
+                }
+
+                // Filter out dropped folders/rows, keep the original sort order.
+                val filteredRows = rows.filter { row ->
+                    val fp = row["folderPath"] as? String ?: ""
+                    val id = row["id"] as? Long
+                    fp !in dropFolders && (id == null || id !in dropRowIds)
+                }
+
                 // Back to the platform main thread — MethodChannel results
                 // must be delivered there.
-                runOnUiThread { result.success(rows) }
+                runOnUiThread { result.success(filteredRows) }
 
             } catch (e: Exception) {
                 runOnUiThread {
