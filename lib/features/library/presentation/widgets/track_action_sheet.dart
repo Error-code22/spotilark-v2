@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/db/app_database.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/format.dart';
+import '../../../connect/data/connect_providers.dart';
+import '../../../connect/presentation/play_local_on_host.dart';
 import '../../../playback/data/playback_providers.dart';
 import '../../data/library_providers.dart';
 import 'album_art.dart';
@@ -127,6 +129,20 @@ class _TrackActionSheetState extends ConsumerState<_TrackActionSheet> {
                 playTrackNow(ref, track);
               },
             ),
+            // Android only: cast local file to PC via Connect (LAN only, no data)
+            if (Platform.isAndroid &&
+                track.folderPath.isNotEmpty &&
+                ref.watch(connectClientProvider).canPlayTrackOnHost)
+              _Action(
+                icon: Icons.computer_outlined,
+                label: 'Play on PC',
+                onTap: () {
+                  final host = hostContext;
+                  final currentTrack = track;
+                  close();
+                  playLocalTrackOnPc(host, ref, currentTrack);
+                },
+              ),
             _Action(
               icon: Icons.playlist_play,
               label: 'Play next',

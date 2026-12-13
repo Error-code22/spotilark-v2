@@ -20,6 +20,7 @@ import '../data/connect_relay.dart';
 import '../data/connect_store.dart';
 import '../data/connect_transport.dart';
 import '../data/lan_connect_transport.dart';
+import '../data/phone_media_server.dart';
 import '../data/playback_handler_connect_bridge.dart';
 import '../data/recognize_service.dart';
 import '../data/relay_connect_transport.dart';
@@ -215,3 +216,13 @@ class ConnectHostNoticeController extends Notifier<ConnectHostNotice?> {
 
   void show(ConnectHostNotice notice) => state = notice;
 }
+
+/// Phone-side HTTP server for serving local files to the PC over LAN.
+///
+/// One instance per app lifetime. Starts lazily on first `serveFile()`.
+/// Stops on dispose (app close or test teardown).
+final phoneMediaServerProvider = Provider<PhoneMediaServer>((ref) {
+  final server = PhoneMediaServer();
+  ref.onDispose(server.stop);
+  return server;
+});
