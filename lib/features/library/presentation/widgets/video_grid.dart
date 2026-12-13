@@ -25,29 +25,41 @@ class VideoGrid extends ConsumerWidget {
     final columns = ref.watch(densityProvider).videoColumns;
     final repository = ref.watch(libraryRepositoryProvider);
 
-    return GridView.builder(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(
-        columns == 1 ? 12 : 8,
-        topPadding,
-        columns == 1 ? 12 : 8,
-        MediaQuery.paddingOf(context).bottom + 16,
-      ),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: columns,
-        // Big = one wide row (16:9), grid cards keep the same ratio.
-        childAspectRatio: columns == 1 ? 2.4 : 0.85,
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
-      ),
-      itemCount: videos.length,
-      itemBuilder: (context, index) {
-        return _VideoCard(
-          video: videos[index],
-          wide: columns == 1,
-          videos: videos,
-          index: index,
-          onStarted: (id) => repository.recordPlay(id).catchError((_) {}),
+    final horizontal = columns == 1 ? 12.0 : 8.0;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Let the card height follow the actual cell width. The flexible
+        // thumbnail absorbs whatever the text block leaves, so no density
+        // can overflow (the old fixed 110dp thumb did at 3 columns).
+        final usable = constraints.maxWidth - horizontal * 2 - 8.0 * (columns - 1);
+        final cellWidth = usable / columns;
+        final extent = columns == 1 ? 140.0 : cellWidth * 0.62 + 68.0;
+
+        return GridView.builder(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            horizontal,
+            topPadding,
+            horizontal,
+            MediaQuery.paddingOf(context).bottom + 16,
+          ),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisExtent: extent,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+          ),
+          itemCount: videos.length,
+          itemBuilder: (context, index) {
+            return _VideoCard(
+              video: videos[index],
+              wide: columns == 1,
+              videos: videos,
+              index: index,
+              onStarted: (id) => repository.recordPlay(id).catchError((_) {}),
+            );
+          },
         );
       },
     );
@@ -72,7 +84,7 @@ class _VideoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final weak = Theme.of(context).extension<SpotilarkPalette>()?.contentWeak;
-    final thumb = VideoThumb(videoId: video.id, height: wide ? 140 : 110);
+    final thumb = VideoThumb(videoId: video.id, width: double.infinity);
 
     final card = Card(
       clipBehavior: Clip.antiAlias,
@@ -95,7 +107,8 @@ class _VideoCard extends StatelessWidget {
               ),
             )
           else ...[
-            thumb,
+            // Flexible thumb absorbs remaining cell height; text block stays at bottom.
+            Expanded(child: thumb),
             Padding(
               padding: const EdgeInsets.all(8),
               child: _VideoMeta(video: video, weak: weak),
