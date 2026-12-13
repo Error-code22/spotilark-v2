@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/db/app_database.dart';
 import '../../../../core/db/library_sort.dart';
 import '../../../../core/utils/format.dart';
+import '../../../playback/data/play_context.dart';
 import '../../../playback/data/playback_providers.dart';
 import '../../data/library_providers.dart';
 import '../../data/selection_providers.dart';
@@ -132,7 +133,12 @@ class SongsTab extends ConsumerWidget {
             playing: playing,
             onTap: selecting
                 ? toggle
-                : () => playTracks(ref, list, startIndex: index),
+                : () => playTracks(
+                    ref,
+                    list,
+                    startIndex: index,
+                    context: const PlayContext(kind: 'songs', title: 'Songs'),
+                  ),
             onLongPress: selecting
                 ? toggle
                 : () => ref.read(selectionProvider.notifier).start(track.id),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -21,6 +22,7 @@ import 'features/connect/domain/connect_models.dart';
 import 'features/library/data/library_providers.dart';
 import 'features/onboarding/data/onboarding_providers.dart';
 import 'features/player/presentation/player_shell.dart';
+import 'features/playback/data/play_context.dart';
 import 'features/playback/data/playback_providers.dart';
 import 'features/settings/data/settings_providers.dart';
 import 'features/streaming/media_extractor.dart';
@@ -31,7 +33,8 @@ import 'features/streaming/yt_extractor_media_extractor.dart';
 
 // Deferred import — only loaded on desktop where yt-dlp/QuickJS are used.
 // This keeps desktop-only code out of the Android compile path.
-import 'features/streaming/yt_dlp_media_extractor.dart' deferred as yt_dlp_media_extractor;
+import 'features/streaming/yt_dlp_media_extractor.dart'
+    deferred as yt_dlp_media_extractor;
 
 /// Holds the process-wide instance lock for as long as the app runs.
 ///
@@ -81,8 +84,9 @@ Future<void> main(List<String> args) async {
     // launch, so do not exit: wait briefly for the old handle to drop, then try
     // again. If it is still held, keep running without a fresh handle — the
     // previous one keeps other processes out.
-    final sameProcess =
-        await SingleInstanceGuard.isHeldByCurrentProcess(lockFile);
+    final sameProcess = await SingleInstanceGuard.isHeldByCurrentProcess(
+      lockFile,
+    );
     if (sameProcess) {
       await Future<void>.delayed(const Duration(milliseconds: 250));
       try {
@@ -140,7 +144,16 @@ Future<void> main(List<String> args) async {
   // (PLAN.md §2.3 — audio_service owns the session; just_audio_background
   // is banned).
   final handler = await initAudioService(
-    onTrackStarted: db.recordPlay,
+    onTrackStarted: (trackId) {
+      // The handler only knows the row id; the screen that started the queue
+      // left its origin in PlayContextHolder. A failed history write must never
+      // break playback, so this is fire-and-forget.
+      unawaited(
+        recordPlayWithContext(db, trackId).catchError((Object error) {
+          debugPrint('Play history write failed: $error');
+        }),
+      );
+    },
     onListened: db.recordListened,
     onResumePosition: db.readResumePosition,
     onProgress: db.saveResumePosition,

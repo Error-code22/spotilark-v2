@@ -11,6 +11,7 @@ import 'package:audio_service/audio_service.dart';
 
 import '../../../core/audio/audio_handler.dart';
 import '../../../core/db/app_database.dart';
+import '../../playback/data/play_context.dart';
 import '../../streaming/online_playback.dart';
 import '../../streaming/online_search.dart';
 import '../../streaming/stream_models.dart';
@@ -20,6 +21,9 @@ import '../domain/connect_models.dart';
 import '../domain/connect_playback_bridge.dart';
 import '../domain/connect_protocol.dart';
 import '../domain/media_access.dart';
+
+/// Origin for plays started by a paired PC rather than on this device.
+const _connectContext = PlayContext(kind: 'connect', title: 'Remote control');
 
 class PlaybackHandlerConnectBridge implements ConnectPlaybackBridge {
   PlaybackHandlerConnectBridge({
@@ -101,6 +105,7 @@ class PlaybackHandlerConnectBridge implements ConnectPlaybackBridge {
       quality: _audioQuality(request.quality),
     );
     await handler.setShuffleMode(AudioServiceShuffleMode.none);
+    PlayContextHolder.set(_connectContext);
     await handler.setQueueAndPlay([item]);
   }
 
@@ -222,6 +227,7 @@ class PlaybackHandlerConnectBridge implements ConnectPlaybackBridge {
     );
 
     await handler.setShuffleMode(AudioServiceShuffleMode.none);
+    PlayContextHolder.set(_connectContext);
     await handler.setQueueAndPlay([item]);
   }
 
@@ -282,6 +288,7 @@ class PlaybackHandlerConnectBridge implements ConnectPlaybackBridge {
       }
 
       await handler.setShuffleMode(AudioServiceShuffleMode.none);
+      PlayContextHolder.set(_connectContext);
       await handler.setQueueAndPlay([item]);
     } on StreamResolutionException catch (e) {
       throw ConnectPlayTrackFailed(
@@ -320,9 +327,9 @@ class PlaybackHandlerConnectBridge implements ConnectPlaybackBridge {
     final headersRaw = trackRef['headers'];
     final headers = <String, String>{};
     if (headersRaw is Map) {
-      headers.addAll(headersRaw.map(
-        (key, value) => MapEntry('$key', '$value'),
-      ));
+      headers.addAll(
+        headersRaw.map((key, value) => MapEntry('$key', '$value')),
+      );
     }
 
     final item = MediaItem(
@@ -342,6 +349,7 @@ class PlaybackHandlerConnectBridge implements ConnectPlaybackBridge {
     );
 
     await handler.setShuffleMode(AudioServiceShuffleMode.none);
+    PlayContextHolder.set(_connectContext);
     await handler.setQueueAndPlay([item]);
   }
 

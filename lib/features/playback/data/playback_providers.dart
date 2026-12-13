@@ -12,6 +12,7 @@ import '../../../core/db/app_settings_store.dart';
 import '../../../core/db/database_provider.dart';
 import '../../../core/platform/system_providers.dart';
 import '../../library/data/library_providers.dart';
+import 'play_context.dart';
 
 /// Builds the URI just_audio opens for a local library row.
 ///
@@ -284,11 +285,16 @@ Future<void> playTracks(
   List<Track> tracks, {
   int startIndex = 0,
   bool shuffle = false,
+  PlayContext? context,
 }) async {
   if (tracks.isEmpty) return;
 
   // An explicit play replaces whatever a progressive playlist filler queued.
   ref.read(queueSessionProvider.notifier).cancel();
+
+  // Remember where this queue came from; onTrackStarted reads it in main().
+  // Null clears a stale origin from an earlier queue (action-sheet plays).
+  PlayContextHolder.set(context);
 
   final handler = ref.read(audioHandlerProvider);
   await handler.setShuffleMode(

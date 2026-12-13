@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../library/data/library_providers.dart';
 import '../../library/presentation/widgets/album_art.dart';
+import '../../playback/data/play_context.dart';
 import '../../playback/data/playback_providers.dart';
 
 /// Offline listening statistics: totals plus the ten most-played tracks.
@@ -128,7 +129,15 @@ class ListeningStatsScreen extends ConsumerWidget {
                               _durationLabel(tracks[i].listenedMs),
                               style: theme.textTheme.bodySmall,
                             ),
-                            onTap: () => playTracks(ref, tracks, startIndex: i),
+                            onTap: () => playTracks(
+                              ref,
+                              tracks,
+                              startIndex: i,
+                              context: const PlayContext(
+                                kind: 'stats',
+                                title: 'Most played',
+                              ),
+                            ),
                           ),
                           if (i != tracks.length - 1)
                             const Divider(height: 1, indent: 72),

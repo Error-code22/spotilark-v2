@@ -18,6 +18,7 @@ import '../../core/platform/system_providers.dart';
 import '../downloads/data/download_models.dart';
 import '../downloads/data/download_providers.dart';
 import '../playback/data/playback_notice.dart';
+import '../playback/data/play_context.dart';
 import '../playback/data/playback_providers.dart';
 import 'online_playback.dart';
 import 'online_search.dart';
@@ -41,6 +42,7 @@ Future<void> playPlaylistEntries(
   List<PlaylistEntry> entries, {
   int startIndex = 0,
   bool shuffle = false,
+  PlayContext? context,
 }) async {
   var playable = entries.where((entry) => entry.isPlayable).toList();
   if (playable.isEmpty) {
@@ -90,6 +92,7 @@ Future<void> playPlaylistEntries(
   if (!session.isCurrent(token)) return;
 
   await handler.setShuffleMode(AudioServiceShuffleMode.none);
+  PlayContextHolder.set(context);
   await handler.setQueueAndPlay([first]);
 
   unawaited(ref.read(notificationPromptProvider).maybeRequest());

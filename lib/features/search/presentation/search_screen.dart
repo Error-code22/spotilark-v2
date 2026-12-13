@@ -14,6 +14,7 @@ import '../../library/presentation/widgets/online_track_action_sheet.dart';
 import '../../library/presentation/widgets/song_tile.dart';
 import '../../library/presentation/widgets/track_action_sheet.dart';
 import '../../downloads/data/download_providers.dart';
+import '../../playback/data/play_context.dart';
 import '../../playback/data/playback_providers.dart';
 import '../../streaming/media_availability.dart';
 import '../../streaming/online_playback.dart';
@@ -157,9 +158,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   Future<void> _playOnline(OnlineTrack track) async {
     if (_query.trim().isNotEmpty) {
-      unawaited(
-        ref.read(searchHistoryProvider.notifier).add(_query.trim()),
-      );
+      unawaited(ref.read(searchHistoryProvider.notifier).add(_query.trim()));
     }
     if (_busyVideoId != null || _resolvingLink) return;
     setState(() => _busyVideoId = track.videoId);
@@ -423,7 +422,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 message:
                     'The library is still loading â€” try again in a moment.',
               ),
-              data: (allTracks) => _buildResults(allTracks, history, historyNotifier),
+              data: (allTracks) =>
+                  _buildResults(allTracks, history, historyNotifier),
             ),
           ),
         ],
@@ -505,7 +505,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   if (_query.trim().isNotEmpty) {
                     unawaited(historyNotifier.add(_query.trim()));
                   }
-                  playTracks(ref, localResults, startIndex: index);
+                  playTracks(
+                    ref,
+                    localResults,
+                    startIndex: index,
+                    context: PlayContext(
+                      kind: 'search',
+                      id: _query.trim(),
+                      title: _query.trim(),
+                    ),
+                  );
                 },
                 onLongPress: () => showTrackActionSheet(context, ref, track),
                 trailing: IconButton(
@@ -700,11 +709,7 @@ class _OnlineTrackTile extends StatelessWidget {
     ].join(' · ');
 
     return ListTile(
-      leading: CoverArt(
-        url: track.thumbnailUrl,
-        size: 40,
-        borderRadius: 8,
-      ),
+      leading: CoverArt(url: track.thumbnailUrl, size: 40, borderRadius: 8),
       title: Text(
         track.title,
         maxLines: 2,
@@ -725,8 +730,7 @@ class _OnlineTrackTile extends StatelessWidget {
                 semanticLabel: 'Available offline',
               ),
             ),
-          if (downloaded)
-            const SizedBox(width: 4),
+          if (downloaded) const SizedBox(width: 4),
           _ytBadge(),
           if (busy)
             const Padding(
@@ -879,10 +883,7 @@ class _IdentifyBody extends ConsumerWidget {
 
     switch (flow.status) {
       case IdentifyStatus.recording:
-        return _RecordingViewCompact(
-          elapsed: flow.elapsed,
-          onCancel: onCancel,
-        );
+        return _RecordingViewCompact(elapsed: flow.elapsed, onCancel: onCancel);
       case IdentifyStatus.sending:
         return _SendingViewCompact(onCancel: onCancel);
       case IdentifyStatus.done:
@@ -1091,10 +1092,10 @@ class _DoneViewCompact extends ConsumerWidget {
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                          ),
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
                         ),
                       ],
                       if (result.score > 0) ...[
@@ -1177,7 +1178,11 @@ class _ErrorViewCompact extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         const SizedBox(height: 8),
-        Icon(Icons.error_outline, size: 48, color: Theme.of(context).colorScheme.error),
+        Icon(
+          Icons.error_outline,
+          size: 48,
+          color: Theme.of(context).colorScheme.error,
+        ),
         const SizedBox(height: 8),
         Text(
           error,

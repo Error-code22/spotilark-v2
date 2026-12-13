@@ -11,6 +11,7 @@ import '../../../core/db/app_database.dart';
 import '../../../core/db/library_sort.dart';
 import '../../../core/platform/system_providers.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../playback/data/play_context.dart';
 import '../../playback/data/playback_providers.dart';
 import '../../streaming/online_playback.dart';
 import '../../streaming/playlist_playback.dart';
@@ -52,6 +53,10 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
   /// global songs-tab selectionProvider owned by MainScreen).
   final Set<int> _selectedEntryIds = {};
 
+  /// Origin written to history for plays started on this screen; refreshed on
+  /// every build (name and cover can change while the screen is open).
+  PlayContext? _playContext;
+
   bool get _selecting => _selectedEntryIds.isNotEmpty;
 
   @override
@@ -83,6 +88,14 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
           );
         }
         final playlist = found;
+
+        // A playlist's origin stays fixed while this screen is open.
+        _playContext = PlayContext(
+          kind: 'playlist',
+          id: '${playlist.id}',
+          title: playlist.name,
+          thumb: playlist.coverPath ?? '',
+        );
 
         final entriesAsync = ref.watch(
           playlistEntriesProvider(widget.playlistId),
@@ -133,7 +146,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                     leading: IconButton(
                       icon: const Icon(Icons.close),
                       tooltip: 'Clear selection',
-                      onPressed: () => setState(() => _selectedEntryIds.clear()),
+                      onPressed: () =>
+                          setState(() => _selectedEntryIds.clear()),
                     ),
                     title: Text(
                       '${_selectedEntryIds.length} selected',
@@ -156,7 +170,9 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                     ),
                     actions: [
                       IconButton(
-                        tooltip: _arranging ? 'Done arranging' : 'Arrange songs',
+                        tooltip: _arranging
+                            ? 'Done arranging'
+                            : 'Arrange songs',
                         icon: Icon(_arranging ? Icons.check : Icons.swap_vert),
                         onPressed: () {
                           setState(() {
@@ -261,11 +277,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                     padding: const EdgeInsets.all(32),
                     child: Column(
                       children: [
-                        Icon(
-                          Icons.queue_music,
-                          size: 48,
-                          color: accent,
-                        ),
+                        Icon(Icons.queue_music, size: 48, color: accent),
                         const SizedBox(height: 16),
                         Text(
                           'No songs in this playlist yet.',
@@ -303,8 +315,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                     density: density,
                     isCurrent: _isCurrent(playingId, entry),
                     playing: playing,
-                    onTap: () =>
-                        unawaited(_play(display, startIndex: index)),
+                    onTap: () => unawaited(_play(display, startIndex: index)),
                     onLongPress: () {
                       // Starting selection exits arrange mode
                       setState(() {
@@ -341,14 +352,15 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
                             onTap: _selecting
                                 ? () => _toggleSelection(display[i].id)
                                 : () =>
-                                    unawaited(_play(display, startIndex: i)),
+                                      unawaited(_play(display, startIndex: i)),
                             onLongPress: _selecting
                                 ? () => _toggleSelection(display[i].id)
                                 : () => _toggleSelection(display[i].id),
                             trailing: _selecting
                                 ? Checkbox(
-                                    value:
-                                        _selectedEntryIds.contains(display[i].id),
+                                    value: _selectedEntryIds.contains(
+                                      display[i].id,
+                                    ),
                                     onChanged: (_) =>
                                         _toggleSelection(display[i].id),
                                   )
@@ -508,6 +520,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
   }) async {
     if (_starting || display.isEmpty) return;
     setState(() => _starting = true);
+    final playContext = _playContext;
     try {
       if (display.any((entry) => entry.isOnline)) {
         await playPlaylistEntries(
@@ -515,13 +528,20 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
           display,
           startIndex: startIndex,
           shuffle: shuffle,
+          context: playContext,
         );
       } else {
         final tracks = display
             .map((entry) => entry.track)
             .whereType<Track>()
             .toList(growable: false);
-        await playTracks(ref, tracks, startIndex: startIndex, shuffle: shuffle);
+        await playTracks(
+          ref,
+          tracks,
+          startIndex: startIndex,
+          shuffle: shuffle,
+          context: playContext,
+        );
       }
     } on StreamResolutionException catch (error) {
       _showMessage(error.message);
@@ -713,7 +733,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     if (added) {
       setState(() => _selectedEntryIds.clear());
       _showMessage(
-          'Added ${localTrackIds.length} song${localTrackIds.length == 1 ? '' : 's'} to the playlist');
+        'Added ${localTrackIds.length} song${localTrackIds.length == 1 ? '' : 's'} to the playlist',
+      );
     }
   }
 
@@ -772,7 +793,8 @@ class _SelectionBottomBar extends ConsumerWidget {
         .whereType<Track>()
         .toList(growable: false);
     final hasLocal = localSelected.isNotEmpty;
-    final singleLocal = localSelected.length == 1 && selectedEntryIds.length == 1;
+    final singleLocal =
+        localSelected.length == 1 && selectedEntryIds.length == 1;
 
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainerHigh,

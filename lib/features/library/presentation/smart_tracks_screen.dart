@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../playback/data/play_context.dart';
 import '../../playback/data/playback_providers.dart';
 import '../data/library_providers.dart';
 import 'widgets/library_states.dart';
@@ -29,6 +30,7 @@ class SmartTracksScreen extends ConsumerWidget {
     final title = kind == SmartTrackList.favorites
         ? 'Liked songs'
         : 'Recently played';
+    final playContext = PlayContext(kind: 'smart', id: kind.name, title: title);
 
     return Scaffold(
       appBar: AppBar(title: Text(title)),
@@ -99,15 +101,23 @@ class SmartTracksScreen extends ConsumerWidget {
                                     foregroundColor: Colors.black,
                                     visualDensity: VisualDensity.compact,
                                   ),
-                                  onPressed: () => playTracks(ref, tracks),
+                                  onPressed: () => playTracks(
+                                    ref,
+                                    tracks,
+                                    context: playContext,
+                                  ),
                                   icon: const Icon(Icons.play_arrow, size: 18),
                                   label: const Text('Play all'),
                                 ),
                                 const SizedBox(width: 8),
                                 IconButton.filledTonal(
                                   visualDensity: VisualDensity.compact,
-                                  onPressed: () =>
-                                      playTracks(ref, tracks, shuffle: true),
+                                  onPressed: () => playTracks(
+                                    ref,
+                                    tracks,
+                                    shuffle: true,
+                                    context: playContext,
+                                  ),
                                   icon: const Icon(Icons.shuffle, size: 18),
                                 ),
                               ],
@@ -129,7 +139,12 @@ class SmartTracksScreen extends ConsumerWidget {
                 density: density,
                 isPlaying: isCurrent,
                 playing: playing,
-                onTap: () => playTracks(ref, tracks, startIndex: index - 1),
+                onTap: () => playTracks(
+                  ref,
+                  tracks,
+                  startIndex: index - 1,
+                  context: playContext,
+                ),
                 onLongPress: () => showTrackActionSheet(context, ref, track),
                 trailing: IconButton(
                   icon: const Icon(Icons.more_vert),

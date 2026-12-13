@@ -4,11 +4,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
+import '../../playback/data/play_context.dart';
 import '../../playback/data/playback_providers.dart';
 import '../data/library_providers.dart';
 import 'widgets/library_states.dart';
 import 'widgets/song_tile.dart';
 import 'widgets/track_action_sheet.dart';
+
+const _continueContext = PlayContext(
+  kind: 'history',
+  title: 'Continue listening',
+);
 
 /// Continue listening â€” the long-form counterpart to Recently played.
 ///
@@ -56,7 +62,8 @@ class ContinueListeningScreen extends ConsumerWidget {
                 return _Header(
                   count: items.length,
                   accent: accent,
-                  onPlayAll: () => playTracks(ref, tracks),
+                  onPlayAll: () =>
+                      playTracks(ref, tracks, context: _continueContext),
                 );
               }
 
@@ -80,7 +87,12 @@ class ContinueListeningScreen extends ConsumerWidget {
                 playing: playing,
                 progress: progress,
                 progressLabel: '${formatTotalDurationMs(remainingMs)} left',
-                onTap: () => playTracks(ref, tracks, startIndex: itemIndex),
+                onTap: () => playTracks(
+                  ref,
+                  tracks,
+                  startIndex: itemIndex,
+                  context: _continueContext,
+                ),
                 onLongPress: () => showTrackActionSheet(context, ref, track),
                 trailing: PopupMenuButton<String>(
                   tooltip: 'Continue options',
@@ -135,7 +147,12 @@ class ContinueListeningScreen extends ConsumerWidget {
       await handler.seek(Duration.zero);
       await handler.play();
     } else {
-      await playTracks(ref, tracks, startIndex: index);
+      await playTracks(
+        ref,
+        tracks,
+        startIndex: index,
+        context: _continueContext,
+      );
     }
   }
 

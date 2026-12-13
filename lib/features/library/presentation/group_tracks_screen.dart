@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../playback/data/play_context.dart';
 import '../../playback/data/playback_providers.dart';
 import '../data/library_providers.dart';
 import 'widgets/album_art.dart';
@@ -26,6 +27,21 @@ class GroupTracksScreen extends ConsumerWidget {
   final GroupQuery query;
   final int? headerAlbumId;
 
+  /// Origin recorded with every play from this screen.
+  PlayContext get _playContext {
+    final group = query;
+    if (group is FolderTracks) {
+      return PlayContext(kind: 'folder', id: group.path, title: title);
+    }
+    if (group is ArtistTracks) {
+      return PlayContext(kind: 'artist', id: group.name, title: title);
+    }
+    if (group is AlbumTracks) {
+      return PlayContext(kind: 'album', id: group.name, title: title);
+    }
+    return PlayContext(kind: 'group', title: title);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tracks = ref.watch(groupTracksProvider(query));
@@ -39,13 +55,21 @@ class GroupTracksScreen extends ConsumerWidget {
           IconButton(
             tooltip: 'Shuffle play',
             icon: const Icon(Icons.shuffle),
-            onPressed: () =>
-                playTracks(ref, tracks.value ?? const [], shuffle: true),
+            onPressed: () => playTracks(
+              ref,
+              tracks.value ?? const [],
+              shuffle: true,
+              context: _playContext,
+            ),
           ),
           IconButton(
             tooltip: 'Play all',
             icon: const Icon(Icons.play_arrow),
-            onPressed: () => playTracks(ref, tracks.value ?? const []),
+            onPressed: () => playTracks(
+              ref,
+              tracks.value ?? const [],
+              context: _playContext,
+            ),
           ),
         ],
       ),
@@ -115,7 +139,12 @@ class GroupTracksScreen extends ConsumerWidget {
                 density: density,
                 isPlaying: isCurrent,
                 playing: playing,
-                onTap: () => playTracks(ref, list, startIndex: index - 1),
+                onTap: () => playTracks(
+                  ref,
+                  list,
+                  startIndex: index - 1,
+                  context: _playContext,
+                ),
                 onLongPress: () => showTrackActionSheet(context, ref, track),
                 trailing: IconButton(
                   icon: const Icon(Icons.more_vert),
