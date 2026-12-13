@@ -609,3 +609,7 @@ Status: implemented behind the "Play on PC" action on Android local tracks.
   EQ hardware controls, desktop empty state), quality (read-only engine facts),
   library (scan filter, rescan, hidden/removed/duplicates/stats links), lyrics
   (online toggle + sources; no AI/Groq in this build).
+- Library round 1 — Playlists tab: the four smart entries are one horizontal
+  chip row (38dp, radius 14); user playlists are a responsive card grid
+  (2-4 columns by width, 18dp radius, 1.5dp outline, 0.93 press scale). Shared
+  `LibraryCard` / `LibraryChip` widgets are ready for the album/artist rounds.

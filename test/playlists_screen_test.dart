@@ -24,6 +24,7 @@ import 'package:spotilark/core/db/library_sort.dart';
 import 'package:spotilark/core/router/app_router.dart';
 import 'package:spotilark/features/library/data/library_providers.dart';
 import 'package:spotilark/features/library/presentation/playlist_detail_screen.dart';
+import 'package:spotilark/features/library/presentation/widgets/library_card.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
 import 'package:spotilark/features/streaming/media_extractor.dart';
 import 'package:spotilark/features/streaming/stream_models.dart';
@@ -308,13 +309,13 @@ void main() {
 
     expect(find.text('Road trip'), findsOneWidget);
     // The two smart lists also show "0 songs"; scope the count to the new
-    // playlist row.
-    final newRow = find.ancestor(
+    // playlist card.
+    final newCard = find.ancestor(
       of: find.text('Road trip'),
-      matching: find.byType(ListTile),
+      matching: find.byType(LibraryCard),
     );
     expect(
-      find.descendant(of: newRow, matching: find.text('0 songs')),
+      find.descendant(of: newCard, matching: find.text('0 songs')),
       findsOneWidget,
     );
 
@@ -359,6 +360,36 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Chill mix'), findsOneWidget);
+    await _closeDb(tester, container);
+  });
+
+  testWidgets('cards and chips fit a 360dp phone in two columns', (
+    tester,
+  ) async {
+    _mockMediaStore(tester);
+    await _seedTracks();
+    await db.createPlaylist('Short');
+    await db.createPlaylist(
+      'A playlist name so long that it can only ever be clipped',
+    );
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final container = await _pumpHost(tester);
+    await _openPlaylistsTab(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(LibraryCard), findsNWidgets(2));
+    expect(find.text('Continue listening'), findsNothing);
+
+    // 360dp - 32dp padding: two ~158dp cards share the first row.
+    final cards = find.byType(LibraryCard);
+    final firstRect = tester.getRect(cards.at(0));
+    final secondRect = tester.getRect(cards.at(1));
+    expect(firstRect.width, greaterThan(140));
+    expect(firstRect.width, lessThan(170));
+    expect(secondRect.top, firstRect.top);
+
     await _closeDb(tester, container);
   });
 

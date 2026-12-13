@@ -7,16 +7,18 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/db/app_database.dart';
 import '../../../../core/platform/system_providers.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/lark_tokens.dart';
 import '../../data/library_providers.dart';
 import '../../data/smart_playlist.dart';
+import '../widgets/library_card.dart';
 import '../widgets/library_states.dart';
 import '../widgets/m3u_import_sheet.dart';
 import '../widgets/playlist_cover.dart';
 import '../widgets/playlist_dialogs.dart';
 
-/// Playlists tab (Lark's `MainPlaylistFragment`, Screen-Spec §3.3): the two
-/// smart lists (Liked songs / Recently played), then user playlists as rows of
-/// cover + title + count. Tap → detail; long-press → cover/rename/delete.
+/// Playlists tab (Lark's `MainPlaylistFragment`, Screen-Spec §3.3): the four
+/// smart filters as chips at the top, then user playlists as a responsive card
+/// grid. Tap → detail; long-press → cover/rename/delete.
 class PlaylistsTab extends ConsumerWidget {
   const PlaylistsTab({super.key});
 
@@ -35,78 +37,78 @@ class PlaylistsTab extends ConsumerWidget {
         final continueCount = ref.watch(continueListeningCountProvider);
         final smartCount = ref.watch(smartPlaylistControllerProvider).length;
 
-        return ListView(
-          padding: EdgeInsets.only(
-            top: 8,
-            bottom: MediaQuery.paddingOf(context).bottom + 16,
-          ),
-          children: [
-            if (continueCount > 0)
-              _SmartRow(
-                icon: Icons.play_circle_outline,
-                title: 'Continue listening',
-                count: continueCount,
-                noun: 'item',
-                accent: accent,
-                onTap: () => context.pushNamed('continue'),
+        return CustomScrollView(
+          slivers: [
+            // Top smart-filter chips row.
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  LarkTokens.pagePadding,
+                  8,
+                  LarkTokens.pagePadding,
+                  12,
+                ),
+                child: _SmartChips(
+                  continueCount: continueCount,
+                  likedCount: likedCount,
+                  recentCount: recentCount,
+                  smartCount: smartCount,
+                ),
               ),
-            _SmartRow(
-              icon: Icons.favorite,
-              title: 'Liked songs',
-              count: likedCount,
-              accent: accent,
-              onTap: () => context.pushNamed('favorites'),
             ),
-            _SmartRow(
-              icon: Icons.history,
-              title: 'Recently played',
-              count: recentCount,
-              accent: accent,
-              onTap: () => context.pushNamed('recent'),
+            // User playlists grid (or empty state).
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: LarkTokens.pagePadding,
+                ),
+                child: _PlaylistsGrid(
+                  playlists: list,
+                  onOpen: _open,
+                  onLongPress: _showRowSheet,
+                ),
+              ),
             ),
-            _SmartRow(
-              icon: Icons.filter_list,
-              title: 'Smart playlists',
-              count: smartCount,
-              noun: 'playlist',
-              accent: accent,
-              onTap: () => context.pushNamed('smartPlaylists'),
-            ),
-            const Divider(height: 12),
+            // Divider before empty-state message / desktop import row.
+            const SliverToBoxAdapter(child: Divider(height: 12)),
+            // Empty state or nothing (grid already rendered above).
             if (list.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
-                child: LibraryMessage(
-                  icon: Icons.queue_music,
-                  title: 'No playlists yet',
-                  message: 'Tap + up top, or start one right here.',
-                  buttonLabel: 'New playlist',
-                  onPressed: () => showCreatePlaylistDialog(context),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+                  child: LibraryMessage(
+                    icon: Icons.queue_music,
+                    title: 'No playlists yet',
+                    message: 'Tap + up top, or start one right here.',
+                    buttonLabel: 'New playlist',
+                    onPressed: () => showCreatePlaylistDialog(context),
+                  ),
                 ),
-              )
-            else ...[
-              const SizedBox(height: 4),
-              for (final playlist in list)
-                _PlaylistRow(
-                  playlist: playlist,
-                  onTap: () => _open(context, playlist),
-                  onLongPress: () => _showRowSheet(context, ref, playlist),
-                ),
-            ],
-            // Desktop only: Android's scoped storage does not let the app read
-            // arbitrary .m3u files next to the music, so offering the row there
-            // would promise something the platform refuses.
-            if (_m3uImportSupported) ...[
-              const Divider(height: 24),
-              ListTile(
-                leading: Icon(Icons.playlist_add, color: accent),
-                title: const Text('Import M3U playlist'),
-                subtitle: const Text(
-                  'From .m3u or .m3u8 files in your music folders',
-                ),
-                onTap: () => showM3uImportSheet(context),
               ),
-            ],
+            // Desktop only: Import M3U playlist.
+            if (_m3uImportSupported)
+              SliverToBoxAdapter(
+                child: Column(
+                  children: [
+                    const Divider(height: 24),
+                    ListTile(
+                      leading: Icon(Icons.playlist_add, color: accent),
+                      title: const Text('Import M3U playlist'),
+                      subtitle: const Text(
+                        'From .m3u or .m3u8 files in your music folders',
+                      ),
+                      onTap: () => showM3uImportSheet(context),
+                    ),
+                  ],
+                ),
+              ),
+            // Bottom padding for mini-player / nav bar.
+            SliverPadding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(context).bottom + 16,
+              ),
+              sliver: const SliverToBoxAdapter(child: SizedBox.shrink()),
+            ),
           ],
         );
       },
@@ -189,75 +191,146 @@ class PlaylistsTab extends ConsumerWidget {
   }
 }
 
-class _SmartRow extends StatelessWidget {
-  const _SmartRow({
-    required this.icon,
-    required this.title,
-    required this.count,
-    required this.accent,
-    required this.onTap,
-    this.noun = 'song',
+/// Horizontally scrollable row of smart-filter chips.
+class _SmartChips extends StatelessWidget {
+  const _SmartChips({
+    required this.continueCount,
+    required this.likedCount,
+    required this.recentCount,
+    required this.smartCount,
   });
 
-  final IconData icon;
-  final String title;
-  final int count;
-  final Color accent;
-  final VoidCallback onTap;
-  final String noun;
+  final int continueCount;
+  final int likedCount;
+  final int recentCount;
+  final int smartCount;
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-      leading: Container(
-        width: 48,
-        height: 48,
-        decoration: BoxDecoration(
-          color: accent.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(10),
+    final chips = <Widget>[];
+
+    if (continueCount > 0) {
+      chips.add(
+        LibraryChip(
+          icon: Icons.play_circle_outline,
+          label: 'Continue listening',
+          count: continueCount.toString(),
+          onTap: () => context.pushNamed('continue'),
         ),
-        child: Icon(icon, color: accent),
+      );
+    }
+
+    chips.addAll([
+      LibraryChip(
+        icon: Icons.favorite,
+        label: 'Liked songs',
+        count: likedCount.toString(),
+        onTap: () => context.pushNamed('favorites'),
       ),
-      title: Text(title),
-      subtitle: Text(
-        '$count ${count == 1 ? noun : '${noun}s'}',
-        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-          color: Theme.of(context).extension<SpotilarkPalette>()?.contentWeak,
-        ),
+      LibraryChip(
+        icon: Icons.history,
+        label: 'Recently played',
+        count: recentCount.toString(),
+        onTap: () => context.pushNamed('recent'),
       ),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: onTap,
+      LibraryChip(
+        icon: Icons.filter_list,
+        label: 'Smart playlists',
+        count: smartCount.toString(),
+        onTap: () => context.pushNamed('smartPlaylists'),
+      ),
+    ]);
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      clipBehavior: Clip.none,
+      child: Row(
+        children: [
+          for (int i = 0; i < chips.length; i++) ...[
+            chips[i],
+            if (i != chips.length - 1) const SizedBox(width: 8),
+          ],
+        ],
+      ),
     );
   }
 }
 
-class _PlaylistRow extends StatelessWidget {
-  const _PlaylistRow({
+/// Responsive card grid for user playlists.
+class _PlaylistsGrid extends ConsumerWidget {
+  const _PlaylistsGrid({
+    required this.playlists,
+    required this.onOpen,
+    required this.onLongPress,
+  });
+
+  final List<PlaylistWithCount> playlists;
+  final void Function(BuildContext, PlaylistWithCount) onOpen;
+  final void Function(BuildContext, WidgetRef, PlaylistWithCount) onLongPress;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (playlists.isEmpty) return const SizedBox.shrink();
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final usable = constraints.maxWidth;
+        final columns = (usable / 180).floor().clamp(2, 4);
+        final gap = 12.0;
+        final tileWidth = (usable - gap * (columns - 1)) / columns;
+
+        return Wrap(
+          spacing: gap,
+          runSpacing: 16,
+          children: [
+            for (final playlist in playlists)
+              _PlaylistCard(
+                playlist: playlist,
+                tileWidth: tileWidth,
+                onTap: () => onOpen(context, playlist),
+                onLongPress: () => onLongPress(context, ref, playlist),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Internal card widget that captures the long-press callback with ref.
+class _PlaylistCard extends ConsumerWidget {
+  const _PlaylistCard({
     required this.playlist,
+    required this.tileWidth,
     required this.onTap,
     required this.onLongPress,
   });
 
   final PlaylistWithCount playlist;
+  final double tileWidth;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
   @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-      leading: PlaylistCover(coverPath: playlist.coverPath, size: 48),
-      title: Text(playlist.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        '${playlist.count} ${playlist.count == 1 ? 'song' : 'songs'}',
-        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-          color: Theme.of(context).extension<SpotilarkPalette>()?.contentWeak,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final subtitle =
+        '${playlist.count} ${playlist.count == 1 ? 'song' : 'songs'}';
+
+    return SizedBox(
+      width: tileWidth,
+      child: LibraryCard(
+        cover: PlaylistCover(
+          coverPath: playlist.coverPath,
+          size: tileWidth,
+          // The card clips its own 18dp corners; a square cover bleeds to the
+          // top edge like the video cards.
+          borderRadius: 0,
         ),
+        title: playlist.name,
+        subtitle: subtitle,
+        onTap: onTap,
+        onLongPress: onLongPress,
       ),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: onTap,
-      onLongPress: onLongPress,
     );
   }
 }
