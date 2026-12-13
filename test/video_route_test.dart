@@ -81,6 +81,10 @@ class _FakeEngine implements VideoEngine {
   @override
   Future<void> stop() async {}
   @override
+  Future<void> setExternalAudio(String path) async {}
+  @override
+  Future<void> clearExternalAudio() async {}
+  @override
   void dispose() {
     disposed = true;
     _positionC.close();

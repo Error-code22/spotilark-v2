@@ -57,6 +57,22 @@ abstract interface class VideoEngine {
   /// [Video] widget (letterboxed, no built-in controls — our control layer
   /// is Lark's, not media_kit's). Fakes return a plain box.
   Widget buildSurface();
+
+  /// Attaches an external audio track to the currently playing video.
+  /// Used when the selected video rendition is video-only (DASH) and a
+  /// separate audio stream must be merged. The [path] is a direct URL to
+  /// the audio stream (e.g., a YouTube googlevideo audio URL).
+  ///
+  /// Note: [AudioTrack.uri] cannot carry custom HTTP headers. YouTube
+  /// googlevideo audio URLs normally accept libmpv's default request without
+  /// extra headers; if a future source requires signed audio URLs, this
+  /// limitation would need a different approach (e.g., a local proxy).
+  Future<void> setExternalAudio(String path);
+
+  /// Clears any external audio track, reverting to the video's own audio
+  /// (if muxed) or no audio (if video-only). Call when switching to a
+  /// muxed rendition so a previous external track cannot linger.
+  Future<void> clearExternalAudio();
 }
 
 /// libmpv-backed engine: one [Player] + [VideoController] per screen
@@ -117,6 +133,21 @@ class MpvVideoEngine implements VideoEngine {
     ),
     play: play,
   );
+
+  @override
+  Future<void> setExternalAudio(String path) async {
+    // AudioTrack.uri cannot carry custom HTTP headers. YouTube googlevideo
+    // audio URLs normally accept libmpv's default request without extra
+    // headers; if a future source requires signed audio URLs, this limitation
+    // would need a different approach (e.g., a local proxy).
+    await _player.setAudioTrack(AudioTrack.uri(path));
+  }
+
+  @override
+  Future<void> clearExternalAudio() async {
+    await _player.setAudioTrack(AudioTrack.auto());
+  }
+
   @override
   Future<void> play() => _player.play();
   @override

@@ -320,6 +320,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           play: true,
           headers: video.headers,
         );
+        // Attach external audio if the video rendition is video-only (DASH).
+        if (!video.isMuxed &&
+            resolved.audio != null &&
+            resolved.audio!.url.isNotEmpty) {
+          await _engine.setExternalAudio(resolved.audio!.url);
+        } else {
+          // Muxed video or no separate audio: ensure no stale external track.
+          await _engine.clearExternalAudio();
+        }
         _startAutoPauseTimer();
       } on StreamResolutionException catch (e) {
         setState(() => _error = e.message);
@@ -399,6 +408,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       // Open paused, seek, then play: opening with autoplay would briefly
       // restart from zero before the seek lands.
       await _engine.open(video.url, play: false, headers: video.headers);
+      // Attach external audio if the video rendition is video-only (DASH).
+      if (!video.isMuxed &&
+          resolved.audio != null &&
+          resolved.audio!.url.isNotEmpty) {
+        await _engine.setExternalAudio(resolved.audio!.url);
+      } else {
+        // Muxed video or no separate audio: ensure no stale external track.
+        await _engine.clearExternalAudio();
+      }
       if (resumeAt > Duration.zero) await _engine.seek(resumeAt);
       await _engine.play();
       _pausePosition = resumeAt;
@@ -562,6 +580,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       _sourceResolvedAt = resolved.extraction.fetchedAt;
       _currentPath = video.url;
       await _engine.open(video.url, play: false, headers: video.headers);
+      // Attach external audio if the video rendition is video-only (DASH).
+      if (!video.isMuxed &&
+          resolved.audio != null &&
+          resolved.audio!.url.isNotEmpty) {
+        await _engine.setExternalAudio(resolved.audio!.url);
+      } else {
+        // Muxed video or no separate audio: ensure no stale external track.
+        await _engine.clearExternalAudio();
+      }
       if (resumeAt > Duration.zero) await _engine.seek(resumeAt);
       if (wasPlaying) {
         await _engine.play();

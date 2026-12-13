@@ -55,6 +55,8 @@ class FakeVideoEngine implements VideoEngine {
   final openPlay = <bool>[];
   final openHeaders = <Map<String, String>?>[];
   final calls = <String>[];
+  final setExternalAudioCalls = <String>[];
+  final clearExternalAudioCalls = <int>[];
   bool disposed = false;
 
   // Fields satisfy the interface's state getters directly (a field is a
@@ -151,6 +153,18 @@ class FakeVideoEngine implements VideoEngine {
   Future<void> stop() async => calls.add('stop');
 
   @override
+  Future<void> setExternalAudio(String path) async {
+    calls.add('setExternalAudio:$path');
+    setExternalAudioCalls.add(path);
+  }
+
+  @override
+  Future<void> clearExternalAudio() async {
+    calls.add('clearExternalAudio');
+    clearExternalAudioCalls.add(clearExternalAudioCalls.length + 1);
+  }
+
+  @override
   void dispose() {
     disposed = true;
     _positionC.close();
@@ -200,6 +214,8 @@ MediaExtraction _extraction({
   DateTime? fetchedAt,
   Duration ttl = MediaExtraction.defaultTtl,
   Map<String, String> headers = const <String, String>{},
+  bool isMuxed = true,
+  String? audioUrl,
 }) => MediaExtraction(
   videoId: videoId,
   title: 'Online video',
@@ -209,12 +225,22 @@ MediaExtraction _extraction({
   videoStreams: [
     MediaStream(
       url: url,
-      hasAudio: true,
+      hasAudio: isMuxed,
       hasVideo: true,
       height: 720,
       headers: headers,
     ),
   ],
+  audioStreams: isMuxed
+      ? <MediaStream>[]
+      : [
+          MediaStream(
+            url: audioUrl ?? 'https://example.test/audio.mp4',
+            hasAudio: true,
+            hasVideo: false,
+            headers: headers,
+          ),
+        ],
 );
 
 Future<ProviderContainer> _pumpScreen(
@@ -817,6 +843,73 @@ void main() {
     expect(engine.calls, contains('seek:90000'));
     expect(engine.calls, isNot(contains('play')), reason: 'stay paused');
     expect(engine.playing, isFalse);
+
+    await tester.pump(const Duration(seconds: 5)); // auto-hide timer
+    await tester.pumpWidget(const SizedBox()); // cancels the auto-pause timer
+  });
+
+  testWidgets('video-only resolution sets external audio; muxed clears it', (
+    tester,
+  ) async {
+    final engine = FakeVideoEngine();
+    final handler = FakeAudioHandler();
+
+    // First extraction: video-only (DASH) with separate audio stream.
+    // Second extraction (on quality switch): muxed (hasAudio=true).
+    final extractor = FakeMediaExtractor(
+      (call) => _extraction(
+        url: call == 1
+            ? 'https://example.test/video-only-720.mp4'
+            : 'https://example.test/muxed-480.mp4',
+        isMuxed: call == 1 ? false : true,
+        audioUrl: call == 1
+            ? 'https://example.test/audio-128.mp4'
+            : null,
+        ttl: Duration.zero,
+      ),
+    );
+    await _pumpScreen(
+      tester,
+      engine: engine,
+      handler: handler,
+      videos: const [],
+      onlineVideoId: 'abcdefghijk',
+      resolver: StreamResolver(extractor),
+    );
+    await tester.pump();
+
+    // Initial open: video-only → setExternalAudio called with audio URL.
+    expect(engine.setExternalAudioCalls,
+        ['https://example.test/audio-128.mp4']);
+    expect(engine.clearExternalAudioCalls, isEmpty);
+
+    // Settle for quality switch.
+    engine.duration = const Duration(minutes: 5);
+    engine.position = const Duration(seconds: 90);
+    engine.playing = true;
+    engine.emitDuration(const Duration(minutes: 5));
+    engine.emitPosition(const Duration(seconds: 90));
+    engine.emitPlaying(true);
+    await tester.pump();
+
+    // Quality switch to muxed → clearExternalAudio called, setExternalAudio NOT
+    // called again.
+    await tester.tap(find.byKey(const ValueKey('video-more')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('video-quality')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('video-quality')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('video-quality-p480')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    await tester.pump();
+
+    expect(engine.setExternalAudioCalls.length, 1,
+        reason: 'setExternalAudio not called for muxed rendition');
+    expect(engine.clearExternalAudioCalls.length, 1,
+        reason: 'clearExternalAudio called when switching to muxed');
 
     await tester.pump(const Duration(seconds: 5)); // auto-hide timer
     await tester.pumpWidget(const SizedBox()); // cancels the auto-pause timer
