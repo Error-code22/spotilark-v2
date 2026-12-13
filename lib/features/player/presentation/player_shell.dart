@@ -422,7 +422,6 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
             ? mq.viewPadding.top
             : screen.height * _panelTopRatio;
         // Fullscreen routes hide the minibar/player, not the app content.
-        final item = hidden ? null : mediaItem;
         final contentBottomInset =
             mq.viewPadding.bottom +
             (hidden || mediaItem == null ? 0.0 : PlayerShell.miniBarHeight);
@@ -463,9 +462,8 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
               ),
 
               // ── full-player background (decorative, never takes input) ─
-              // Only rendered when a track is playing.
-              if (mediaItem != null) ...[
-                // ── full-player background (decorative, never takes input) ─
+              // Only rendered when a track is playing AND shell is not hidden.
+              if (!hidden && mediaItem != null) ...[
                 IgnorePointer(
                   child: Opacity(
                     opacity: t.clamp(0.0, 1.0),
@@ -478,74 +476,72 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
               ],
 
               // ── minibar strip: background + right-side button cluster ──
-              // Always visible (shows skeleton state when no track is playing).
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: PlayerShell.miniBarHeight + bottomInset,
-                child: IgnorePointer(
-                  ignoring: t >= 0.5,
-                  child: Opacity(
-                    opacity: (1 - 2 * t).clamp(0.0, 1.0),
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      // Tap empty strip area → expand (Lark top_click_mask).
-                      // Taps on the child buttons are claimed by them first.
-                      onTap: () => _setExpanded(true),
-                      onVerticalDragUpdate: _onDragUpdate,
-                      onVerticalDragEnd: _onDragEnd,
-                      child: Container(
-                        padding: EdgeInsets.only(bottom: bottomInset),
-                        clipBehavior: Clip.antiAlias,
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.surfaceContainer,
-                          // Lark's collapsed bar is a rounded sheet flush
-                          // with the bottom edge — only the top corners are
-                          // visible (device screenshot, session 26).
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(16),
-                          ),
-                          border: Border(
-                            top: BorderSide(
-                              color: theme.colorScheme.onSurface.withValues(
-                                alpha: 0.08,
+              // Hidden when shellHiddenProvider is true (fullscreen video).
+              if (!hidden) ...[
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: PlayerShell.miniBarHeight + bottomInset,
+                  child: IgnorePointer(
+                    ignoring: t >= 0.5,
+                    child: Opacity(
+                      opacity: (1 - 2 * t).clamp(0.0, 1.0),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        // Tap empty strip area → expand (Lark top_click_mask).
+                        // Taps on the child buttons are claimed by them first.
+                        onTap: () => _setExpanded(true),
+                        onVerticalDragUpdate: _onDragUpdate,
+                        onVerticalDragEnd: _onDragEnd,
+                        child: Container(
+                          padding: EdgeInsets.only(bottom: bottomInset),
+                          clipBehavior: Clip.antiAlias,
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surfaceContainer,
+                            // Lark's collapsed bar is a rounded sheet flush
+                            // with the bottom edge — only the top corners are
+                            // visible (device screenshot, session 26).
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(16),
+                            ),
+                            border: Border(
+                              top: BorderSide(
+                                color: theme.colorScheme.onSurface.withValues(
+                                  alpha: 0.08,
+                                ),
                               ),
                             ),
                           ),
+                          child: MiniPlayer(),
                         ),
-                        child: MiniPlayer(),
                       ),
                     ),
                   ),
                 ),
-              ),
+              ],
 
-              if (mediaItem != null) ...[
+              if (!hidden && mediaItem != null) ...[
                 // ── the shared morph elements (cover/title/artist) ─────────
                 // ONE set of widgets lerped between mini → full → thumb rects
                 // (t = expand, p = sub-page open) — painted above the strip
                 // background, transparent to input. The inline lyric line
                 // below is wrapped in its own GestureDetector so taps pass
                 // through the morph layer to it.
-                // Only rendered when a track is playing.
-                if (mediaItem != null)
-                  IgnorePointer(
-                    child: _MorphLayer(
-                      screen: screen,
-                      t: t,
-                      p: pc,
-                      bottomInset: bottomInset,
-                      item: mediaItem!,
-                      coverRect: _coverRect(screen, t, p, bottomInset),
-                      detailCover: _fullCover(screen),
-                    ),
+                IgnorePointer(
+                  child: _MorphLayer(
+                    screen: screen,
+                    t: t,
+                    p: pc,
+                    bottomInset: bottomInset,
+                    item: mediaItem,
+                    coverRect: _coverRect(screen, t, p, bottomInset),
+                    detailCover: _fullCover(screen),
                   ),
+                ),
 
                 // ── full-player controls (late chrome, fades in 0.35→0.75) ─
-                // Only rendered when a track is playing.
-                if (mediaItem != null)
-                  Positioned(
+                Positioned(
                     left: 0,
                     right: 0,
                     bottom: bottomInset + 48,
@@ -718,7 +714,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                           color: theme.colorScheme.surface,
                           child: SafeArea(
                             child: _LandscapePlayer(
-                              item: mediaItem!,
+                              item: mediaItem,
                               isPlaying: isPlaying,
                               isFavorite: currentTrack?.isFavorite ?? false,
                               speed: speed,
@@ -824,7 +820,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                           CurvedAnimation(parent: _queue, curve: _panelCurve),
                         ),
                     child: QueuePanel(
-                      currentId: mediaItem!.id,
+                      currentId: mediaItem.id,
                       onSelect: (index) =>
                           ref.read(audioHandlerProvider).skipToQueueItem(index),
                       onDismiss: () => _queue.reverse(),
@@ -847,7 +843,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                           CurvedAnimation(parent: _lyrics, curve: _panelCurve),
                         ),
                     child: LyricsPage(
-                      itemId: mediaItem!.id,
+                      itemId: mediaItem.id,
                       onDismiss: () => _lyrics.reverse(),
                     ),
                   ),

@@ -19,6 +19,7 @@ import 'package:spotilark/features/player/presentation/widgets/eq_panel.dart';
 import 'package:spotilark/features/player/presentation/widgets/full_controls.dart';
 import 'package:spotilark/features/player/presentation/widgets/lyrics_page.dart';
 import 'package:spotilark/features/player/presentation/widgets/mini_controls.dart';
+import 'package:spotilark/features/player/presentation/widgets/mini_player.dart';
 import 'package:spotilark/features/player/presentation/widgets/queue_panel.dart';
 import 'package:spotilark/features/player/presentation/widgets/waveform_seek_bar.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
@@ -523,6 +524,8 @@ void main() {
 
     expect(find.text('LIBRARY CONTENT'), findsOneWidget);
     expect(find.byType(MiniControls), findsNothing);
+    // Minibar strip (MiniPlayer) must also be absent when hidden.
+    expect(find.byType(MiniPlayer), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }
