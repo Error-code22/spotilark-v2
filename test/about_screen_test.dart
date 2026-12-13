@@ -50,6 +50,43 @@ void main() {
     expect(find.text('Open-source licenses'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('shows What\'s new section with at least one changelog bullet', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        const AppInfo(
+          appName: 'Spotilark',
+          version: '1.1.0',
+          buildNumber: '2',
+          packageName: 'com.spotilark.app',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Scroll to the "What's new" section
+    await tester.scrollUntilVisible(
+      find.text("What's new"),
+      300,
+      scrollable: find.byType(Scrollable),
+    );
+    await tester.pumpAndSettle();
+
+    // Verify the section header and at least one bullet from the latest release
+    expect(find.text("What's new"), findsOneWidget);
+    expect(find.text('v1.1.0'), findsOneWidget);
+    expect(find.text('Dec 2026'), findsOneWidget);
+    // At least one bullet from the 1.1.0 entry should be visible
+    expect(
+      find.text(
+        'Streaming URL cache + search preload — online tracks start faster',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }
 
 /// The About page now tells the logo story, so the licenses row sits below the
