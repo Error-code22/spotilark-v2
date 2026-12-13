@@ -567,3 +567,45 @@ If added later, it would:
 This stays out of v1/v2. It is a **future-only** item; nothing in the current
 build references a remote ffmpeg URL or downloads anything but yt-dlp and
 QuickJS.
+
+
+## 12. Phone -> PC LAN cast (2026-12-13)
+
+**Goal:** play a file that only exists on the phone through the laptop speakers,
+with no internet and no mobile data.
+
+Connect already runs entirely on the LAN: the desktop hosts an HttpServer +
+WebSocket (`ws://<pc-ip>:<port>/connect`) and the phone dials it. The media
+direction was PC -> phone (library streaming / remote control). The protocol
+already accepts client -> host `playTrack` with `trackRef.kind = 'url'`
+(`_playUrlTrack` in `playback_handler_connect_bridge.dart`).
+
+New path:
+1. Phone starts a tiny `dart:io` HttpServer bound to `anyIPv4` (ephemeral
+   port). Only the explicitly requested file is exposed, under a random
+   token path `/p/<token>/<file>`, with `Range` support so seeking works.
+2. The resolved private LAN IPv4 (192.168/10/172.16-31 preferred) forms the
+   URL handed to the PC.
+3. Phone sends `ConnectPlayTrack({kind: 'url', id: <url>, title, artist,
+   durationMs})`; the PC plays it through the normal player.
+
+Rules:
+- LAN only. The UI action is gated on `canPlayTrackOnHost`, which is false on
+  the relay route, so a URL cast can never go through a public server.
+- No new packages; no background service; the server stops with the app.
+- If the router has AP/client isolation, phone <-> PC discovery fails and the
+  USB-cable copy remains the zero-data fallback.
+
+Status: implemented behind the "Play on PC" action on Android local tracks.
+
+## 13. UI pass (2026-12-10 .. 2026-12-13)
+
+- Pill-shaped mini-player is unconditional: 52dp pill inside a 68dp strip,
+  skeleton state included (mobile skeleton fits the 52dp budget exactly).
+- Desktop left sidebar (>=900dp, desktop platforms only): brand row,
+  Home/Playlists/Folders/Upload/Artists/Albums with an accent pill, Queue card.
+  Upload shows a "not available yet" snackbar until the feature exists.
+- Settings grid routes now resolve: playback (speed + sleep timer), eq (real
+  EQ hardware controls, desktop empty state), quality (read-only engine facts),
+  library (scan filter, rescan, hidden/removed/duplicates/stats links), lyrics
+  (online toggle + sources; no AI/Groq in this build).
