@@ -250,6 +250,18 @@ class PlayHistory extends Table {
 
   /// Milliseconds actually heard before the user stopped/skipped (v7+).
   IntColumn get listenedMs => integer().withDefault(const Constant(0))();
+
+  /// Context kind where playback started: playlist / album / artist / folder / search / download / online.
+  TextColumn get ctxKind => text().withDefault(const Constant(''))();
+
+  /// Context identifier (playlist id, album name, artist name, folder path, query, etc.).
+  TextColumn get ctxId => text().withDefault(const Constant(''))();
+
+  /// Human-readable context title for display.
+  TextColumn get ctxTitle => text().withDefault(const Constant(''))();
+
+  /// Thumbnail/artwork URL or path for the context.
+  TextColumn get ctxThumb => text().withDefault(const Constant(''))();
 }
 
 @DriftDatabase(
@@ -281,9 +293,10 @@ class AppDatabase extends _$AppDatabase {
   /// playlist membership into `playlist_entries` (local + YouTube rows) and
   /// records an imported playlist's source URL. v11 adds the `recognitions`
   /// table for Identify history (M11 R5). v12 adds `play_history` for
-  /// Memories ("On this day").
+  /// Memories ("On this day"). v13 adds context columns to play_history
+  /// (ctxKind, ctxId, ctxTitle, ctxThumb) for Stats screen grouping.
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -377,6 +390,17 @@ class AppDatabase extends _$AppDatabase {
           // with an empty history; it fills as they play.
           await m.createTable(playHistory);
           await _createPlayHistoryIndex(m);
+        }
+        if (from < 13) {
+          // M13 — additive: context columns for play_history (Stats screen).
+          // Only an actual v12 database lacks them: a v11-or-older upgrade
+          // creates the table above with today's shape, columns included.
+          if (from >= 12) {
+            await m.addColumn(playHistory, playHistory.ctxKind);
+            await m.addColumn(playHistory, playHistory.ctxId);
+            await m.addColumn(playHistory, playHistory.ctxTitle);
+            await m.addColumn(playHistory, playHistory.ctxThumb);
+          }
         }
       }
     },
@@ -845,7 +869,16 @@ class AppDatabase extends _$AppDatabase {
   /// Called by the playback handler when a track starts (M4 play counting).
   /// v7 also stamps the Recently-played clock in the same statement.
   /// M12: also appends a row to `play_history` for Memories ("On this day").
-  Future<void> recordPlay(int trackId) async {
+  /// M13: accepts optional context (playlist/album/artist/folder/search/download/online)
+  /// for Stats screen grouping. Parameters are optional so the existing tear-off
+  /// in main.dart (`onTrackStarted: db.recordPlay`) still type-checks.
+  Future<void> recordPlay(
+    int trackId, {
+    String ctxKind = '',
+    String ctxId = '',
+    String ctxTitle = '',
+    String ctxThumb = '',
+  }) async {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     await customUpdate(
       'UPDATE tracks SET play_count = play_count + 1, '
@@ -867,6 +900,10 @@ class AppDatabase extends _$AppDatabase {
           trackId: Value(trackId),
           playedAtMs: Value(nowMs),
           listenedMs: const Value(0),
+          ctxKind: Value(ctxKind),
+          ctxId: Value(ctxId),
+          ctxTitle: Value(ctxTitle),
+          ctxThumb: Value(ctxThumb),
         ),
       );
     } catch (_) {
@@ -921,13 +958,365 @@ class AppDatabase extends _$AppDatabase {
 
   /// Adds actual audible playback time (v7). Negative/zero deltas are ignored
   /// so a seek or a clock glitch can never reduce the total.
-  Future<void> recordListened(int trackId, int deltaMs) {
-    if (deltaMs <= 0) return Future.value();
-    return customUpdate(
+  /// M13: also adds the delta to the newest `play_history` row for that track,
+  /// capped so one row can never exceed `tracks.duration_ms` (when duration is
+  /// 0, cap at 6 hours). Wrapped in try/catch — listening stats must never
+  /// break playback.
+  Future<void> recordListened(int trackId, int deltaMs) async {
+    if (deltaMs <= 0) return;
+    // Update the track's total listened_ms.
+    await customUpdate(
       'UPDATE tracks SET listened_ms = listened_ms + ? WHERE id = ?',
       variables: [Variable.withInt(deltaMs), Variable.withInt(trackId)],
       updates: {tracks},
       updateKind: UpdateKind.update,
+    );
+    // Also update the newest play_history row for this track, capped.
+    // If the track has no duration, cap at 6 hours (21_600_000 ms).
+    try {
+      await transaction(() async {
+        // Fetch track duration to compute the cap.
+        final trackRow = await (select(tracks)
+              ..where((t) => t.id.equals(trackId))
+              ..limit(1))
+            .getSingleOrNull();
+        if (trackRow == null) return;
+        final durationMs = trackRow.durationMs;
+        final capMs = durationMs > 0 ? durationMs : 21600000; // 6 hours
+
+        // Find the newest play_history row for this track.
+        final historyRow = await (select(playHistory)
+              ..where((ph) => ph.trackId.equals(trackId))
+              ..orderBy([(ph) => OrderingTerm.desc(ph.playedAtMs)])
+              ..limit(1))
+            .getSingleOrNull();
+        if (historyRow == null) return;
+
+        final currentListened = historyRow.listenedMs;
+        final newListened = (currentListened + deltaMs).clamp(0, capMs);
+        if (newListened == currentListened) return;
+
+        await (update(playHistory)..where((ph) => ph.id.equals(historyRow.id)))
+            .write(PlayHistoryCompanion(listenedMs: Value(newListened)));
+      });
+    } catch (_) {
+      // Never let stats updates break playback.
+    }
+  }
+
+  /// Recent plays for the Stats screen — newest first, one row per play.
+  Future<List<RecentPlayRow>> recentPlays({int limit = 12}) async {
+    final rows = await customSelect(
+      '''
+      SELECT
+        ph.id,
+        ph.track_id,
+        ph.played_at_ms,
+        ph.listened_ms,
+        ph.ctx_kind,
+        ph.ctx_id,
+        ph.ctx_title,
+        ph.ctx_thumb,
+        t.title,
+        t.artist,
+        t.album,
+        t.duration_ms,
+        t.album_id
+      FROM play_history ph
+      JOIN tracks t ON t.id = ph.track_id
+      WHERE t.is_deleted = 0
+        AND t.is_video = 0
+        AND t.is_user_hidden = 0
+      ORDER BY ph.played_at_ms DESC
+      LIMIT ?
+      ''',
+      variables: [Variable.withInt(limit)],
+      readsFrom: {tracks, playHistory},
+    ).get();
+    return rows
+        .map((row) => RecentPlayRow(
+              id: row.read<int>('id'),
+              trackId: row.read<int>('track_id'),
+              playedAtMs: row.read<int>('played_at_ms'),
+              listenedMs: row.read<int>('listened_ms'),
+              ctxKind: row.read<String>('ctx_kind'),
+              ctxId: row.read<String>('ctx_id'),
+              ctxTitle: row.read<String>('ctx_title'),
+              ctxThumb: row.read<String>('ctx_thumb'),
+              title: row.read<String>('title'),
+              artist: row.read<String>('artist'),
+              album: row.read<String>('album'),
+              durationMs: row.read<int>('duration_ms'),
+              albumId: row.readNullable<int>('album_id'),
+            ))
+        .toList(growable: false);
+  }
+
+  /// Aggregate listening stats for a time range (Stats screen).
+  /// [sinceMs] — epoch ms lower bound (exclusive). [dayBuckets] — number of daily buckets
+  /// (default 7 for week). [bucketMs] — bucket size in ms (default 24h).
+  /// All times are local (DateTime.now() local).
+  Future<ListenStats> listenStats({
+    required int sinceMs,
+    int dayBuckets = 7,
+    int bucketMs = 86400000,
+  }) async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    // Core aggregates: plays, listenedSeconds, distinctSongs, distinctArtists.
+    final aggRow = await customSelect(
+      '''
+      SELECT
+        COUNT(*) AS plays,
+        COALESCE(SUM(ph.listened_ms), 0) AS listened_ms,
+        COALESCE(SUM(t.duration_ms), 0) AS duration_ms,
+        COUNT(DISTINCT ph.track_id) AS distinct_songs,
+        COUNT(DISTINCT t.artist) AS distinct_artists
+      FROM play_history ph
+      JOIN tracks t ON t.id = ph.track_id
+      WHERE t.is_deleted = 0
+        AND t.is_video = 0
+        AND t.is_user_hidden = 0
+        AND ph.played_at_ms > ?
+        AND ph.played_at_ms <= ?
+      ''',
+      variables: [Variable.withInt(sinceMs), Variable.withInt(nowMs)],
+      readsFrom: {tracks, playHistory},
+    ).getSingle();
+
+    final plays = aggRow.read<int>('plays');
+    final listenedMs = aggRow.read<int>('listened_ms');
+    final durationMs = aggRow.read<int>('duration_ms');
+    final distinctSongs = aggRow.read<int>('distinct_songs');
+    final distinctArtists = aggRow.read<int>('distinct_artists');
+
+    // Seconds: SUM(listened_ms)/1000. When nothing in the range carries
+    // listened time (history written before v13), fall back to the summed
+    // track lengths rather than showing zero minutes next to top songs.
+    final listenedSeconds = listenedMs > 0
+        ? (listenedMs / 1000).round()
+        : (durationMs / 1000).round();
+
+    // Top 5 songs: track + plays + seconds (listened_ms per track, fallback to
+    // plays * duration_ms when listened_ms is 0 for that track).
+    final topSongsRows = await customSelect(
+      '''
+      SELECT
+        ph.track_id,
+        t.title,
+        t.artist,
+        t.album,
+        t.duration_ms,
+        t.album_id,
+        COUNT(*) AS play_count,
+        COALESCE(SUM(ph.listened_ms), 0) AS listened_ms
+      FROM play_history ph
+      JOIN tracks t ON t.id = ph.track_id
+      WHERE t.is_deleted = 0
+        AND t.is_video = 0
+        AND t.is_user_hidden = 0
+        AND ph.played_at_ms > ?
+        AND ph.played_at_ms <= ?
+      GROUP BY ph.track_id
+      ORDER BY play_count DESC, listened_ms DESC
+      LIMIT 5
+      ''',
+      variables: [Variable.withInt(sinceMs), Variable.withInt(nowMs)],
+      readsFrom: {tracks, playHistory},
+    ).get();
+
+    final topSongs = topSongsRows.map((row) {
+      final trackListenedMs = row.read<int>('listened_ms');
+      final trackDurationMs = row.read<int>('duration_ms');
+      final playCount = row.read<int>('play_count');
+      final seconds = trackListenedMs > 0
+          ? (trackListenedMs / 1000).round()
+          : ((playCount * trackDurationMs) / 1000).round();
+      return TopSong(
+        trackId: row.read<int>('track_id'),
+        title: row.read<String>('title'),
+        artist: row.read<String>('artist'),
+        album: row.read<String>('album'),
+        durationMs: trackDurationMs,
+        albumId: row.readNullable<int>('album_id'),
+        plays: playCount,
+        seconds: seconds,
+      );
+    }).toList(growable: false);
+
+    // Top 8 artists: name + plays + seconds + representative thumb/track id.
+    final topArtistsRows = await customSelect(
+      '''
+      SELECT
+        t.artist,
+        COUNT(*) AS play_count,
+        COALESCE(SUM(ph.listened_ms), 0) AS listened_ms,
+        COALESCE(SUM(t.duration_ms), 0) AS duration_ms,
+        MAX(t.album_id) AS album_id,
+        MAX(t.id) AS track_id
+      FROM play_history ph
+      JOIN tracks t ON t.id = ph.track_id
+      WHERE t.is_deleted = 0
+        AND t.is_video = 0
+        AND t.is_user_hidden = 0
+        AND ph.played_at_ms > ?
+        AND ph.played_at_ms <= ?
+      GROUP BY t.artist
+      ORDER BY play_count DESC, listened_ms DESC
+      LIMIT 8
+      ''',
+      variables: [Variable.withInt(sinceMs), Variable.withInt(nowMs)],
+      readsFrom: {tracks, playHistory},
+    ).get();
+
+    final topArtists = topArtistsRows.map((row) {
+      final artistListenedMs = row.read<int>('listened_ms');
+      final artistDurationMs = row.read<int>('duration_ms');
+      final playCount = row.read<int>('play_count');
+      final seconds = artistListenedMs > 0
+          ? (artistListenedMs / 1000).round()
+          : ((playCount * artistDurationMs) / 1000).round();
+      return TopArtist(
+        artist: row.read<String>('artist'),
+        plays: playCount,
+        seconds: seconds,
+        albumId: row.readNullable<int>('album_id'),
+        trackId: row.readNullable<int>('track_id'),
+      );
+    }).toList(growable: false);
+
+    // Buckets: one query, bucketed in Dart. SQLite date functions on a
+    // millisecond column are easy to get subtly wrong across platforms, and
+    // the row count here is bounded by the history size.
+    final byDaySeconds = List<int>.filled(dayBuckets, 0);
+    final byHourSeconds = List<int>.filled(24, 0);
+    final bucketRows = await customSelect(
+      '''
+      SELECT
+        ph.played_at_ms,
+        ph.listened_ms,
+        t.duration_ms
+      FROM play_history ph
+      JOIN tracks t ON t.id = ph.track_id
+      WHERE t.is_deleted = 0
+        AND t.is_video = 0
+        AND t.is_user_hidden = 0
+        AND ph.played_at_ms > ?
+        AND ph.played_at_ms <= ?
+      ''',
+      variables: [Variable.withInt(sinceMs), Variable.withInt(nowMs)],
+      readsFrom: {tracks, playHistory},
+    ).get();
+
+    final nowLocal = DateTime.now();
+    final todayStart = DateTime(
+      nowLocal.year,
+      nowLocal.month,
+      nowLocal.day,
+    );
+    for (final row in bucketRows) {
+      final playedAtMs = row.read<int>('played_at_ms');
+      final listenedMs = row.read<int>('listened_ms');
+      final trackDurationMs = row.read<int>('duration_ms');
+      final seconds = listenedMs > 0
+          ? (listenedMs / 1000).round()
+          : (trackDurationMs / 1000).round();
+      final played = DateTime.fromMillisecondsSinceEpoch(
+        playedAtMs,
+      ).toLocal();
+      final playedStart = DateTime(played.year, played.month, played.day);
+      final offset = todayStart.difference(playedStart).inDays;
+      if (offset >= 0 && offset < dayBuckets) {
+        byDaySeconds[offset] += seconds;
+      }
+      byHourSeconds[played.hour] += seconds;
+    }
+
+    return ListenStats(
+      plays: plays,
+      listenedSeconds: listenedSeconds,
+      distinctSongs: distinctSongs,
+      distinctArtists: distinctArtists,
+      topSongs: topSongs,
+      topArtists: topArtists,
+      byDaySeconds: byDaySeconds,
+      byHourSeconds: byHourSeconds,
+    );
+  }
+
+  /// Consecutive local calendar days with ≥1 play, ending today or yesterday.
+  /// Yesterday-only streak must still count (otherwise streak reads 0 before
+  /// the first play of the day).
+  Future<int> listeningStreak() async {
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
+    final yesterdayStart = todayStart - 86400000;
+
+    // Check if there's any play today.
+    final todayPlays = await customSelect(
+      'SELECT COUNT(*) AS c FROM play_history ph '
+      'JOIN tracks t ON t.id = ph.track_id '
+      'WHERE t.is_deleted = 0 AND t.is_video = 0 AND t.is_user_hidden = 0 '
+      'AND ph.played_at_ms >= ? AND ph.played_at_ms < ?',
+      variables: [Variable.withInt(todayStart), Variable.withInt(todayStart + 86400000)],
+      readsFrom: {tracks, playHistory},
+    ).getSingle();
+    final hasToday = todayPlays.read<int>('c') > 0;
+
+    // Check if there's any play yesterday.
+    final yesterdayPlays = await customSelect(
+      'SELECT COUNT(*) AS c FROM play_history ph '
+      'JOIN tracks t ON t.id = ph.track_id '
+      'WHERE t.is_deleted = 0 AND t.is_video = 0 AND t.is_user_hidden = 0 '
+      'AND ph.played_at_ms >= ? AND ph.played_at_ms < ?',
+      variables: [Variable.withInt(yesterdayStart), Variable.withInt(todayStart)],
+      readsFrom: {tracks, playHistory},
+    ).getSingle();
+    final hasYesterday = yesterdayPlays.read<int>('c') > 0;
+
+    if (!hasToday && !hasYesterday) return 0;
+
+    int streak = 0;
+    var checkStart = hasToday ? todayStart : yesterdayStart;
+
+    while (true) {
+      final dayEnd = checkStart + 86400000;
+      final dayPlays = await customSelect(
+        'SELECT COUNT(*) AS c FROM play_history ph '
+        'JOIN tracks t ON t.id = ph.track_id '
+        'WHERE t.is_deleted = 0 AND t.is_video = 0 AND t.is_user_hidden = 0 '
+        'AND ph.played_at_ms >= ? AND ph.played_at_ms < ?',
+        variables: [Variable.withInt(checkStart), Variable.withInt(dayEnd)],
+        readsFrom: {tracks, playHistory},
+      ).getSingle();
+      if (dayPlays.read<int>('c') == 0) break;
+      streak++;
+      checkStart -= 86400000;
+    }
+
+    return streak;
+  }
+
+  /// Total number of play_history rows (visible tracks only).
+  Future<int> historyCount() async {
+    final row = await customSelect(
+      'SELECT COUNT(*) AS c FROM play_history ph '
+      'JOIN tracks t ON t.id = ph.track_id '
+      'WHERE t.is_deleted = 0 AND t.is_video = 0 AND t.is_user_hidden = 0',
+      readsFrom: {tracks, playHistory},
+    ).getSingle();
+    return row.read<int>('c');
+  }
+
+  /// Deletes play_history rows older than [keepDays] (default 730 = 2 years).
+  /// Called from Settings; just provides the capability.
+  Future<void> prunePlayHistory({int keepDays = 730}) async {
+    final cutoffMs =
+        DateTime.now().millisecondsSinceEpoch - keepDays * 86400000;
+    await customUpdate(
+      'DELETE FROM play_history WHERE played_at_ms < ?',
+      variables: [Variable.withInt(cutoffMs)],
+      updates: {playHistory},
     );
   }
 
@@ -1916,4 +2305,101 @@ class PlayOnThisDayRow {
     if (y == 1) return '1 year ago';
     return '$y years ago';
   }
+}
+
+/// One recent play row for the Stats screen — one row per play start,
+/// newest first, with track metadata and context fields.
+class RecentPlayRow {
+  const RecentPlayRow({
+    required this.id,
+    required this.trackId,
+    required this.playedAtMs,
+    required this.listenedMs,
+    required this.ctxKind,
+    required this.ctxId,
+    required this.ctxTitle,
+    required this.ctxThumb,
+    required this.title,
+    required this.artist,
+    required this.album,
+    required this.durationMs,
+    required this.albumId,
+  });
+
+  final int id;
+  final int trackId;
+  final int playedAtMs;
+  final int listenedMs;
+  final String ctxKind;
+  final String ctxId;
+  final String ctxTitle;
+  final String ctxThumb;
+  final String title;
+  final String artist;
+  final String album;
+  final int durationMs;
+  final int? albumId;
+}
+
+/// A single top song entry for ListenStats.
+class TopSong {
+  const TopSong({
+    required this.trackId,
+    required this.title,
+    required this.artist,
+    required this.album,
+    required this.durationMs,
+    required this.albumId,
+    required this.plays,
+    required this.seconds,
+  });
+
+  final int trackId;
+  final String title;
+  final String artist;
+  final String album;
+  final int durationMs;
+  final int? albumId;
+  final int plays;
+  final int seconds;
+}
+
+/// A single top artist entry for ListenStats.
+class TopArtist {
+  const TopArtist({
+    required this.artist,
+    required this.plays,
+    required this.seconds,
+    required this.albumId,
+    required this.trackId,
+  });
+
+  final String artist;
+  final int plays;
+  final int seconds;
+  final int? albumId;
+  final int? trackId;
+}
+
+/// Aggregate listening stats for a time range (Stats screen).
+class ListenStats {
+  const ListenStats({
+    required this.plays,
+    required this.listenedSeconds,
+    required this.distinctSongs,
+    required this.distinctArtists,
+    required this.topSongs,
+    required this.topArtists,
+    required this.byDaySeconds,
+    required this.byHourSeconds,
+  });
+
+  final int plays;
+  final int listenedSeconds;
+  final int distinctSongs;
+  final int distinctArtists;
+  final List<TopSong> topSongs;
+  final List<TopArtist> topArtists;
+  final List<int> byDaySeconds;
+  final List<int> byHourSeconds;
 }

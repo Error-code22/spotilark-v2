@@ -3929,8 +3929,63 @@ class $PlayHistoryTable extends PlayHistory
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _ctxKindMeta = const VerificationMeta(
+    'ctxKind',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, trackId, playedAtMs, listenedMs];
+  late final GeneratedColumn<String> ctxKind = GeneratedColumn<String>(
+    'ctx_kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _ctxIdMeta = const VerificationMeta('ctxId');
+  @override
+  late final GeneratedColumn<String> ctxId = GeneratedColumn<String>(
+    'ctx_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _ctxTitleMeta = const VerificationMeta(
+    'ctxTitle',
+  );
+  @override
+  late final GeneratedColumn<String> ctxTitle = GeneratedColumn<String>(
+    'ctx_title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _ctxThumbMeta = const VerificationMeta(
+    'ctxThumb',
+  );
+  @override
+  late final GeneratedColumn<String> ctxThumb = GeneratedColumn<String>(
+    'ctx_thumb',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    trackId,
+    playedAtMs,
+    listenedMs,
+    ctxKind,
+    ctxId,
+    ctxTitle,
+    ctxThumb,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -3971,6 +4026,30 @@ class $PlayHistoryTable extends PlayHistory
         listenedMs.isAcceptableOrUnknown(data['listened_ms']!, _listenedMsMeta),
       );
     }
+    if (data.containsKey('ctx_kind')) {
+      context.handle(
+        _ctxKindMeta,
+        ctxKind.isAcceptableOrUnknown(data['ctx_kind']!, _ctxKindMeta),
+      );
+    }
+    if (data.containsKey('ctx_id')) {
+      context.handle(
+        _ctxIdMeta,
+        ctxId.isAcceptableOrUnknown(data['ctx_id']!, _ctxIdMeta),
+      );
+    }
+    if (data.containsKey('ctx_title')) {
+      context.handle(
+        _ctxTitleMeta,
+        ctxTitle.isAcceptableOrUnknown(data['ctx_title']!, _ctxTitleMeta),
+      );
+    }
+    if (data.containsKey('ctx_thumb')) {
+      context.handle(
+        _ctxThumbMeta,
+        ctxThumb.isAcceptableOrUnknown(data['ctx_thumb']!, _ctxThumbMeta),
+      );
+    }
     return context;
   }
 
@@ -3996,6 +4075,22 @@ class $PlayHistoryTable extends PlayHistory
         DriftSqlType.int,
         data['${effectivePrefix}listened_ms'],
       )!,
+      ctxKind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ctx_kind'],
+      )!,
+      ctxId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ctx_id'],
+      )!,
+      ctxTitle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ctx_title'],
+      )!,
+      ctxThumb: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ctx_thumb'],
+      )!,
     );
   }
 
@@ -4016,11 +4111,27 @@ class PlayHistoryData extends DataClass implements Insertable<PlayHistoryData> {
 
   /// Milliseconds actually heard before the user stopped/skipped (v7+).
   final int listenedMs;
+
+  /// Context kind where playback started: playlist / album / artist / folder / search / download / online.
+  final String ctxKind;
+
+  /// Context identifier (playlist id, album name, artist name, folder path, query, etc.).
+  final String ctxId;
+
+  /// Human-readable context title for display.
+  final String ctxTitle;
+
+  /// Thumbnail/artwork URL or path for the context.
+  final String ctxThumb;
   const PlayHistoryData({
     required this.id,
     required this.trackId,
     required this.playedAtMs,
     required this.listenedMs,
+    required this.ctxKind,
+    required this.ctxId,
+    required this.ctxTitle,
+    required this.ctxThumb,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4029,6 +4140,10 @@ class PlayHistoryData extends DataClass implements Insertable<PlayHistoryData> {
     map['track_id'] = Variable<int>(trackId);
     map['played_at_ms'] = Variable<int>(playedAtMs);
     map['listened_ms'] = Variable<int>(listenedMs);
+    map['ctx_kind'] = Variable<String>(ctxKind);
+    map['ctx_id'] = Variable<String>(ctxId);
+    map['ctx_title'] = Variable<String>(ctxTitle);
+    map['ctx_thumb'] = Variable<String>(ctxThumb);
     return map;
   }
 
@@ -4038,6 +4153,10 @@ class PlayHistoryData extends DataClass implements Insertable<PlayHistoryData> {
       trackId: Value(trackId),
       playedAtMs: Value(playedAtMs),
       listenedMs: Value(listenedMs),
+      ctxKind: Value(ctxKind),
+      ctxId: Value(ctxId),
+      ctxTitle: Value(ctxTitle),
+      ctxThumb: Value(ctxThumb),
     );
   }
 
@@ -4051,6 +4170,10 @@ class PlayHistoryData extends DataClass implements Insertable<PlayHistoryData> {
       trackId: serializer.fromJson<int>(json['trackId']),
       playedAtMs: serializer.fromJson<int>(json['playedAtMs']),
       listenedMs: serializer.fromJson<int>(json['listenedMs']),
+      ctxKind: serializer.fromJson<String>(json['ctxKind']),
+      ctxId: serializer.fromJson<String>(json['ctxId']),
+      ctxTitle: serializer.fromJson<String>(json['ctxTitle']),
+      ctxThumb: serializer.fromJson<String>(json['ctxThumb']),
     );
   }
   @override
@@ -4061,6 +4184,10 @@ class PlayHistoryData extends DataClass implements Insertable<PlayHistoryData> {
       'trackId': serializer.toJson<int>(trackId),
       'playedAtMs': serializer.toJson<int>(playedAtMs),
       'listenedMs': serializer.toJson<int>(listenedMs),
+      'ctxKind': serializer.toJson<String>(ctxKind),
+      'ctxId': serializer.toJson<String>(ctxId),
+      'ctxTitle': serializer.toJson<String>(ctxTitle),
+      'ctxThumb': serializer.toJson<String>(ctxThumb),
     };
   }
 
@@ -4069,11 +4196,19 @@ class PlayHistoryData extends DataClass implements Insertable<PlayHistoryData> {
     int? trackId,
     int? playedAtMs,
     int? listenedMs,
+    String? ctxKind,
+    String? ctxId,
+    String? ctxTitle,
+    String? ctxThumb,
   }) => PlayHistoryData(
     id: id ?? this.id,
     trackId: trackId ?? this.trackId,
     playedAtMs: playedAtMs ?? this.playedAtMs,
     listenedMs: listenedMs ?? this.listenedMs,
+    ctxKind: ctxKind ?? this.ctxKind,
+    ctxId: ctxId ?? this.ctxId,
+    ctxTitle: ctxTitle ?? this.ctxTitle,
+    ctxThumb: ctxThumb ?? this.ctxThumb,
   );
   PlayHistoryData copyWithCompanion(PlayHistoryCompanion data) {
     return PlayHistoryData(
@@ -4085,6 +4220,10 @@ class PlayHistoryData extends DataClass implements Insertable<PlayHistoryData> {
       listenedMs: data.listenedMs.present
           ? data.listenedMs.value
           : this.listenedMs,
+      ctxKind: data.ctxKind.present ? data.ctxKind.value : this.ctxKind,
+      ctxId: data.ctxId.present ? data.ctxId.value : this.ctxId,
+      ctxTitle: data.ctxTitle.present ? data.ctxTitle.value : this.ctxTitle,
+      ctxThumb: data.ctxThumb.present ? data.ctxThumb.value : this.ctxThumb,
     );
   }
 
@@ -4094,13 +4233,26 @@ class PlayHistoryData extends DataClass implements Insertable<PlayHistoryData> {
           ..write('id: $id, ')
           ..write('trackId: $trackId, ')
           ..write('playedAtMs: $playedAtMs, ')
-          ..write('listenedMs: $listenedMs')
+          ..write('listenedMs: $listenedMs, ')
+          ..write('ctxKind: $ctxKind, ')
+          ..write('ctxId: $ctxId, ')
+          ..write('ctxTitle: $ctxTitle, ')
+          ..write('ctxThumb: $ctxThumb')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, trackId, playedAtMs, listenedMs);
+  int get hashCode => Object.hash(
+    id,
+    trackId,
+    playedAtMs,
+    listenedMs,
+    ctxKind,
+    ctxId,
+    ctxTitle,
+    ctxThumb,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4108,7 +4260,11 @@ class PlayHistoryData extends DataClass implements Insertable<PlayHistoryData> {
           other.id == this.id &&
           other.trackId == this.trackId &&
           other.playedAtMs == this.playedAtMs &&
-          other.listenedMs == this.listenedMs);
+          other.listenedMs == this.listenedMs &&
+          other.ctxKind == this.ctxKind &&
+          other.ctxId == this.ctxId &&
+          other.ctxTitle == this.ctxTitle &&
+          other.ctxThumb == this.ctxThumb);
 }
 
 class PlayHistoryCompanion extends UpdateCompanion<PlayHistoryData> {
@@ -4116,17 +4272,29 @@ class PlayHistoryCompanion extends UpdateCompanion<PlayHistoryData> {
   final Value<int> trackId;
   final Value<int> playedAtMs;
   final Value<int> listenedMs;
+  final Value<String> ctxKind;
+  final Value<String> ctxId;
+  final Value<String> ctxTitle;
+  final Value<String> ctxThumb;
   const PlayHistoryCompanion({
     this.id = const Value.absent(),
     this.trackId = const Value.absent(),
     this.playedAtMs = const Value.absent(),
     this.listenedMs = const Value.absent(),
+    this.ctxKind = const Value.absent(),
+    this.ctxId = const Value.absent(),
+    this.ctxTitle = const Value.absent(),
+    this.ctxThumb = const Value.absent(),
   });
   PlayHistoryCompanion.insert({
     this.id = const Value.absent(),
     required int trackId,
     required int playedAtMs,
     this.listenedMs = const Value.absent(),
+    this.ctxKind = const Value.absent(),
+    this.ctxId = const Value.absent(),
+    this.ctxTitle = const Value.absent(),
+    this.ctxThumb = const Value.absent(),
   }) : trackId = Value(trackId),
        playedAtMs = Value(playedAtMs);
   static Insertable<PlayHistoryData> custom({
@@ -4134,12 +4302,20 @@ class PlayHistoryCompanion extends UpdateCompanion<PlayHistoryData> {
     Expression<int>? trackId,
     Expression<int>? playedAtMs,
     Expression<int>? listenedMs,
+    Expression<String>? ctxKind,
+    Expression<String>? ctxId,
+    Expression<String>? ctxTitle,
+    Expression<String>? ctxThumb,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (trackId != null) 'track_id': trackId,
       if (playedAtMs != null) 'played_at_ms': playedAtMs,
       if (listenedMs != null) 'listened_ms': listenedMs,
+      if (ctxKind != null) 'ctx_kind': ctxKind,
+      if (ctxId != null) 'ctx_id': ctxId,
+      if (ctxTitle != null) 'ctx_title': ctxTitle,
+      if (ctxThumb != null) 'ctx_thumb': ctxThumb,
     });
   }
 
@@ -4148,12 +4324,20 @@ class PlayHistoryCompanion extends UpdateCompanion<PlayHistoryData> {
     Value<int>? trackId,
     Value<int>? playedAtMs,
     Value<int>? listenedMs,
+    Value<String>? ctxKind,
+    Value<String>? ctxId,
+    Value<String>? ctxTitle,
+    Value<String>? ctxThumb,
   }) {
     return PlayHistoryCompanion(
       id: id ?? this.id,
       trackId: trackId ?? this.trackId,
       playedAtMs: playedAtMs ?? this.playedAtMs,
       listenedMs: listenedMs ?? this.listenedMs,
+      ctxKind: ctxKind ?? this.ctxKind,
+      ctxId: ctxId ?? this.ctxId,
+      ctxTitle: ctxTitle ?? this.ctxTitle,
+      ctxThumb: ctxThumb ?? this.ctxThumb,
     );
   }
 
@@ -4172,6 +4356,18 @@ class PlayHistoryCompanion extends UpdateCompanion<PlayHistoryData> {
     if (listenedMs.present) {
       map['listened_ms'] = Variable<int>(listenedMs.value);
     }
+    if (ctxKind.present) {
+      map['ctx_kind'] = Variable<String>(ctxKind.value);
+    }
+    if (ctxId.present) {
+      map['ctx_id'] = Variable<String>(ctxId.value);
+    }
+    if (ctxTitle.present) {
+      map['ctx_title'] = Variable<String>(ctxTitle.value);
+    }
+    if (ctxThumb.present) {
+      map['ctx_thumb'] = Variable<String>(ctxThumb.value);
+    }
     return map;
   }
 
@@ -4181,7 +4377,11 @@ class PlayHistoryCompanion extends UpdateCompanion<PlayHistoryData> {
           ..write('id: $id, ')
           ..write('trackId: $trackId, ')
           ..write('playedAtMs: $playedAtMs, ')
-          ..write('listenedMs: $listenedMs')
+          ..write('listenedMs: $listenedMs, ')
+          ..write('ctxKind: $ctxKind, ')
+          ..write('ctxId: $ctxId, ')
+          ..write('ctxTitle: $ctxTitle, ')
+          ..write('ctxThumb: $ctxThumb')
           ..write(')'))
         .toString();
   }
@@ -6710,6 +6910,10 @@ typedef $$PlayHistoryTableCreateCompanionBuilder =
       required int trackId,
       required int playedAtMs,
       Value<int> listenedMs,
+      Value<String> ctxKind,
+      Value<String> ctxId,
+      Value<String> ctxTitle,
+      Value<String> ctxThumb,
     });
 typedef $$PlayHistoryTableUpdateCompanionBuilder =
     PlayHistoryCompanion Function({
@@ -6717,6 +6921,10 @@ typedef $$PlayHistoryTableUpdateCompanionBuilder =
       Value<int> trackId,
       Value<int> playedAtMs,
       Value<int> listenedMs,
+      Value<String> ctxKind,
+      Value<String> ctxId,
+      Value<String> ctxTitle,
+      Value<String> ctxThumb,
     });
 
 final class $$PlayHistoryTableReferences
@@ -6763,6 +6971,26 @@ class $$PlayHistoryTableFilterComposer
 
   ColumnFilters<int> get listenedMs => $composableBuilder(
     column: $table.listenedMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ctxKind => $composableBuilder(
+    column: $table.ctxKind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ctxId => $composableBuilder(
+    column: $table.ctxId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ctxTitle => $composableBuilder(
+    column: $table.ctxTitle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ctxThumb => $composableBuilder(
+    column: $table.ctxThumb,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6814,6 +7042,26 @@ class $$PlayHistoryTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get ctxKind => $composableBuilder(
+    column: $table.ctxKind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get ctxId => $composableBuilder(
+    column: $table.ctxId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get ctxTitle => $composableBuilder(
+    column: $table.ctxTitle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get ctxThumb => $composableBuilder(
+    column: $table.ctxThumb,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$TracksTableOrderingComposer get trackId {
     final $$TracksTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -6859,6 +7107,18 @@ class $$PlayHistoryTableAnnotationComposer
     column: $table.listenedMs,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get ctxKind =>
+      $composableBuilder(column: $table.ctxKind, builder: (column) => column);
+
+  GeneratedColumn<String> get ctxId =>
+      $composableBuilder(column: $table.ctxId, builder: (column) => column);
+
+  GeneratedColumn<String> get ctxTitle =>
+      $composableBuilder(column: $table.ctxTitle, builder: (column) => column);
+
+  GeneratedColumn<String> get ctxThumb =>
+      $composableBuilder(column: $table.ctxThumb, builder: (column) => column);
 
   $$TracksTableAnnotationComposer get trackId {
     final $$TracksTableAnnotationComposer composer = $composerBuilder(
@@ -6916,11 +7176,19 @@ class $$PlayHistoryTableTableManager
                 Value<int> trackId = const Value.absent(),
                 Value<int> playedAtMs = const Value.absent(),
                 Value<int> listenedMs = const Value.absent(),
+                Value<String> ctxKind = const Value.absent(),
+                Value<String> ctxId = const Value.absent(),
+                Value<String> ctxTitle = const Value.absent(),
+                Value<String> ctxThumb = const Value.absent(),
               }) => PlayHistoryCompanion(
                 id: id,
                 trackId: trackId,
                 playedAtMs: playedAtMs,
                 listenedMs: listenedMs,
+                ctxKind: ctxKind,
+                ctxId: ctxId,
+                ctxTitle: ctxTitle,
+                ctxThumb: ctxThumb,
               ),
           createCompanionCallback:
               ({
@@ -6928,11 +7196,19 @@ class $$PlayHistoryTableTableManager
                 required int trackId,
                 required int playedAtMs,
                 Value<int> listenedMs = const Value.absent(),
+                Value<String> ctxKind = const Value.absent(),
+                Value<String> ctxId = const Value.absent(),
+                Value<String> ctxTitle = const Value.absent(),
+                Value<String> ctxThumb = const Value.absent(),
               }) => PlayHistoryCompanion.insert(
                 id: id,
                 trackId: trackId,
                 playedAtMs: playedAtMs,
                 listenedMs: listenedMs,
+                ctxKind: ctxKind,
+                ctxId: ctxId,
+                ctxTitle: ctxTitle,
+                ctxThumb: ctxThumb,
               ),
           withReferenceMapper: (p0) => p0
               .map(
