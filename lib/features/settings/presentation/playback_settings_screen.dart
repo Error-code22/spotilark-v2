@@ -4,9 +4,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../playback/data/playback_providers.dart';
+import '../../streaming/search_prefetch.dart';
 import '../data/settings_providers.dart';
 
-/// Playback settings: speed and sleep timer.
+/// Playback settings: speed, sleep timer, and search pre-fetch.
 class PlaybackSettingsScreen extends ConsumerWidget {
   const PlaybackSettingsScreen({super.key});
 
@@ -14,6 +15,7 @@ class PlaybackSettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final speed = ref.watch(playbackSpeedProvider);
     final timer = ref.watch(sleepTimerProvider);
+    final prefetchAsync = ref.watch(prefetchSearchResultProvider);
     final theme = Theme.of(context);
     final accent =
         theme.extension<SpotilarkPalette>()?.accent ??
@@ -42,6 +44,43 @@ class PlaybackSettingsScreen extends ConsumerWidget {
             timer: timer,
             onTap: () => _showSleepTimerDialog(context, ref),
             accent: accent,
+          ),
+          const Divider(height: 32),
+          prefetchAsync.when(
+            loading: () => const ListTile(
+              leading: SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              title: Text('Preload search results'),
+              subtitle: Text('Loading…'),
+            ),
+            error: (_, _) => const ListTile(
+              title: Text('Preload search results'),
+              subtitle: Text('Failed to load setting'),
+            ),
+            data: (enabled) => SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Preload search results'),
+              subtitle: Text(
+                enabled
+                    ? 'Uses a little data. Makes the first result start faster.'
+                    : 'Off. The first result will load when you tap it.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.hintColor,
+                ),
+              ),
+              value: enabled,
+              onChanged: (value) async {
+                await setPrefetchSearchResultEnabled(ref, value);
+                ref.invalidate(prefetchSearchResultProvider);
+              },
+              secondary: Icon(
+                Icons.cloud_download_outlined,
+                color: enabled ? accent : theme.colorScheme.onSurface.withValues(alpha: 0.55),
+              ),
+            ),
           ),
           const Divider(height: 32),
           ListTile(

@@ -4,6 +4,7 @@
 /// the 6-hour URL cache. Screens watch the same instance.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,7 +16,9 @@ import 'media_extractor.dart';
 import 'online_playlist.dart';
 import 'online_search.dart';
 import 'spotify_playlist.dart';
+import 'stream_cache_store.dart';
 import 'stream_resolver.dart';
+import 'stream_url_cache.dart';
 import 'yt_dlp_binary.dart';
 import 'yt_dlp_media_extractor.dart';
 import 'yt_dlp_online_playlist.dart';
@@ -116,8 +119,22 @@ final mediaExtractorProvider = Provider<MediaExtractor>((ref) {
   );
 });
 
+/// Persistent disk cache for stream extractions.
+///
+/// Loaded once at startup (fire-and-forget); the in-memory [StreamUrlCache]
+/// hydrates from it when [StreamCacheStore.isLoaded] becomes true.
+final streamCacheStoreProvider = Provider<StreamCacheStore>((ref) {
+  final store = StreamCacheStore();
+  // Fire-and-forget load; audio must never await disk.
+  unawaited(store.load());
+  ref.onDispose(() => store.dispose());
+  return store;
+});
+
 final streamResolverProvider = Provider<StreamResolver>((ref) {
-  return StreamResolver(ref.watch(mediaExtractorProvider));
+  final extractor = ref.watch(mediaExtractorProvider);
+  final cache = StreamUrlCache(store: ref.watch(streamCacheStoreProvider));
+  return StreamResolver(extractor, cache: cache);
 });
 
 /// Same platform split for online search: NewPipe on Android, `yt-dlp` on

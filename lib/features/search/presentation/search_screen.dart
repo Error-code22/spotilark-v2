@@ -19,6 +19,7 @@ import '../../streaming/media_availability.dart';
 import '../../streaming/online_playback.dart';
 import '../../streaming/online_playlist.dart';
 import '../../streaming/online_search.dart';
+import '../../streaming/search_prefetch.dart';
 import '../../streaming/spotify_playlist.dart';
 import '../../streaming/spotify_url_importer.dart';
 import '../../streaming/stream_models.dart';
@@ -124,6 +125,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         _online = AsyncData(results);
         ref.read(onlineStatusProvider.notifier).markAvailable();
       });
+
+      // Warm the first result if pre-fetch is enabled.
+      if (results.isNotEmpty) {
+        warmSearchResultInBackground(ref, results.first.videoId);
+      }
     } catch (error, stack) {
       if (!mounted || generation != _searchGeneration) return;
       setState(() {

@@ -86,6 +86,50 @@ class MediaStream {
   bool get isAudioOnly => hasAudio && !hasVideo;
   bool get isVideoOnly => hasVideo && !hasAudio;
   bool get isMuxed => hasAudio && hasVideo;
+
+  /// Serializes to JSON for disk cache.
+  Map<String, dynamic> toJson() => {
+        'url': url,
+        'hasAudio': hasAudio,
+        'hasVideo': hasVideo,
+        if (mimeType != null) 'mimeType': mimeType,
+        if (codec != null) 'codec': codec,
+        'bitrateKbps': bitrateKbps,
+        'height': height,
+        'width': width,
+        'fps': fps,
+        'formatId': formatId,
+        'headers': headers,
+      };
+
+  /// Deserializes from JSON, ignoring unknown keys.
+  static MediaStream fromJson(Map<String, dynamic> json) {
+    try {
+      return MediaStream(
+        url: json['url'] as String? ?? '',
+        hasAudio: json['hasAudio'] as bool? ?? false,
+        hasVideo: json['hasVideo'] as bool? ?? false,
+        mimeType: json['mimeType'] as String?,
+        codec: json['codec'] as String?,
+        bitrateKbps: json['bitrateKbps'] as int? ?? 0,
+        height: json['height'] as int? ?? 0,
+        width: json['width'] as int? ?? 0,
+        fps: json['fps'] as int? ?? 0,
+        formatId: json['formatId'] as String? ?? '',
+        headers: (json['headers'] as Map<String, dynamic>?)
+                ?.map((k, v) => MapEntry(k, v as String)) ??
+            <String, String>{},
+      );
+    } catch (_) {
+      // Malformed entry: return a harmless placeholder that will fail
+      // selection and be dropped on next refresh.
+      return const MediaStream(
+        url: '',
+        hasAudio: false,
+        hasVideo: false,
+      );
+    }
+  }
 }
 
 /// Everything one extraction returned for a video.
@@ -141,6 +185,47 @@ class MediaExtraction {
       audioWasCapped: audioWasCapped,
       videoWasCapped: videoWasCapped,
     );
+  }
+
+  /// Serializes to JSON for disk cache.
+  Map<String, dynamic> toJson() => {
+        'videoId': videoId,
+        'title': title,
+        'uploader': uploader,
+        'durationMs': duration.inMilliseconds,
+        if (thumbnailUrl != null) 'thumbnailUrl': thumbnailUrl,
+        'fetchedAt': fetchedAt.toIso8601String(),
+        'ttlMs': ttl.inMilliseconds,
+        'audioStreams': audioStreams.map((s) => s.toJson()).toList(),
+        'videoStreams': videoStreams.map((s) => s.toJson()).toList(),
+      };
+
+  /// Deserializes from JSON, ignoring unknown keys. Returns null on any
+  /// parse failure so the caller can skip malformed entries.
+  static MediaExtraction? fromJson(Map<String, dynamic> json) {
+    try {
+      return MediaExtraction(
+        videoId: json['videoId'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        uploader: json['uploader'] as String? ?? '',
+        duration: Duration(milliseconds: json['durationMs'] as int? ?? 0),
+        thumbnailUrl: json['thumbnailUrl'] as String?,
+        fetchedAt: DateTime.parse(json['fetchedAt'] as String? ?? ''),
+        ttl: Duration(milliseconds: json['ttlMs'] as int? ?? defaultTtl.inMilliseconds),
+        audioStreams: (json['audioStreams'] as List<dynamic>?)
+                ?.map((e) => MediaStream.fromJson(e as Map<String, dynamic>))
+                .where((s) => s.url.isNotEmpty)
+                .toList() ??
+            <MediaStream>[],
+        videoStreams: (json['videoStreams'] as List<dynamic>?)
+                ?.map((e) => MediaStream.fromJson(e as Map<String, dynamic>))
+                .where((s) => s.url.isNotEmpty)
+                .toList() ??
+            <MediaStream>[],
+      );
+    } catch (_) {
+      return null;
+    }
   }
 }
 
