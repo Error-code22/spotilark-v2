@@ -244,33 +244,10 @@ class QueuePanel extends ConsumerWidget {
     WidgetRef ref,
     List<MediaItem> queue,
   ) async {
-    final controller = TextEditingController(
-      text: 'Queue ${DateTime.now().month}/${DateTime.now().day}',
-    );
     final name = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Save queue as playlist'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'Playlist name'),
-          onSubmitted: (value) => Navigator.of(dialogContext).pop(value.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+      builder: (dialogContext) => _SaveQueueDialog(),
     );
-    controller.dispose();
     if (name == null || name.isEmpty) return;
 
     final ids = <int>[];
@@ -317,6 +294,50 @@ class _ModeButton extends ConsumerWidget {
             ? theme.colorScheme.primary
             : theme.colorScheme.onSurface.withValues(alpha: 0.6),
       ),
+    );
+  }
+}
+
+/// Save-queue dialog: owns its [TextEditingController] and disposes it when
+/// the dialog unmounts — never after `showDialog` resolves.
+class _SaveQueueDialog extends StatefulWidget {
+  const _SaveQueueDialog();
+
+  @override
+  State<_SaveQueueDialog> createState() => _SaveQueueDialogState();
+}
+
+class _SaveQueueDialogState extends State<_SaveQueueDialog> {
+  late final _controller =
+      TextEditingController(text: 'Queue ${DateTime.now().month}/${DateTime.now().day}');
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Save queue as playlist'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: const InputDecoration(hintText: 'Playlist name'),
+        onSubmitted: (value) => Navigator.of(context).pop(value.trim()),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () =>
+              Navigator.of(context).pop(_controller.text.trim()),
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

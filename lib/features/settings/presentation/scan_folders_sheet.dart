@@ -102,54 +102,10 @@ class ScanFoldersSheet extends ConsumerWidget {
 
   /// Asks for a folder path and adds it when the folder really exists.
   Future<void> _addFolder(BuildContext context, WidgetRef ref) async {
-    final controller = TextEditingController();
-    String? error;
-
     final path = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: const Text('Add a music folder'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Paste the full path of the folder, for example '
-                '${Platform.isWindows ? r'C:\Music' : '/home/you/Music'}.',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                autofocus: true,
-                decoration: InputDecoration(
-                  hintText: 'Folder path',
-                  errorText: error,
-                ),
-                onChanged: (_) {
-                  if (error != null) setState(() => error = null);
-                },
-                onSubmitted: (value) =>
-                    Navigator.of(dialogContext).pop(value.trim()),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () =>
-                  Navigator.of(dialogContext).pop(controller.text.trim()),
-              child: const Text('Add'),
-            ),
-          ],
-        ),
-      ),
+      builder: (dialogContext) => _AddFolderDialog(),
     );
-    controller.dispose();
 
     if (path == null || path.isEmpty) return;
     final added = await ref.read(scanRootsProvider.notifier).add(path);
@@ -204,6 +160,70 @@ class _RootTile extends StatelessWidget {
         icon: const Icon(Icons.close),
         onPressed: onRemove,
       ),
+    );
+  }
+}
+
+/// Add-folder dialog: owns its [TextEditingController] and disposes it when
+/// the dialog unmounts — never after `showDialog` resolves, which crashes on
+/// the dialog's exit animation.
+class _AddFolderDialog extends StatefulWidget {
+  const _AddFolderDialog();
+
+  @override
+  State<_AddFolderDialog> createState() => _AddFolderDialogState();
+}
+
+class _AddFolderDialogState extends State<_AddFolderDialog> {
+  late final _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add a music folder'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Paste the full path of the folder, for example '
+            '${Platform.isWindows ? r'C:\Music' : '/home/you/Music'}.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: 'Folder path',
+              errorText: _error,
+            ),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            onSubmitted: (value) =>
+                Navigator.of(context).pop(value.trim()),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () =>
+              Navigator.of(context).pop(_controller.text.trim()),
+          child: const Text('Add'),
+        ),
+      ],
     );
   }
 }

@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
+import '../../../core/widgets/text_input_dialog.dart';
 import '../../library/data/library_providers.dart';
 import '../../library/presentation/tabs/songs_tab.dart';
 import '../../library/presentation/widgets/online_track_action_sheet.dart';
@@ -191,35 +192,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   Future<void> _openYouTubeLink() async {
     if (_busyVideoId != null || _resolvingLink) return;
 
-    final controller = TextEditingController();
-    final raw = await showDialog<String>(
+    final raw = await showTextInputDialog(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Play a YouTube link'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: TextInputType.url,
-          textInputAction: TextInputAction.go,
-          decoration: const InputDecoration(
-            hintText: 'https://youtu.be/â€¦ or an 11-character id',
-          ),
-          onSubmitted: (value) => Navigator.of(dialogContext).pop(value.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(controller.text.trim()),
-            child: const Text('Play'),
-          ),
-        ],
+      title: 'Play a YouTube link',
+      decoration: const InputDecoration(
+        hintText: 'https://youtu.be/â€¦ or an 11-character id',
       ),
+      confirmLabel: 'Play',
+      keyboardType: TextInputType.url,
     );
-    controller.dispose();
 
     if (raw == null || raw.isEmpty) return;
     final videoId = normalizeVideoId(raw);
@@ -243,36 +224,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   Future<void> _openPlaylistImport() async {
     if (_importing) return;
 
-    final controller = TextEditingController();
-    final raw = await showDialog<String>(
+    final raw = await showTextInputDialog(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Import playlist'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: TextInputType.url,
-          textInputAction: TextInputAction.go,
-          decoration: const InputDecoration(
-            hintText:
-                'https://open.spotify.com/playlist/â€¦ or youtube.com/playlist?list=â€¦',
-          ),
-          onSubmitted: (value) => Navigator.of(dialogContext).pop(value.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(controller.text.trim()),
-            child: const Text('Import'),
-          ),
-        ],
+      title: 'Import playlist',
+      decoration: const InputDecoration(
+        hintText:
+            'https://open.spotify.com/playlist/â€¦ or youtube.com/playlist?list=â€¦',
       ),
+      confirmLabel: 'Import',
+      keyboardType: TextInputType.url,
     );
-    controller.dispose();
 
     if (raw == null || raw.isEmpty) return;
 

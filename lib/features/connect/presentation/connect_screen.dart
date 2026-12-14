@@ -674,37 +674,61 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
   }
 
   Future<void> _editPort(BuildContext context, int current) async {
-    final controller = TextEditingController(text: '$current');
     final port = await showDialog<int>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Connect port'),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          decoration: const InputDecoration(
-            labelText: 'Port',
-            helperText: '1024–65535. Both devices must use the same port.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(int.tryParse(controller.text)),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+      builder: (dialogContext) => _PortDialog(current: current),
     );
-    controller.dispose();
     if (port != null) {
       await ref.read(connectHostProvider.notifier).setPort(port);
     }
+  }
+}
+
+class _PortDialog extends StatefulWidget {
+  const _PortDialog({required this.current});
+
+  final int current;
+
+  @override
+  State<_PortDialog> createState() => _PortDialogState();
+}
+
+class _PortDialogState extends State<_PortDialog> {
+  late final _controller = TextEditingController(text: '${widget.current}');
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() =>
+      Navigator.of(context).pop(int.tryParse(_controller.text.trim()));
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Connect port'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        textInputAction: TextInputAction.done,
+        decoration: const InputDecoration(
+          labelText: 'Port',
+          helperText: '1024–65535. Both devices must use the same port.',
+        ),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Save')),
+      ],
+    );
   }
 }
 

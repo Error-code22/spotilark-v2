@@ -615,53 +615,23 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
 
     final defaultDir = await _defaultExportDirectory();
     if (!mounted) return;
-    final folderController = TextEditingController(text: defaultDir);
-    final nameController = TextEditingController(text: '${playlist.name}.m3u8');
 
-    final result = await showDialog<String>(
+    final result = await showDialog<_ExportM3uResult>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Export as M3U'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameController,
-              autofocus: true,
-              decoration: const InputDecoration(hintText: 'File name'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: folderController,
-              decoration: const InputDecoration(hintText: 'Folder'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(folderController.text.trim()),
-            child: const Text('Export'),
-          ),
-        ],
+      builder: (dialogContext) => _ExportM3uDialog(
+        defaultDir: defaultDir,
+        playlistName: playlist.name,
       ),
     );
-    // Read both fields BEFORE disposing: a TextEditingController throws once
-    // it is disposed, and the name is only submitted after the dialog closes.
-    final fileName = nameController.text.trim();
-    folderController.dispose();
-    nameController.dispose();
-    if (result == null || result.isEmpty) return;
+    if (result == null || result.folder.isEmpty) return;
 
     try {
       final written = await exportM3u8ToFolder(
         tracks: tracks,
-        directoryPath: result,
-        fileName: fileName.isEmpty ? '${playlist.name}.m3u8' : fileName,
+        directoryPath: result.folder,
+        fileName: result.fileName.isEmpty
+            ? '${playlist.name}.m3u8'
+            : result.fileName,
         pathOf: (track) =>
             p.normalize(p.join(track.folderPath, track.fileName)),
       );
@@ -1061,5 +1031,73 @@ class _PlaylistAddSongsScreenState
 
     if (!mounted) return;
     Navigator.of(context).pop();
+  }
+}
+
+/// Returned by [_ExportM3uDialog] once the user confirms.
+class _ExportM3uResult {
+  const _ExportM3uResult(this.folder, this.fileName);
+
+  final String folder;
+  final String fileName;
+}
+
+/// M3U export dialog. Both [TextEditingController]s live inside this stateful
+/// widget and are disposed when the dialog unmounts — never after the
+/// `showDialog` future resolves, which crashes on the exit animation.
+class _ExportM3uDialog extends StatefulWidget {
+  const _ExportM3uDialog({required this.defaultDir, required this.playlistName});
+
+  final String defaultDir;
+  final String playlistName;
+
+  @override
+  State<_ExportM3uDialog> createState() => _ExportM3uDialogState();
+}
+
+class _ExportM3uDialogState extends State<_ExportM3uDialog> {
+  late final _nameController =
+      TextEditingController(text: '${widget.playlistName}.m3u8');
+  late final _folderController = TextEditingController(text: widget.defaultDir);
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _folderController.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.of(context).pop(_ExportM3uResult(
+        _folderController.text.trim(),
+        _nameController.text.trim(),
+      ));
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Export as M3U'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _nameController,
+            autofocus: true,
+            decoration: const InputDecoration(hintText: 'File name'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _folderController,
+            decoration: const InputDecoration(hintText: 'Folder'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Export')),
+      ],
+    );
   }
 }

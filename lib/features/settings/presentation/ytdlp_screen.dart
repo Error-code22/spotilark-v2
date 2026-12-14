@@ -260,31 +260,12 @@ class _YtDlpScreenState extends ConsumerState<YtDlpScreen> {
   }
 
   Future<void> _pickBinary() async {
-    final controller = TextEditingController(
-      text: ref.read(ytDlpBinaryProvider)?.path ?? '',
-    );
     final chosen = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('yt-dlp path'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: r'C:\tools\yt-dlp.exe'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Use'),
-          ),
-        ],
+      builder: (context) => _YtDlpPathDialog(
+        initial: ref.read(ytDlpBinaryProvider)?.path ?? '',
       ),
     );
-    controller.dispose();
     if (chosen == null || chosen.isEmpty) return;
     await ref.read(ytDlpBinaryProvider.notifier).setOverride(chosen);
     if (!mounted) return;
@@ -397,6 +378,50 @@ class _StatusCard extends StatelessWidget {
         ],
       ),
       isThreeLine: true,
+    );
+  }
+}
+
+/// yt-dlp path dialog: owns its [TextEditingController] and disposes it when
+/// the dialog unmounts — never after `showDialog` resolves.
+class _YtDlpPathDialog extends StatefulWidget {
+  const _YtDlpPathDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_YtDlpPathDialog> createState() => _YtDlpPathDialogState();
+}
+
+class _YtDlpPathDialogState extends State<_YtDlpPathDialog> {
+  late final _controller = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('yt-dlp path'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: const InputDecoration(hintText: r'C:\tools\yt-dlp.exe'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () =>
+              Navigator.of(context).pop(_controller.text.trim()),
+          child: const Text('Use'),
+        ),
+      ],
     );
   }
 }

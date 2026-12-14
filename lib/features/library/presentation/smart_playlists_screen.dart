@@ -185,7 +185,7 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
     );
   }
 
-  void _addRuleDialog() {
+  void _addRuleDialog() async {
     const fields = [
       'title',
       'artist',
@@ -213,72 +213,18 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
       'isFalse',
     ];
 
-    var field = fields.first;
-    var op = ops.first;
-    final valueController = TextEditingController();
-
-    showDialog<void>(
+    await showDialog<void>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Add Rule'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  initialValue: field,
-                  decoration: const InputDecoration(labelText: 'Field'),
-                  items: [
-                    for (final f in fields)
-                      DropdownMenuItem(value: f, child: Text(f)),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => field = v);
-                  },
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: op,
-                  decoration: const InputDecoration(labelText: 'Operator'),
-                  items: [
-                    for (final o in ops)
-                      DropdownMenuItem(value: o, child: Text(o)),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => op = v);
-                  },
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: valueController,
-                  decoration: const InputDecoration(labelText: 'Value'),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final value = valueController.text.trim();
-                if (value.isEmpty) return;
-                setState(() {
-                  _rules.add(
-                    SmartPlaylistRule(field: field, op: op, value: value),
-                  );
-                });
-                Navigator.of(dialogContext).pop();
-              },
-              child: const Text('Add'),
-            ),
-          ],
-        ),
+      builder: (dialogContext) => _AddRuleDialog(
+        fields: fields,
+        ops: ops,
+        onSave: (rule) {
+          setState(() {
+            _rules.add(rule);
+          });
+        },
       ),
-    ).then((_) => valueController.dispose());
+    );
   }
 
   Future<void> _save() async {
@@ -414,6 +360,99 @@ class _TracksList extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+/// Add-rule dialog for the smart playlist editor. Its [TextEditingController]
+/// lives inside this stateful widget and is disposed when the dialog unmounts
+/// — never after `showDialog` resolves, which crashes on the exit animation.
+class _AddRuleDialog extends StatefulWidget {
+  const _AddRuleDialog({
+    required this.fields,
+    required this.ops,
+    required this.onSave,
+  });
+
+  final List<String> fields;
+  final List<String> ops;
+  final void Function(SmartPlaylistRule) onSave;
+
+  @override
+  State<_AddRuleDialog> createState() => _AddRuleDialogState();
+}
+
+class _AddRuleDialogState extends State<_AddRuleDialog> {
+  var field = '';
+  var op = '';
+  late final _valueController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    field = widget.fields.isNotEmpty ? widget.fields.first : '';
+    op = widget.ops.isNotEmpty ? widget.ops.first : '';
+  }
+
+  @override
+  void dispose() {
+    _valueController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = _valueController.text.trim();
+    if (value.isEmpty) return;
+    Navigator.of(context).pop();
+    widget.onSave(SmartPlaylistRule(field: field, op: op, value: value));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add Rule'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DropdownButtonFormField<String>(
+              value: field.isEmpty ? null : field,
+              decoration: const InputDecoration(labelText: 'Field'),
+              items: [
+                for (final f in widget.fields)
+                  DropdownMenuItem(value: f, child: Text(f)),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => field = v);
+              },
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              value: op.isEmpty ? null : op,
+              decoration: const InputDecoration(labelText: 'Operator'),
+              items: [
+                for (final o in widget.ops)
+                  DropdownMenuItem(value: o, child: Text(o)),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => op = v);
+              },
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _valueController,
+              decoration: const InputDecoration(labelText: 'Value'),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Add')),
+      ],
     );
   }
 }
