@@ -21,7 +21,7 @@
 ## Library — Tab Host (MainScreen)
 
 - [x] **Music (Home) — Mobile**: list renders, header brand + sort/search/menu pills, 6 tabs (Video/Music/Playlists/Folder/Artists/Albums), row tap plays, long-press selection, overflow menu, pull-to-refresh, density respected.
-- [ ] **Music (Home) — PC**: desktop sidebar layout (expanded/collapsed/resizable), header pills only (no brand), hover states on tabs/rows, right-click/selection, keyboard navigation.
+- [ ] **Music (Home) — PC**: sidebar navigation (no chip strip), header action pills only (no brand), `Title` / `Duration` column labels above the list, hover states on rows, right-click/selection, keyboard navigation.
 - [ ] **Tab strip**: scrollable chips, Video chip has icon, selected = accent fill + black text, unselected = surface + dimmed text, animation 150ms.
 - [ ] **Header pills (sort/search/menu/connect)**: squircle shape, tooltips, menu items (Profile→Settings, Settings, Connect, History→Memories).
 - [ ] **Selection mode**: replaces head with count + select-all + close, hides tab strip, checkboxes on rows, SelectionBar appears at bottom with bulk actions.
@@ -235,9 +235,10 @@
 
 ## Desktop-Specific
 
-- [ ] **Sidebar — Expanded**: 6 tab icons + labels, selected highlight, hover on unselected, resize handle (drag to collapse/expand), width persists.
-- [ ] **Sidebar — Collapsed**: icons only, tooltip on hover, expand on hover/drag, min width ~72dp.
+- [ ] **Sidebar — Expanded**: Home / Videos / Playlists / Folders / Upload / Artists / Albums with labels, selected highlight, hover on unselected, resize handle (drag to collapse/expand), width persists.
+- [ ] **Sidebar — Collapsed**: icons only, tooltip on hover, expand on hover/drag, min width 80dp.
 - [ ] **Sidebar — Resizing**: smooth drag, content area flexes, min/max constraints respected, state saved.
+- [ ] **Desktop list header**: `Title` and `Duration` labels align with the song rows; duration sits left of the row overflow button; hidden while multi-selecting.
 - [ ] **Desktop mini player**: row layout (left cover+title+like, center waveform seekbar+controls, right volume+controls), hover on buttons, click cover expands, keyboard media keys work.
 - [ ] **Desktop empty states**: Library tabs show "Choose folder" / "Grant access" buttons that open Settings, not just messages.
 - [ ] **Settings grid**: responsive (2-3 cols), hover lift, keyboard focus ring.

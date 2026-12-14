@@ -637,3 +637,9 @@ Status: implemented behind the "Play on PC" action on Android local tracks.
   icons and "Tap to play" queues the library from the last-played song. Desktop
   brand is fixed-width and never shifts when the sidebar collapses or resizes.
   Added `UI_UX_CHECKLIST.md` (166 checks, mobile/PC split) for sign-off.
+- Round (desktop): the phone chip strip is gone — the sidebar is the only tab
+  switcher, and Videos moved into it so it stays reachable. The freed row now
+  carries Spotify-style `Title` / `Duration` column labels above the Music
+  list (hidden during multi-select), aligned to the row cover/trailing slots.
+  The pill cover clip is square now; the old rounded clip was cutting the
+  cover's left edge.
