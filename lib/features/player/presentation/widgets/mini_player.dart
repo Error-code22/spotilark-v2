@@ -17,6 +17,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../library/presentation/widgets/album_art.dart';
 import '../../../playback/data/playback_providers.dart';
+import '../../../library/data/library_providers.dart';
+import '../../../../core/theme/lark_tokens.dart';
 
 /// Whether the pill should use the desktop row layout. Overridable so widget
 /// tests (which run on a desktop host) can exercise the phone layout.
@@ -170,19 +172,15 @@ class _MiniPlayerContent extends ConsumerWidget {
     final debounce = _DebounceTimer();
     final isDark = theme.brightness == Brightness.dark;
 
-    // Skeleton state — no track loaded. Show shimmer placeholders instead of
-    // real content; the pill itself stays visible either way.
+    // Empty state — no track loaded. Show a static "Tap to play" placeholder
+    // instead of the heavy shimmer skeleton; tapping plays a recent track.
     final item = ref.watch(mediaItemProvider).value;
     if (item == null) {
-      final Widget inner = isDesktop
-          ? _DesktopSkeleton(theme: theme)
-          : _MobileSkeleton(
-              theme: theme,
-              base: isDark ? const Color(0xFF3C3C3C) : const Color(0xFFE0E0E0),
-              highlight:
-                  isDark ? const Color(0xFF4E4E4E) : const Color(0xFFF0F0F0),
-            );
-      return _pill(theme: theme, bgColor: bgColor, child: inner);
+      return _pill(
+        theme: theme,
+        bgColor: bgColor,
+        child: const _EmptyPillPlaceholder(),
+      );
     }
 
     Future<void> _openNowPlaying() async {
@@ -262,7 +260,7 @@ class _MiniPlayerContent extends ConsumerWidget {
           margin: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(
             color: bgColor,
-            borderRadius: BorderRadius.circular(26),
+            borderRadius: LarkTokens.cardRadius,
             border: Border.all(
               color: theme.colorScheme.onSurface.withValues(alpha: 0.14),
               width: 1,
@@ -685,6 +683,97 @@ class _MobileProgressLine extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(1),
                 ),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Empty pill state: static "Tap to play" placeholder with no shimmer
+/// animation. Tapping it plays the most recent track so new users hear
+/// something immediately instead of staring at a blank bar.
+class _EmptyPillPlaceholder extends ConsumerWidget {
+  const _EmptyPillPlaceholder();
+
+  /// Picks the most recent track and starts playback through the music engine.
+  Future<void> _playRecent(WidgetRef ref) async {
+    final recent = ref.read(recentTracksProvider).value;
+    final track = recent?.first;
+    if (track == null) return;
+    final handler = ref.read(audioHandlerProvider);
+    final item = mediaItemForTrack(track);
+    await handler.setQueueAndPlay([item]);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final recent = ref.watch(recentTracksProvider).value;
+    final hasRecent = (recent?.isNotEmpty ?? false);
+    final weak = cs.onSurface.withValues(alpha: 0.5);
+
+    return GestureDetector(
+      onTap: hasRecent ? () => _playRecent(ref) : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Music note icon.
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: cs.onSurface.withValues(
+                  alpha: isDark ? 0.10 : 0.08,
+                ),
+                borderRadius: LarkTokens.thumbRadius,
+              ),
+              child: Icon(
+                Icons.music_note,
+                color: cs.onSurface.withValues(alpha: 0.75),
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 12),
+            // "Tap to play" plus subtle secondary icons.
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Tap to play',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.queue_music, size: 13, color: weak),
+                      const SizedBox(width: 7),
+                      Icon(Icons.repeat, size: 13, color: weak),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            // Play button.
+            IconButton(
+              icon: Icon(
+                Icons.play_arrow,
+                color: cs.onSurface,
+                size: 30,
+              ),
+              onPressed: hasRecent ? () => _playRecent(ref) : null,
             ),
           ],
         ),
