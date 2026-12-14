@@ -637,9 +637,10 @@ class _MobileContentArea extends ConsumerWidget {
 
         return Stack(
           children: [
-            // Moving content area (clipped to pill rounded rect)
-            ClipRRect(
-              borderRadius: LarkTokens.cardRadius,
+            // Moving content area (clipped to the pill's inner rectangle).
+            // A rounded clip here would cut the left edge of the 40dp cover,
+            // because the pill already provides the only rounded corners.
+            ClipRect(
               child: Transform.translate(
                 offset: Offset(dragOffset, 0),
                 child: Transform.scale(
