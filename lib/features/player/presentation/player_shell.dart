@@ -13,7 +13,6 @@ import 'widgets/eq_panel.dart';
 import 'widgets/full_controls.dart';
 import 'widgets/inline_lyric.dart';
 import 'widgets/lyrics_page.dart';
-import 'widgets/marquee_text.dart';
 import 'widgets/mini_player.dart';
 import 'widgets/player_seek_bar.dart';
 import 'widgets/queue_panel.dart';
@@ -1291,6 +1290,10 @@ class _HeaderSeek extends ConsumerWidget {
 /// widget does NOT watch any providers — it is a pure geometry+text widget
 /// rebuilt only by the parent AnimatedBuilder, avoiding provider subscriptions
 /// per frame.
+///
+/// PERFORMANCE FIX: All text and cover widgets are built ONCE with stable
+/// sizes/styles, then animated purely via transforms/position. No per-frame
+/// TextPainter layout, no AlbumArt reconstruction, no fontSize lerp.
 class _MorphLayer extends StatelessWidget {
   const _MorphLayer({
     required this.screen,
@@ -1411,100 +1414,83 @@ class _MorphLayer extends StatelessWidget {
       pc,
     )!;
 
-    // mini left → detail centred → header left (no enum-index jumps).
-    final baseAlignment =
-        Alignment.lerp(Alignment.centerLeft, Alignment.center, tc) ??
-        Alignment.center;
-    final alignment =
-        Alignment.lerp(baseAlignment, Alignment.centerLeft, pc) ??
-        Alignment.centerLeft;
-
-    final side = coverRect.width;
-    final radius = BorderRadius.circular(
-      Tween<double>(begin: 8, end: 16).transform(tc),
-    );
-
-    // Font morph: mini → detail → header (dump tv_title ≈16dp, tv_artist ≈13).
-    final titleFontBase = Tween<double>(begin: 14, end: 20).transform(tc);
-    final titleFont = titleFontBase + (16.0 - titleFontBase) * pc;
-    final artistFontBase = Tween<double>(begin: 12, end: 14).transform(tc);
-    final artistFont = artistFontBase + (13.0 - artistFontBase) * pc;
-
-    final titleStyle = (theme.textTheme.titleMedium ?? const TextStyle())
-        .copyWith(fontSize: titleFont, fontWeight: FontWeight.w600);
-
-    // Build the cover art ONCE per frame (not per widget inside the Stack).
-    // The AnimatedScale handles the play/pause bounce; we pass the AlbumArt
-    // as its child so the image widget is not re-instantiated with new
-    // size/radius every frame — only the transform changes.
+    final coverSize = detailCover.width; // full size (~screen.width - 96, max 320)
     final coverArt = AlbumArt(
       albumId: albumId,
       imageUrl: artUrl,
-      size: side,
-      borderRadius: radius,
+      size: coverSize,
+      // Fixed radius: morphing it per frame would need a clip layer.
+      borderRadius: BorderRadius.circular(16),
     );
+
+    // Title/Artist: build ONCE with stable styles (detail size), animate via
+    // transform + position. This avoids per-frame TextPainter layout.
+    final titleStyle = (theme.textTheme.titleMedium ?? const TextStyle())
+        .copyWith(fontSize: 20, fontWeight: FontWeight.w600);
+    final artistStyle = theme.textTheme.bodySmall?.copyWith(
+      fontSize: 14,
+      color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+    ) ?? const TextStyle(fontSize: 14);
+
+    // Text widgets built once, reused via child of transform.
+    final titleText = Text(
+      item.title,
+      maxLines: detailTitleTwoLines ? 2 : 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: detailTitleTwoLines ? TextAlign.center : TextAlign.start,
+      style: titleStyle,
+    );
+    final artistText = Text(
+      item.artist ?? '',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: artistStyle,
+    );
+
+    // Mini title/artist are owned by MiniPlayer at rest; this layer only
+    // renders while the shell is expanding, so plain text is enough here.
 
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        // Cover: position/size from the shell's lerp (may overshoot >1),
-        // play/pause scale nested inside it.
+        // Cover: laid out at the fixed detail rect, mapped to coverRect.
         Positioned.fromRect(
-          rect: coverRect,
-          child: Center(
-            child: AnimatedScale(
-              scale: isPlaying ? 1.0 : 0.90,
-              duration: const Duration(milliseconds: 300),
-              curve: const Cubic(0.2, 0, 0.4, 1),
-              // Real cover art (M4's AlbumArt) instead of M3's placeholder.
-              // The same widget covers minibar, full player and the compact
-              // header thumb; the morph supplies size and corner radius.
-              child: coverArt,
+          rect: detailCover,
+          child: RepaintBoundary(
+            child: Transform(
+              alignment: Alignment.topLeft,
+              transform: _rectMap(detailCover, coverRect),
+              child: AnimatedScale(
+                scale: isPlaying ? 1.0 : 0.90,
+                duration: const Duration(milliseconds: 300),
+                curve: const Cubic(0.2, 0, 0.4, 1),
+                child: coverArt,
+              ),
             ),
           ),
         ),
 
-        // Title: single morphing text — alignment lerps via Align so there
-        // is never an enum-index jump mid-flight. At rest in the minibar the
-        // title is a self-scrolling marquee, like the reference mini bar; while
-        // the shell morphs it stays static so nothing fights the motion.
+        // Title: laid out at the fixed detail rect, mapped to titleRect.
+        // RepaintBoundary inside Positioned to avoid ParentDataWidget errors.
         Positioned.fromRect(
-          rect: titleRect,
-          child: tc < 0.01 && pc < 0.01
-              ? MarqueeText(
-                  key: const ValueKey('mini-title-marquee'),
-                  text: item.title,
-                  style: titleStyle,
-                )
-              : Align(
-                  alignment: alignment,
-                  child: Text(
-                    item.title,
-                    maxLines:
-                        detailTitleTwoLines && tc > 0.95 && pc < 0.05 ? 2 : 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign:
-                        detailTitleTwoLines && tc > 0.95 && pc < 0.05
-                            ? TextAlign.center
-                            : TextAlign.start,
-                    style: titleStyle,
-                  ),
-                ),
+          rect: detailTitleRect,
+          child: RepaintBoundary(
+            child: Transform(
+              alignment: Alignment.topLeft,
+              transform: _rectMap(detailTitleRect, titleRect),
+              child: titleText,
+            ),
+          ),
         ),
 
-        // Artist.
+        // Artist: laid out at the fixed detail rect, mapped to artistRect.
         Positioned.fromRect(
-          rect: artistRect,
-          child: Align(
-            alignment: alignment,
-            child: Text(
-              item.artist ?? '',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: artistFont,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-              ),
+          rect: detailArtistRect,
+          child: RepaintBoundary(
+            child: Transform(
+              alignment: Alignment.topLeft,
+              transform: _rectMap(detailArtistRect, artistRect),
+              child: artistText,
             ),
           ),
         ),
@@ -1526,6 +1512,25 @@ class _MorphLayer extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  /// Returns a matrix that maps [src] onto [dst] with a uniform scale.
+  /// Includes translation and uniform scale (no rotation/shear).
+  static Matrix4 _rectMap(Rect src, Rect dst) {
+    if (src.isEmpty || dst.isEmpty || src.width <= 0) {
+      return Matrix4.identity();
+    }
+    final scale = dst.width / src.width;
+    final dx = dst.left - src.left * scale;
+    final dy = dst.top - src.top * scale;
+    // Manual matrix construction to avoid deprecated translate/scale and
+    // Vector3 import issues. Column-major: [0,4,8,12] = [x,y,z,w] axes.
+    final m = Matrix4.identity();
+    m[0] = scale; // m11
+    m[5] = scale; // m22
+    m[12] = dx; // m14 (translate x)
+    m[13] = dy; // m24 (translate y)
+    return m;
   }
 }
 
