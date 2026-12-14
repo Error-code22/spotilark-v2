@@ -159,19 +159,6 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     // then this shell (queue → collapse), and only when EVERY observer
     // returns false does the framework exit via SystemNavigator.pop.
     WidgetsBinding.instance.addObserver(this);
-    // Expand the shell to the full player panel when the mini player
-    // (cover/title tap, or swipe up) requests it. Registered once here so the
-    // listener is not re-created on every build.
-    ref.listen<bool>(shellExpandProvider, (_, shouldExpand) {
-      if (shouldExpand) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            _setExpanded(true);
-            ref.read(shellExpandProvider.notifier).clear();
-          }
-        });
-      }
-    });
   }
 
   @override
@@ -417,6 +404,20 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     final currentTrack = ref.watch(currentTrackProvider).value;
     final wallpaper = ref.watch(playerWallpaperProvider);
     final bottomInset = mq.viewPadding.bottom;
+
+    // Expand the shell to the full player panel when the mini player
+    // (cover/title tap, or swipe up) requests it. ref.listen inside build is
+    // Riverpod's documented pattern — the listener is scoped to this build.
+    ref.listen<bool>(shellExpandProvider, (_, shouldExpand) {
+      if (shouldExpand) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _setExpanded(true);
+            ref.read(shellExpandProvider.notifier).clear();
+          }
+        });
+      }
+    });
 
     return AnimatedBuilder(
       animation: Listenable.merge([_t, _queue, _lyrics, _eq]),
