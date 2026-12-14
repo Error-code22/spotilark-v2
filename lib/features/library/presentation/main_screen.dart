@@ -187,6 +187,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                   if (isDesktop) {
                     return Row(
                       children: [
+                        // DesktopSidebar now manages its own width (resizable pill)
                         DesktopSidebar(
                           selectedIndex: _index,
                           onSelect: _select,
