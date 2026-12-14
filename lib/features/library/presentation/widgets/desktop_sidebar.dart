@@ -120,27 +120,33 @@ class _DesktopSidebarState extends State<DesktopSidebar>
       builder: (context, _) {
         final currentWidth =
             _animationController.isAnimating ? _widthAnimation.value : _width;
+        // Keep the column at least as wide as the default pill so collapsing
+        // or resizing the pill never moves the brand above it.
+        final columnWidth = currentWidth < _defaultExpandedWidth
+            ? _defaultExpandedWidth
+            : currentWidth;
         return SizedBox(
           // Pill margins are 16 on each side, so the column is that much wider.
-          width: currentWidth + LarkTokens.space4 * 2,
+          width: columnWidth + LarkTokens.space4 * 2,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // ── Brand, outside the pill (top-left corner) ───────────────
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  LarkTokens.space4 * 2,
-                  LarkTokens.space4,
-                  LarkTokens.space4,
-                  0,
-                ),
-                child: Row(
-                  mainAxisAlignment: _collapsed
-                      ? MainAxisAlignment.center
-                      : MainAxisAlignment.start,
-                  children: [
-                    Icon(Icons.library_music, color: accent, size: 26),
-                    if (!_collapsed) ...[
+              // Fixed-width brand row: icon + name stay identical in every
+              // sidebar state (expanded, dragging, collapsed).
+              SizedBox(
+                width: _defaultExpandedWidth,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    LarkTokens.space4 * 2,
+                    LarkTokens.space4,
+                    LarkTokens.space4,
+                    0,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.start,
+                    children: [
+                      Icon(Icons.library_music, color: accent, size: 26),
                       const SizedBox(width: LarkTokens.space2),
                       Flexible(
                         child: Text(
@@ -157,21 +163,27 @@ class _DesktopSidebarState extends State<DesktopSidebar>
                         ),
                       ),
                     ],
-                  ],
+                  ),
                 ),
               ),
               const SizedBox(height: LarkTokens.space2),
 
               // ── Floating navigation pill, starting at Home ─────────────
               Expanded(
-                child: Container(
-                  margin: const EdgeInsets.fromLTRB(
-                    LarkTokens.space4,
-                    0,
-                    LarkTokens.space4,
-                    LarkTokens.space4,
-                  ),
-                  decoration: BoxDecoration(
+                // Pill width follows the drag/collapse; it stays left-aligned
+                // inside the wider column so the brand above never shifts.
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: SizedBox(
+                    width: currentWidth,
+                    child: Container(
+                      margin: const EdgeInsets.fromLTRB(
+                        LarkTokens.space4,
+                        0,
+                        LarkTokens.space4,
+                        LarkTokens.space4,
+                      ),
+                      decoration: BoxDecoration(
                     color: surfaceColor,
                     // Squircle corners, same radius as the app's cards and
                     // chips — a fully rounded pill looked too curved here.
@@ -285,6 +297,8 @@ class _DesktopSidebarState extends State<DesktopSidebar>
                           ),
                         ),
                     ],
+                  ),
+                ),
                   ),
                 ),
               ),
