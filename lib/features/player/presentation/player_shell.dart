@@ -237,6 +237,10 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
   }
 
   void _setExpanded(bool expand) {
+    // Without a track there is nothing to show at detail size: expanding
+    // would fade the mini pill to 0 (minibar opacity is 1-2t) and leave an
+    // invisible full-screen shell. Collapsing is always allowed.
+    if (expand && ref.read(mediaItemProvider).value == null) return;
     if (!expand) {
       _queue.reverse();
       _lyrics.reverse();
@@ -422,11 +426,18 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
       if (shouldExpand) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
-            _setExpanded(true);
+            if (mediaItem != null) _setExpanded(true);
             ref.read(shellExpandProvider.notifier).clear();
           }
         });
       }
+    });
+
+    // If the queue empties while the shell is open (stream ends, library
+    // cleared, …) drop back to the mini pill instead of staying on a blank
+    // full-screen panel.
+    ref.listen(mediaItemProvider, (_, next) {
+      if (next.value == null && _t.value > 0) _setExpanded(false);
     });
 
     // Pre-build the static app content (Navigator) so it's NEVER rebuilt
@@ -517,14 +528,23 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                     child: IgnorePointer(
                       ignoring: t >= 0.5,
                       child: Opacity(
-                        opacity: (1 - 2 * t).clamp(0.0, 1.0),
+                        // The empty pill must stay visible: only fade the
+                        // strip while there is a track to morph into.
+                        opacity:
+                            mediaItem == null ? 1.0 : (1 - 2 * t).clamp(0.0, 1.0),
                         child: GestureDetector(
                           behavior: HitTestBehavior.translucent,
                           // Tap empty strip area → expand (Lark top_click_mask).
                           // Taps on the child buttons are claimed by them first.
-                          onTap: () => _setExpanded(true),
-                          onVerticalDragUpdate: _onDragUpdate,
-                          onVerticalDragEnd: _onDragEnd,
+                          // With no track there is nothing to expand into, so
+                          // the gesture is disabled and the empty pill's own
+                          // "Tap to play" stays the only action.
+                          onTap:
+                              mediaItem == null ? null : () => _setExpanded(true),
+                          onVerticalDragUpdate:
+                              mediaItem == null ? null : _onDragUpdate,
+                          onVerticalDragEnd:
+                              mediaItem == null ? null : _onDragEnd,
                           child: Container(
                             padding: EdgeInsets.only(bottom: bottomInset),
                             // Transparent — no color, border, radius, or shadow.
