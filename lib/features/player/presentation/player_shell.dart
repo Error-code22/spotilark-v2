@@ -10,8 +10,8 @@ import '../../playback/data/playback_providers.dart';
 import '../../library/presentation/widgets/album_art.dart';
 import '../../library/presentation/widgets/cover_color.dart';
 import 'widgets/eq_panel.dart';
+import 'widgets/detail_lyrics.dart';
 import 'widgets/full_controls.dart';
-import 'widgets/inline_lyric.dart';
 import 'widgets/lyrics_page.dart';
 import 'widgets/mini_player.dart';
 import 'widgets/player_seek_bar.dart';
@@ -182,8 +182,23 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
       try {
         ref.read(audioHandlerProvider).flushResume();
       } catch (_) {
-        // Pre-init / test harness — nothing to flush.
+        // Pre-init / test harness - nothing to flush.
       }
+    }
+    if (state == AppLifecycleState.resumed) {
+      // Recovery: an expand/slide that was mid-flight when the app lost focus
+      // can remain frozen (animations pause while backgrounded). A half-open
+      // full player keeps `appContent` uninteractive while its chrome is
+      // invisible — the "everything dead except the pill" state. Snap to the
+      // nearest stable state; every call is idempotent at 0/1.
+      if (_t.value > 0 && _t.value < 1) {
+        _setExpanded(_t.value >= 0.5);
+      }
+      for (final panel in [_queue, _lyrics, _eq]) {
+        if (panel.value > 0 && panel.value < 1) panel.reverse();
+      }
+      // Lyrics/queue/equalizer panels are the only things that can sit above
+      // the shell; if one is fully open it stays open.
     }
   }
 
@@ -312,15 +327,46 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
   static const double _thumbSide = 64;
   static const double _thumbLeft = 16;
 
+  /// Height of the detail title block (1 or 2 lines) at the real detail
+  /// font/width, so the artist/waveform/transport below it stay put when the
+  /// title wraps. Shared by the morph layer and the detail layout.
+  static double _detailTitleHeight(
+    BuildContext context,
+    String title,
+    double maxWidth,
+  ) {
+    final theme = Theme.of(context);
+    final style = (theme.textTheme.titleMedium ?? const TextStyle()).copyWith(
+      fontSize: 20,
+      fontWeight: FontWeight.w600,
+    );
+    final painter = TextPainter(
+      text: TextSpan(text: title, style: style),
+      maxLines: 2,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: maxWidth.clamp(1.0, double.infinity));
+    final twoLines = painter.computeLineMetrics().length > 1;
+    final height = twoLines ? painter.height : 26.0;
+    painter.dispose();
+    return height;
+  }
+
   /// The expanded-player cover in its detail state (dump `10_player_detail`:
   /// 548 px square, 86 px margins, top 140 px).
+  ///
+  /// Height-capped: the portrait stack now carries the title/heart, artist,
+  /// waveform, transport AND an inline lyric area below it, so a full-width
+  /// 320 dp cover would not fit on short phones.
   Rect _fullCover(Size screen) {
     final side = (screen.width - 96).clamp(0.0, 320.0);
+    final heightCapped = (screen.height * 0.30).clamp(0.0, 320.0);
+    final actual = side < heightCapped ? side : heightCapped;
     return Rect.fromLTWH(
-      (screen.width - side) / 2,
+      (screen.width - actual) / 2,
       screen.height * _fullTopRatio,
-      side,
-      side,
+      actual,
+      actual,
     );
   }
 
@@ -415,6 +461,11 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     final artUrl = rawArtUrl is String && rawArtUrl.isNotEmpty
         ? rawArtUrl
         : mediaItem?.artUri?.toString();
+    final rawArtFallback = mediaItem?.extras?['artFallbackUrl'];
+    final artFallbackUrl =
+        rawArtFallback is String && rawArtFallback.isNotEmpty
+        ? rawArtFallback
+        : null;
     final coverColor =
         albumId == null ? null : ref.watch(coverColorProvider(albumId)).value;
     final bottomInset = mq.viewPadding.bottom;
@@ -473,6 +524,40 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
         final panelTop = landscape
             ? mq.viewPadding.top
             : screen.height * _panelTopRatio;
+
+        // One source of truth for the portrait detail stack: cover → title
+        // (+ heart at the end of its last line) → artist → waveform →
+        // transport → inline lyrics. The morph layer maps into these rects.
+        final detailCover = _fullCover(screen);
+        final detailTitleWidth = (screen.width - 48 - 40).clamp(1.0, 999.0);
+        final detailTitleHeight = mediaItem == null
+            ? 26.0
+            : _detailTitleHeight(context, mediaItem.title, detailTitleWidth);
+        final detailTitleRect = Rect.fromLTWH(
+          24,
+          detailCover.bottom + 20,
+          detailTitleWidth,
+          detailTitleHeight,
+        );
+        final detailArtistRect = Rect.fromLTWH(
+          24,
+          detailTitleRect.bottom + 4,
+          screen.width - 48,
+          18,
+        );
+        // Heart: 40 dp tap target whose icon centres on the LAST title line
+        // (26 dp line height) instead of the whole block.
+        final detailHeartRect = Rect.fromLTWH(
+          screen.width - 16 - 40,
+          detailTitleRect.bottom - 33,
+          40,
+          40,
+        );
+        final detailWaveTop = detailArtistRect.bottom + 10;
+        final detailControlsTop = detailWaveTop + 76 + 4;
+        final detailLyricsTop = detailControlsTop + 68 + 10;
+        final detailChromeOpacity =
+            ((t - 0.35) / 0.4).clamp(0.0, 1.0) * (1 - pc);
 
         // Back is NOT handled here: PopScope registers with
         // ModalRoute.of(context), which is null above the Navigator — a
@@ -573,53 +658,129 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                       bottomInset: bottomInset,
                       item: mediaItem,
                       coverRect: _coverRect(screen, t, p, bottomInset),
-                      detailCover: _fullCover(screen),
+                      detailCover: detailCover,
+                      detailTitleRect: detailTitleRect,
+                      detailArtistRect: detailArtistRect,
                       albumId: albumId,
                       artUrl: artUrl,
+                      artFallbackUrl: artFallbackUrl,
                       isPlaying: isPlaying,
                     ),
                   ),
                 ),
 
-                // ── full-player controls (late chrome, fades in 0.35→0.75) ─
+                // ── detail chrome (late, fades in 0.35→0.75) ────────────────
+                // Order top→bottom: waveform under the artist, transport
+                // under the waveform (heart moved to the end of the title),
+                // inline lyrics filling the rest above the bottom strip.
+                Positioned(
+                  left: 24,
+                  right: 24,
+                  top: detailWaveTop,
+                  child: RepaintBoundary(
+                    child: IgnorePointer(
+                      ignoring: t < 0.5 || pc > 0.05,
+                      child: Opacity(
+                        opacity: detailChromeOpacity,
+                        child: const _SeekBarBlock(),
+                      ),
+                    ),
+                  ),
+                ),
                 Positioned(
                   left: 0,
                   right: 0,
-                  bottom: bottomInset + 48,
+                  top: detailControlsTop,
                   child: RepaintBoundary(
                     child: IgnorePointer(
-                        ignoring: t < 0.5,
-                        child: Opacity(
-                          opacity: ((t - 0.35) / 0.4).clamp(0.0, 1.0),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 32),
-                                child: const _SeekBarBlock(),
-                              ),
-                              const SizedBox(height: 24),
-                              FullControls(
-                                isPlaying: isPlaying,
-                                isFavorite: currentTrack?.isFavorite ?? false,
-                                onPlayPause: _togglePlayPause,
-                                onNext: () =>
-                                  ref.read(audioHandlerProvider).skipToNext(),
-                              onPrevious: () =>
-                                  ref.read(audioHandlerProvider).skipToPrevious(),
-                              onToggleFavorite: () {
-                                final track = currentTrack;
-                                if (track == null) return;
-                                ref
-                                    .read(libraryRepositoryProvider)
-                                    .setTrackFavorite(
-                                      track.id,
-                                      favorite: !track.isFavorite,
-                                    );
-                              },
-                            ),
-                          ],
+                      ignoring: t < 0.5 || pc > 0.05,
+                      child: Opacity(
+                        opacity: detailChromeOpacity,
+                        child: Center(
+                          child: FullControls(
+                            isPlaying: isPlaying,
+                            isFavorite: currentTrack?.isFavorite ?? false,
+                            showFavorite: false,
+                            onPlayPause: _togglePlayPause,
+                            onNext: () =>
+                                ref.read(audioHandlerProvider).skipToNext(),
+                            onPrevious: () =>
+                                ref.read(audioHandlerProvider).skipToPrevious(),
+                            onToggleFavorite: () {
+                              final track = currentTrack;
+                              if (track == null) return;
+                              ref
+                                  .read(libraryRepositoryProvider)
+                                  .setTrackFavorite(
+                                    track.id,
+                                    favorite: !track.isFavorite,
+                                  );
+                            },
+                          ),
                         ),
+                      ),
+                    ),
+                  ),
+                ),
+                // Heart at the end of the title block (second line when the
+                // title wraps), like the reference player.
+                Positioned(
+                  left: detailHeartRect.left,
+                  top: detailHeartRect.top,
+                  width: detailHeartRect.width,
+                  height: detailHeartRect.height,
+                  child: RepaintBoundary(
+                    child: IgnorePointer(
+                      ignoring: t < 0.5 || pc > 0.05,
+                      child: Opacity(
+                        opacity: detailChromeOpacity,
+                        child: IconButton(
+                          key: const ValueKey('detail-heart'),
+                          tooltip: (currentTrack?.isFavorite ?? false)
+                              ? 'Remove from favourites'
+                              : 'Add to favourites',
+                          padding: EdgeInsets.zero,
+                          iconSize: 24,
+                          color: (currentTrack?.isFavorite ?? false)
+                              ? theme.colorScheme.primary
+                              : theme.colorScheme.onSurface.withValues(
+                                  alpha: 0.75,
+                                ),
+                          icon: Icon(
+                            (currentTrack?.isFavorite ?? false)
+                                ? Icons.favorite
+                                : Icons.favorite_border,
+                          ),
+                          onPressed: () {
+                            final track = currentTrack;
+                            if (track == null) return;
+                            ref
+                                .read(libraryRepositoryProvider)
+                                .setTrackFavorite(
+                                  track.id,
+                                  favorite: !track.isFavorite,
+                                );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                // Lyrics fill the space between the transport and the bottom
+                // strip; the tab still opens the full page for offset/editing.
+                Positioned(
+                  left: 24,
+                  right: 24,
+                  top: detailLyricsTop,
+                  bottom: bottomInset + 44 + 8,
+                  child: IgnorePointer(
+                    ignoring: t < 0.5 || pc > 0.05,
+                    child: Opacity(
+                      opacity: detailChromeOpacity,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _openLyrics,
+                        child: DetailLyrics(itemId: mediaItem.id),
                       ),
                     ),
                   ),
@@ -1323,8 +1484,11 @@ class _MorphLayer extends StatelessWidget {
     required this.item,
     required this.coverRect,
     required this.detailCover,
+    required this.detailTitleRect,
+    required this.detailArtistRect,
     required this.albumId,
     required this.artUrl,
+    required this.artFallbackUrl,
     required this.isPlaying,
   });
 
@@ -1342,8 +1506,13 @@ class _MorphLayer extends StatelessWidget {
   /// while p runs; anchoring to it would double-move the text).
   final Rect detailCover;
 
+  /// Fixed portrait detail rects from the shell's single layout source.
+  final Rect detailTitleRect;
+  final Rect detailArtistRect;
+
   final int? albumId;
   final String? artUrl;
+  final String? artFallbackUrl;
   final bool isPlaying;
 
   @override
@@ -1371,42 +1540,15 @@ class _MorphLayer extends StatelessWidget {
     final headerLeft = 96.0;
     final headerWidth = (screen.width - headerLeft - 72).clamp(0.0, 999.0);
 
-    // Detail byline: a long title may use a second line. Measure at the real
-    // detail font/width so the artist block (and the inline lyric under it)
-    // only moves when the wrap actually happens — short titles keep the
-    // original single-line layout exactly.
-    final detailTitleStyle = (theme.textTheme.titleMedium ?? const TextStyle())
-        .copyWith(fontSize: 20, fontWeight: FontWeight.w600);
-    final detailTitlePainter = TextPainter(
-      text: TextSpan(text: item.title, style: detailTitleStyle),
-      maxLines: 2,
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout(maxWidth: (screen.width - 48).clamp(1.0, double.infinity));
-    final detailTitleTwoLines =
-        detailTitlePainter.computeLineMetrics().length > 1;
-    final detailTitleHeight = detailTitleTwoLines
-        ? detailTitlePainter.height
-        : 26.0;
-    detailTitlePainter.dispose();
+    // Detail rects come from the shell's layout source; the morph only needs
+    // to know whether the title wrapped so it can keep two lines.
+    final detailTitleTwoLines = detailTitleRect.height > 30;
 
-    final detailTitleRect = Rect.fromLTWH(
-      24,
-      detailCover.bottom + 24,
-      screen.width - 48,
-      detailTitleHeight,
-    );
     final headerTitleRect = Rect.fromLTWH(
       headerLeft,
       screen.height * _PlayerShellState._titleTopRatio,
       headerWidth,
       20,
-    );
-    final detailArtistRect = Rect.fromLTWH(
-      24,
-      detailTitleRect.bottom + 4,
-      screen.width - 48,
-      18,
     );
     final headerArtistRect = Rect.fromLTWH(
       headerLeft,
@@ -1438,6 +1580,7 @@ class _MorphLayer extends StatelessWidget {
     final coverArt = AlbumArt(
       albumId: albumId,
       imageUrl: artUrl,
+      imageFallbackUrl: artFallbackUrl,
       size: coverSize,
       // Fixed radius: morphing it per frame would need a clip layer.
       borderRadius: BorderRadius.circular(16),
@@ -1511,22 +1654,6 @@ class _MorphLayer extends StatelessWidget {
               alignment: Alignment.topLeft,
               transform: _rectMap(detailArtistRect, artistRect),
               child: artistText,
-            ),
-          ),
-        ),
-
-        // M5 — the inline synced lyric (`tv_lyrics_content`): part of the
-        // DETAIL byline — fades out as the page opens (the compact header
-        // has no room for it). Full-screen lyrics are available via the
-        // lyrics-tab button in the controls.
-        Positioned(
-          left: 24,
-          right: 24,
-          top: artistRect.bottom + 6,
-          child: IgnorePointer(
-            child: Opacity(
-              opacity: (((tc - 0.5) / 0.3).clamp(0.0, 1.0)) * (1 - pc),
-              child: InlineLyricLine(itemId: item.id, width: screen.width - 48),
             ),
           ),
         ),

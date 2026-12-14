@@ -124,7 +124,9 @@
 
 ## Player — Full Player (Portrait)
 
-- [ ] **Full player — Mobile**: expand animation 600ms overshoot spring (Cubic 0.56,1.25,0.6,1), cover morphs from pill → large centered square (max 320dp), title/artist morph positions, background gradient from cover color/wallpaper, waveform seekbar, full controls (prev/play-pause/next/favorite), bottom tab strip (EQ/Speed/Lyrics/Queue/Mode).
+- [ ] **Full player — Mobile**: expand animation 600ms overshoot spring (Cubic 0.56,1.25,0.6,1), cover morphs from pill → large centered square (height-capped at 30% of the screen, max 320dp), title/artist morph positions, background gradient from cover color/wallpaper, waveform seekbar, full controls (prev/play-pause/next/±10s), bottom tab strip (EQ/Speed/Lyrics/Queue/Mode).
+- [ ] **Portrait stack order**: heart sits at the end of the title's last line; waveform directly under the artist; transport (prev/play/next/±10s) under the waveform; lyrics preview fills the space below and taps through to the full lyrics page.
+- [ ] **Cover sharpness**: YouTube and Spotify-import covers use `maxresdefault` where available, with the extractor still (hqdefault) as a one-shot fallback instead of dropping to the placeholder.
 - [ ] **Full player gestures**: drag down collapses, tap cover? (no action per decompile), drag on cover/background collapses.
 - [ ] **Compact header (when panel open)**: cover → top-left thumb (64dp), title/artist → right of thumb, thin seekbar (no labels), play/pause top-right (64dp), inline lyric fades out.
 - [ ] **Wallpaper**: user photo with readability scrim, cross-fades on track change, fallback to cover-color gradient.

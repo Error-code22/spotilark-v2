@@ -21,6 +21,7 @@ class FullControls extends ConsumerWidget {
     required this.onNext,
     required this.onPrevious,
     required this.onToggleFavorite,
+    this.showFavorite = true,
   });
 
   final bool isPlaying;
@@ -29,6 +30,10 @@ class FullControls extends ConsumerWidget {
   final VoidCallback onNext;
   final VoidCallback onPrevious;
   final VoidCallback onToggleFavorite;
+
+  /// The portrait detail stack places the heart at the end of the title, so
+  /// the transport row hides it; landscape keeps it inline here.
+  final bool showFavorite;
 
   /// Jump by ±[delta], clamped to the track. Reads the live clock rather than
   /// watching the ticker, so the 4 Hz tick never rebuilds this row.
@@ -61,19 +66,21 @@ class FullControls extends ConsumerWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          PressScale(
-            key: const ValueKey('like-button'),
-            onTap: onToggleFavorite,
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Icon(
-                isFavorite ? Icons.favorite : Icons.favorite_border,
-                size: 26,
-                color: isFavorite ? scheme.primary : scheme.onSurface,
+          if (showFavorite) ...[
+            PressScale(
+              key: const ValueKey('like-button'),
+              onTap: onToggleFavorite,
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Icon(
+                  isFavorite ? Icons.favorite : Icons.favorite_border,
+                  size: 26,
+                  color: isFavorite ? scheme.primary : scheme.onSurface,
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 6),
+            const SizedBox(width: 6),
+          ],
           _TransportButton(
             icon: Icons.replay_10,
             onTap: () => _seekBy(ref, const Duration(seconds: -10)),

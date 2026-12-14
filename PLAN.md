@@ -657,3 +657,20 @@ Status: implemented behind the "Play on PC" action on Android local tracks.
   shown only for the session that started the mic, a finished/error card has
   an X that resets the flow, typing a new query dismisses it, and "Find on
   YouTube" dismisses it before pushing the new search. Regression test added.
+- Round (portrait player): the detail stack is a single layout source in the
+  shell — cover (height-capped at 30% so short phones fit) → title with the
+  heart at the end of its last line → artist → waveform → transport
+  (prev/play/next/±10s, no duplicate heart) → inline `DetailLyrics` preview
+  that taps through to the full lyrics page. The morph layer maps into those
+  same rects, so title/artist anchors no longer drift when the title wraps.
+  The inline single-line lyric was removed from the morph layer.
+- Round (artwork): YouTube stills are upgraded to `maxresdefault` for search,
+  now playing, YouTube playlists and Spotify imports, with the extractor's
+  reported still kept as a one-shot fallback (`AlbumArt.imageFallbackUrl`,
+  `SongTile` retry). Saved playlist rows are upgraded on read
+  (`youtubeMaxresArtwork`), so existing imports sharpen without re-importing;
+  `youtubeFallbackArtwork` supplies the hqdefault for videos without a master.
+- Round (lifecycle): on `resumed`, a half-open full player snaps to the
+  nearest stable state and mid-way queue/lyrics/EQ panels reverse. This
+  addresses (not yet proves unique) the phone "everything dead except the
+  pill" freeze whose animations paused while backgrounded.
