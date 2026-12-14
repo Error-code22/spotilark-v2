@@ -36,6 +36,8 @@ class _DesktopSidebarState extends State<DesktopSidebar> with SingleTickerProvid
   static const double _maxWidth = 340; // fully expanded
   static const double _defaultExpandedWidth = 260;
   static const double _dragHandleWidth = 8;
+  // Labels hide below this width so text never gets cramped.
+  static const double _collapseThreshold = 200;
 
   late double _width;
   bool _collapsed = false;
@@ -62,39 +64,25 @@ class _DesktopSidebarState extends State<DesktopSidebar> with SingleTickerProvid
   }
 
   void _toggleCollapse() {
-    setState(() {
-      _collapsed = !_collapsed;
-      final targetWidth = _collapsed ? _minWidth : _defaultExpandedWidth;
-      _widthAnimation = Tween<double>(begin: _width, end: targetWidth).animate(
-        CurvedAnimation(parent: _animationController, curve: Curves.easeOutCubic),
-      );
-      _animationController.forward(from: 0).then((_) {
-        _width = targetWidth;
-      });
-    });
+    final targetWidth = _collapsed ? _defaultExpandedWidth : _minWidth;
+    setState(() => _collapsed = !_collapsed);
+    _animateToWidth(targetWidth);
   }
 
   void _onHorizontalDragUpdate(DragUpdateDetails details) {
     setState(() {
       _width = (_width + details.delta.dx).clamp(_minWidth, _maxWidth);
-      // Auto-collapse/expand based on width threshold
-      final wasCollapsed = _collapsed;
-      _collapsed = _width <= (_minWidth + _maxWidth) / 2;
-      if (wasCollapsed != _collapsed) {
-        // Width crossed threshold, no animation needed during drag
-      }
+      _collapsed = _width < _collapseThreshold;
     });
   }
 
   void _onHorizontalDragEnd(DragEndDetails details) {
-    // Snap to min or max if close
-    if (_width < _defaultExpandedWidth) {
-      _animateToWidth(_minWidth);
-      _collapsed = true;
-    } else {
-      _animateToWidth(_defaultExpandedWidth);
-      _collapsed = false;
-    }
+    // Snap to whichever end is closer, so a small nudge does not flip the
+    // whole sidebar to icons-only. Free sizes in between are allowed while
+    // dragging, but the bar settles on a clean width when released.
+    final target = _width < _collapseThreshold ? _minWidth : _defaultExpandedWidth;
+    _collapsed = target == _minWidth;
+    _animateToWidth(target);
   }
 
   void _animateToWidth(double targetWidth) {
@@ -102,9 +90,7 @@ class _DesktopSidebarState extends State<DesktopSidebar> with SingleTickerProvid
       CurvedAnimation(parent: _animationController, curve: Curves.easeOutCubic),
     );
     _animationController.forward(from: 0).then((_) {
-      if (mounted) {
-        setState(() => _width = targetWidth);
-      }
+      if (mounted) setState(() => _width = targetWidth);
     });
   }
 
@@ -136,7 +122,11 @@ class _DesktopSidebarState extends State<DesktopSidebar> with SingleTickerProvid
           margin: const EdgeInsets.all(LarkTokens.space4), // Floating pill margin
           decoration: BoxDecoration(
             color: surfaceColor,
-            borderRadius: LarkTokens.pillRadius, // Fully rounded pill
+            // Squircle corners: the same 18dp radius the app uses for cards
+            // and chips. A fully rounded pill (999) looked too curved on the
+            // tall expanded sidebar — this keeps the floating look but matches
+            // the rest of the UI.
+            borderRadius: LarkTokens.cardRadius,
             border: Border.all(color: borderColor, width: LarkTokens.strokeThin / 2),
             boxShadow: LarkTokens.shadowSoft,
           ),
@@ -144,12 +134,13 @@ class _DesktopSidebarState extends State<DesktopSidebar> with SingleTickerProvid
             children: [
               Column(
                 children: [
-                  // Brand logo row at top
+                  // Brand logo row at top. Right padding leaves room for the
+                  // collapse chevron so the title never slides under it.
                   Padding(
                     padding: EdgeInsets.fromLTRB(
                       LarkTokens.space4,
                       LarkTokens.space5,
-                      LarkTokens.space4,
+                      _collapsed ? LarkTokens.space4 : 52,
                       LarkTokens.space6,
                     ),
                     child: Row(
@@ -236,21 +227,13 @@ class _DesktopSidebarState extends State<DesktopSidebar> with SingleTickerProvid
                     behavior: HitTestBehavior.translucent,
                     onHorizontalDragUpdate: _onHorizontalDragUpdate,
                     onHorizontalDragEnd: _onHorizontalDragEnd,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: borderColor.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.horizontal(
-                          right: Radius.circular(LarkTokens.pillRadius.topRight.x),
-                        ),
-                      ),
-                      child: Center(
-                        child: Container(
-                          width: 2,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: borderColor.withValues(alpha: 0.3),
-                            borderRadius: BorderRadius.circular(1),
-                          ),
+                    child: Center(
+                      child: Container(
+                        width: 2,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: borderColor.withValues(alpha: 0.3),
+                          borderRadius: BorderRadius.circular(1),
                         ),
                       ),
                     ),
