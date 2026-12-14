@@ -650,3 +650,6 @@ Status: implemented behind the "Play on PC" action on Android local tracks.
   mini pill no longer disappears: expanding without a track is refused, the
   strip stays at full opacity with no item, and the shell auto-collapses if
   the queue empties while open.
+- Round (identify): "Play on phone" is no longer hidden when Shazam has no
+  YouTube video id — it falls back to searching YouTube for
+  `artist title` and plays the first real result.
