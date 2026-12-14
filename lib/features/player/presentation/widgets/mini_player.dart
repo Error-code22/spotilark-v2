@@ -647,10 +647,10 @@ class _MobileContentArea extends ConsumerWidget {
                   alignment: Alignment.centerLeft,
                   child: Opacity(
                     opacity: opacity,
-                    // Reserve room for the fixed controls so the title never
-                    // slides underneath them.
+                    // Reserve room for the fixed controls (prev/play/next) so
+                    // the title never slides underneath them.
                     child: Padding(
-                      padding: const EdgeInsets.only(right: 92),
+                      padding: const EdgeInsets.only(right: 128),
                       child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 240),
                       switchInCurve: Curves.easeOutCubic,
@@ -735,6 +735,13 @@ class _MobileControls extends ConsumerWidget {
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            _SkipButton(
+              icon: Icons.skip_previous,
+              onTap: item != null
+                  ? () => ref.read(audioHandlerProvider).skipToPrevious()
+                  : null,
+            ),
+            const SizedBox(width: 6),
             _PlayPauseButton(
               isPlaying: state?.playing ?? false,
               ref: ref,
