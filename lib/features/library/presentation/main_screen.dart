@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/lark_tokens.dart';
 import '../../../core/db/app_database.dart';
 import '../../onboarding/data/onboarding_providers.dart';
 import '../../onboarding/presentation/onboarding_overlay.dart';
@@ -156,6 +157,9 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                           onSort: () => showSortSheet(context, _tabs[_index]),
                           onSearch: () => context.push('/search'),
                           onConnect: () => context.pushNamed('settings-connect'),
+                          // Desktop: the brand is above the sidebar, so the
+                          // content header shows only the action pills.
+                          showBrand: !isDesktop,
                           // Lark's playlists tab adds a `+` to the shared head
                           // (Screen-Spec §3.3) → the §17.2 create dialog.
                           onAdd: _tabs[_index] == LibraryTab.playlists
@@ -210,6 +214,19 @@ class _MainScreenState extends ConsumerState<MainScreen> {
   }
 }
 
+/// Header action buttons as squircle pills, matching the app's card/chip
+/// corners (the header will gain more of these over time).
+ButtonStyle _headPillStyle(BuildContext context) {
+  final cs = Theme.of(context).colorScheme;
+  return IconButton.styleFrom(
+    backgroundColor: cs.surfaceContainerHigh,
+    foregroundColor: cs.onSurfaceVariant,
+    minimumSize: const Size(38, 38),
+    padding: EdgeInsets.zero,
+    shape: const RoundedRectangleBorder(borderRadius: LarkTokens.chipRadius),
+  );
+}
+
 /// §17.3 selection toolbar: close (exit), "N selected", select-all.
 /// Replaces the whole head — sort/search/settings have no meaning here, and
 /// the tab strip is hidden at the same time.
@@ -258,6 +275,9 @@ class _SelectionHead extends StatelessWidget {
 /// right. (The feedback badge of Lark's head has no v1 equivalent.)
 /// [onAdd] is the Playlists-tab `+` (Lark shows it only there).
 /// [onMemories] opens the "On this day" Memories screen.
+///
+/// [showBrand] is false on desktop: the brand already sits above the sidebar,
+/// so the content header keeps only the action pills (room for more later).
 class _MainHeadView extends StatelessWidget {
   const _MainHeadView({
     required this.onSort,
@@ -265,6 +285,7 @@ class _MainHeadView extends StatelessWidget {
     required this.onConnect,
     this.onAdd,
     this.onMemories,
+    this.showBrand = true,
   });
 
   final VoidCallback onSort;
@@ -272,6 +293,7 @@ class _MainHeadView extends StatelessWidget {
   final VoidCallback onConnect;
   final VoidCallback? onAdd;
   final VoidCallback? onMemories;
+  final bool showBrand;
 
   @override
   Widget build(BuildContext context) {
@@ -279,44 +301,59 @@ class _MainHeadView extends StatelessWidget {
     final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 4, 4),
+      padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
       child: Row(
         children: [
-          Icon(Icons.library_music, color: accent, size: 28),
-          const SizedBox(width: 8),
-          // Flexible: the wordmark must yield before the action buttons do —
-          // at ~393dp (a real phone) with the Playlists `+` the head Row
-          // overflowed by 46px in tests (Ahem renders 9 glyphs × titleLarge).
-          Flexible(
-            child: Text(
-              'Spotilark',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+          if (showBrand) ...[
+            Icon(Icons.library_music, color: accent, size: 28),
+            const SizedBox(width: 8),
+            // Flexible: the wordmark must yield before the action buttons do —
+            // at ~393dp (a real phone) with the Playlists `+` the head Row
+            // overflowed by 46px in tests (Ahem renders 9 glyphs × titleLarge).
+            Flexible(
+              child: Text(
+                'Spotilark',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              ),
             ),
-          ),
+          ],
           const Spacer(),
           IconButton(
             tooltip: 'Sort',
+            style: _headPillStyle(context),
+            iconSize: 20,
             icon: const Icon(Icons.sort),
             onPressed: onSort,
           ),
-          if (onAdd != null)
+          const SizedBox(width: 6),
+          if (onAdd != null) ...[
             IconButton(
               tooltip: 'New playlist',
+              style: _headPillStyle(context),
+              iconSize: 20,
               icon: const Icon(Icons.add),
               onPressed: onAdd,
             ),
+            const SizedBox(width: 6),
+          ],
           IconButton(
             tooltip: 'Search',
+            style: _headPillStyle(context),
+            iconSize: 20,
             icon: const Icon(Icons.search),
             onPressed: onSearch,
           ),
+          const SizedBox(width: 6),
           PopupMenuButton<String>(
             tooltip: 'More options',
             icon: const Icon(Icons.menu),
+            iconSize: 20,
+            padding: EdgeInsets.zero,
+            style: _headPillStyle(context),
             onSelected: (value) {
               switch (value) {
                 case 'profile':
