@@ -6,8 +6,8 @@
 //
 // Uses v2's playback providers: mediaItemProvider, playbackStateProvider,
 // positionTickerProvider, playbackDurationProvider, playModeProvider,
-// audioHandlerProvider. Some wiring (like toggle, dominant color) is
-// placeholder to be completed during the UI/UX session.
+// audioHandlerProvider. The pill is tinted with the cover's dominant color
+// via coverColorProvider.
 
 import 'dart:io';
 import 'dart:math' as math;
@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../library/presentation/widgets/album_art.dart';
+import '../../../library/presentation/widgets/cover_color.dart';
 import '../../../playback/data/playback_providers.dart';
 import '../../../library/data/library_providers.dart';
 import '../../../../core/theme/lark_tokens.dart';
@@ -177,7 +178,8 @@ class _MiniPlayerContent extends ConsumerWidget {
     final isDesktop = ref.watch(miniPlayerDesktopProvider);
 
     // Pill background — distinct from app background so it's always visible.
-    final Color bgColor = theme.brightness == Brightness.dark
+    // Tinted below with the playing cover's dominant color when available.
+    final Color baseBg = theme.brightness == Brightness.dark
         ? const Color(0xFF2A2A2A) // clearly lighter than app bg (0xFF121212)
         : const Color(0xFFF5F5F5);
 
@@ -190,10 +192,24 @@ class _MiniPlayerContent extends ConsumerWidget {
     if (item == null) {
       return _pill(
         theme: theme,
-        bgColor: bgColor,
+        bgColor: baseBg,
         child: const _EmptyPillPlaceholder(),
       );
     }
+
+    // Cover tint: the pill picks up the color of the playing artwork but stays
+    // blended toward the base surface so labels and icons keep contrast.
+    final rawAlbumId = item.extras?['albumId'];
+    final albumId = rawAlbumId is int
+        ? rawAlbumId
+        : ref.watch(currentTrackProvider).value?.albumId;
+    final coverColor =
+        albumId == null ? null : ref.watch(coverColorProvider(albumId)).value;
+    final bgColor = coverColor == null
+        ? baseBg
+        : (isDark
+            ? Color.lerp(coverColor, baseBg, 0.55)!
+            : Color.lerp(coverColor, baseBg, 0.78)!);
 
     void _requestExpand() {
       if (!debounce.canFire()) return;
@@ -243,7 +259,10 @@ class _MiniPlayerContent extends ConsumerWidget {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720),
-        child: Container(
+        // Animated so the cover tint cross-fades when the track changes.
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 450),
+          curve: Curves.easeOut,
           height: 60,
           margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           decoration: BoxDecoration(
@@ -1036,9 +1055,6 @@ class _NowPlayingPlaceholder extends StatelessWidget {
     );
   }
 }
-
-/// Placeholder provider for dominant color on desktop mini player.
-final dominantColorProvider = Provider<Color?>((ref) => null);
 
 /// Shimmer box — animated placeholder box for skeleton state.
 class _ShimmerBox extends StatefulWidget {

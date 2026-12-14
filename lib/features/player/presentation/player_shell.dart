@@ -8,6 +8,7 @@ import '../../../core/theme/theme_controller.dart';
 import '../../library/data/library_providers.dart';
 import '../../playback/data/playback_providers.dart';
 import '../../library/presentation/widgets/album_art.dart';
+import '../../library/presentation/widgets/cover_color.dart';
 import 'widgets/eq_panel.dart';
 import 'widgets/full_controls.dart';
 import 'widgets/inline_lyric.dart';
@@ -403,6 +404,12 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     final speed = ref.watch(playbackSpeedProvider);
     final currentTrack = ref.watch(currentTrackProvider).value;
     final wallpaper = ref.watch(playerWallpaperProvider);
+    // Cover color for the full-player backdrop. The shell only sees the
+    // MediaItem; albumId rides on its extras (see _toMediaItem).
+    final rawAlbumId = mediaItem?.extras?['albumId'];
+    final albumId = rawAlbumId is int ? rawAlbumId : currentTrack?.albumId;
+    final coverColor =
+        albumId == null ? null : ref.watch(coverColorProvider(albumId)).value;
     final bottomInset = mq.viewPadding.bottom;
 
     // Expand the shell to the full player panel when the mini player
@@ -484,6 +491,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                     child: _PlayerBackground(
                       wallpaperPath: wallpaper,
                       fallback: theme.colorScheme.surface,
+                      coverColor: coverColor,
                     ),
                   ),
                 ),
@@ -937,48 +945,86 @@ void _cycleModeSnack(BuildContext context, WidgetRef ref) {
 /// Optional photo behind the expanded player, with a readability scrim. A
 /// deleted/moved file falls back to the plain theme surface instead of showing
 /// a broken image box.
+/// Full-player backdrop.
+///
+/// Priority: a user wallpaper (with a readability scrim) if set, otherwise a
+/// soft gradient built from the playing cover's dominant color, otherwise the
+/// plain theme surface. Colors cross-fade when the track changes so the
+/// backdrop never snaps.
 class _PlayerBackground extends StatelessWidget {
   const _PlayerBackground({
     required this.wallpaperPath,
     required this.fallback,
+    this.coverColor,
   });
 
   final String? wallpaperPath;
   final Color fallback;
+  final Color? coverColor;
 
   @override
   Widget build(BuildContext context) {
     final path = wallpaperPath;
-    if (path == null || path.isEmpty) return ColoredBox(color: fallback);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Image.file(
-          File(path),
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => ColoredBox(color: fallback),
-        ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: dark
-                  ? [
-                      Colors.black.withValues(alpha: 0.55),
-                      fallback.withValues(alpha: 0.76),
-                      fallback,
-                    ]
-                  : [
-                      fallback.withValues(alpha: 0.58),
-                      fallback.withValues(alpha: 0.88),
-                      fallback,
-                    ],
+    final tint = coverColor;
+
+    if (path != null && path.isNotEmpty) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.file(
+            File(path),
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => ColoredBox(color: fallback),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: dark
+                    ? [
+                        Colors.black.withValues(alpha: 0.55),
+                        fallback.withValues(alpha: 0.76),
+                        fallback,
+                      ]
+                    : [
+                        fallback.withValues(alpha: 0.58),
+                        fallback.withValues(alpha: 0.88),
+                        fallback,
+                      ],
+              ),
             ),
           ),
+        ],
+      );
+    }
+
+    // No wallpaper: tint from the cover art. The top stays fairly saturated,
+    // the middle blends toward the surface, and the bottom is the plain
+    // surface so controls and the minibar keep their familiar contrast.
+    final top = tint == null
+        ? fallback
+        : dark
+            ? Color.lerp(tint, Colors.black, 0.35)!
+            : Color.lerp(tint, Colors.white, 0.30)!;
+    final mid = tint == null
+        ? fallback
+        : dark
+            ? Color.lerp(tint, fallback, 0.62)!
+            : Color.lerp(tint, fallback, 0.72)!;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeOut,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [top, mid, fallback],
+          stops: const [0, 0.55, 1],
         ),
-      ],
+      ),
     );
   }
 }
