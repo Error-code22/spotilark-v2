@@ -44,9 +44,9 @@ class PlayerShell extends ConsumerStatefulWidget {
   final Widget child;
 
   /// Height of the mini-player strip (dp), excluding the bottom safe inset.
-  /// The 64dp pill sits inside with 6dp vertical margins → 76dp total, so the
+  /// The 68dp pill sits inside with 6dp vertical margins → 80dp total, so the
   /// strip must be at least that tall or the pill overlaps the list above it.
-  static const double miniBarHeight = 76;
+  static const double miniBarHeight = 80;
 
   @override
   ConsumerState<PlayerShell> createState() => _PlayerShellState();

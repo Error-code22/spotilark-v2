@@ -390,7 +390,7 @@ class _MiniPlayerContentState extends ConsumerState<_MiniPlayerContent>
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 450),
           curve: Curves.easeOut,
-          height: 64,
+          height: 68,
           margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           decoration: BoxDecoration(
             color: bgColor,

@@ -613,3 +613,19 @@ Status: implemented behind the "Play on PC" action on Android local tracks.
   chip row (38dp, radius 14); user playlists are a responsive card grid
   (2-4 columns by width, 18dp radius, 1.5dp outline, 0.93 press scale). Shared
   `LibraryCard` / `LibraryChip` widgets are ready for the album/artist rounds.
+- Round: mini player is now a 68dp pill in an 80dp strip (was 60/68 — the old
+  numbers let the pill overlap list rows). Mobile swipes it left/right for
+  next/previous with a tracked offset, spring return, and a slide-in track
+  change; the expand transition moved to `AnimatedBuilder.child` + per-layer
+  `RepaintBoundary` so the Navigator and cover image are not rebuilt per frame.
+- Round: desktop sidebar is a squircle floating pill (18dp) with a drag-resize
+  edge, icons-only collapse, and its brand moved OUTSIDE the pill at the
+  top-left. Queue card removed (queue will live in a future right-side panel).
+  PC content header drops the duplicate brand; action buttons are pill-shaped.
+- Round: cover art colors now tint the app — dominant color extracted locally
+  with `dart:ui` (`cover_color.dart`, bucket voting + per-album cache) and fed
+  into the full-player gradient and the mini pill, cross-fading on track change.
+- Fixed crash: `DownloadService` invoked the Flutter MethodChannel from the
+  download worker thread (fatal `@UiThread` violation when a download finished
+  while music played). Callbacks now post to the main looper; the range loop
+  also stops at EOF and restarts cleanly if the server ignores `Range`.
