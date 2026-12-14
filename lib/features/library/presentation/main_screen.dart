@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/lark_tokens.dart';
 import '../../../core/db/app_database.dart';
+import '../../../core/platform/desktop_layout.dart';
 import '../../onboarding/data/onboarding_providers.dart';
 import '../../onboarding/presentation/onboarding_overlay.dart';
 import '../../player/presentation/player_shell.dart';
@@ -123,16 +123,11 @@ class _MainScreenState extends ConsumerState<MainScreen> {
           Scaffold(
             body: SafeArea(
               child: LayoutBuilder(
-                builder: (context, constraints) {
+                builder: (context, _) {
                   // Desktop-only sidebar: platform gate matters because a
                   // phone in landscape can exceed 900dp in width and must
                   // keep the original layout.
-                  final desktopPlatform =
-                      defaultTargetPlatform == TargetPlatform.windows ||
-                      defaultTargetPlatform == TargetPlatform.macOS ||
-                      defaultTargetPlatform == TargetPlatform.linux;
-                  final isDesktop =
-                      desktopPlatform && constraints.maxWidth >= 900;
+                  final isDesktop = isDesktopLayout(context);
                   final content = Column(
                     children: [
                       if (selecting)
@@ -168,7 +163,9 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                           // M12 — Memories tab accessible from any library tab.
                           onMemories: () => context.push('/memories'),
                         ),
-                      if (!selecting)
+                      // Desktop navigates from the sidebar, so the phone chip
+                      // strip is mobile-only.
+                      if (!selecting && !isDesktop)
                         _TabStrip(selected: _index, onSelect: _select, tabs: _tabs),
                       Expanded(
                         child: PageView(

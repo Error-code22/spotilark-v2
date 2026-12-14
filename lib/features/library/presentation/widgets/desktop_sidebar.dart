@@ -107,6 +107,9 @@ class _DesktopSidebarState extends State<DesktopSidebar>
     // Home maps to LibraryTab.music (index 1), others map directly.
     final items = <_NavItem>[
       _NavItem('Home', Icons.home_outlined, Icons.home, LibraryTab.music),
+      // Video lived on the phone chip strip, which desktop no longer shows —
+      // keep it reachable from the sidebar.
+      _NavItem('Videos', Icons.videocam_outlined, Icons.videocam, LibraryTab.video),
       _NavItem('Playlists', Icons.queue_music_outlined, Icons.queue_music,
           LibraryTab.playlists),
       _NavItem('Folders', Icons.folder_outlined, Icons.folder, LibraryTab.folder),
