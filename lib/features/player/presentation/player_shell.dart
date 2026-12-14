@@ -251,6 +251,12 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     _setExpanded(v < -300 || (_t.value > 0.5 && v < 300));
   }
 
+  /// A drag can be cancelled without `onDragEnd` (system gesture, focus loss,
+  /// route change). `_onDragUpdate` writes `_t.value` directly, so without
+  /// this the shell would stay mid-morph — appContent permanently behind its
+  /// `IgnorePointer` while the mini pill still responds. Settle by midpoint.
+  void _onDragCancel() => _setExpanded(_t.value >= 0.5);
+
   void _setExpanded(bool expand) {
     // Without a track there is nothing to show at detail size: expanding
     // would fade the mini pill to 0 (minibar opacity is 1-2t) and leave an
@@ -555,7 +561,18 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
         );
         final detailWaveTop = detailArtistRect.bottom + 10;
         final detailControlsTop = detailWaveTop + 76 + 4;
-        final detailLyricsTop = detailControlsTop + 68 + 10;
+        // Leave at least 24 dp for the preview on very short phones (the
+        // cover is already height-capped, but 480 dp-tall windows still run
+        // out of room after the transport row).
+        final detailLyricsBottom = bottomInset + 44 + 8;
+        final rawLyricsTop = detailControlsTop + 68 + 10;
+        final detailLyricsTop =
+            rawLyricsTop > screen.height - detailLyricsBottom - 24
+            ? (screen.height - detailLyricsBottom - 24).clamp(
+                0.0,
+                double.infinity,
+              )
+            : rawLyricsTop;
         final detailChromeOpacity =
             ((t - 0.35) / 0.4).clamp(0.0, 1.0) * (1 - pc);
 
@@ -630,6 +647,8 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                               mediaItem == null ? null : _onDragUpdate,
                           onVerticalDragEnd:
                               mediaItem == null ? null : _onDragEnd,
+                          onVerticalDragCancel:
+                              mediaItem == null ? null : _onDragCancel,
                           child: Container(
                             padding: EdgeInsets.only(bottom: bottomInset),
                             // Transparent — no color, border, radius, or shadow.
@@ -772,7 +791,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                   left: 24,
                   right: 24,
                   top: detailLyricsTop,
-                  bottom: bottomInset + 44 + 8,
+                  bottom: detailLyricsBottom,
                   child: IgnorePointer(
                     ignoring: t < 0.5 || pc > 0.05,
                     child: Opacity(
@@ -968,6 +987,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                       behavior: HitTestBehavior.translucent,
                       onVerticalDragUpdate: _onDragUpdate,
                       onVerticalDragEnd: _onDragEnd,
+                      onVerticalDragCancel: _onDragCancel,
                     ),
                   ),
                 ),
