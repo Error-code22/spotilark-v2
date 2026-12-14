@@ -17,6 +17,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'online_playback.dart';
 import 'online_playlist.dart';
 import 'online_search.dart';
 import 'stream_models.dart';
@@ -238,7 +239,7 @@ Future<List<OnlineTrack>> matchSpotifyTracksToYouTube(
               : (track.durationMs != null
                   ? Duration(milliseconds: track.durationMs!)
                   : Duration.zero),
-          thumbnailUrl: best.thumbnailUrl,
+          thumbnailUrl: bestYouTubeArtwork(best.videoId, best.thumbnailUrl),
         ),
       );
     } catch (_) {

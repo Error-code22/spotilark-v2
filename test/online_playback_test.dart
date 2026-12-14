@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:spotilark/core/utils/youtube_artwork.dart';
 import 'package:spotilark/features/streaming/media_extractor.dart';
 import 'package:spotilark/features/streaming/online_playback.dart';
 import 'package:spotilark/features/streaming/online_search.dart';
@@ -102,4 +103,58 @@ void main() {
       expect(item.extras?['artUrl'], 'https://img.test/search.jpg');
     },
   );
+
+  group('bestYouTubeArtwork', () {
+    test('upgrades a ytimg hqdefault still to maxres', () {
+      expect(
+        bestYouTubeArtwork(
+          'dQw4w9WgXcQ',
+          'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+        ),
+        'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg',
+      );
+    });
+
+    test('builds maxres when the extractor reported no still', () {
+      expect(
+        bestYouTubeArtwork('dQw4w9WgXcQ', null),
+        'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg',
+      );
+    });
+
+    test('keeps non-YouTube artwork untouched', () {
+      expect(
+        bestYouTubeArtwork('dQw4w9WgXcQ', 'https://img.test/thumb.jpg'),
+        'https://img.test/thumb.jpg',
+      );
+    });
+  });
+
+  group('youtubeMaxresArtwork', () {
+    test('upgrades stored ytimg stills, signed query dropped', () {
+      expect(
+        youtubeMaxresArtwork(
+          'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=abc&rs=xyz',
+        ),
+        'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg',
+      );
+    });
+
+    test('leaves non-YouTube and empty values alone', () {
+      expect(
+        youtubeMaxresArtwork('https://img.test/thumb.jpg'),
+        'https://img.test/thumb.jpg',
+      );
+      expect(youtubeMaxresArtwork(null), isNull);
+      expect(youtubeMaxresArtwork(''), '');
+    });
+
+    test('derives the hqdefault fallback from the same still', () {
+      expect(
+        youtubeFallbackArtwork('https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg'),
+        'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+      );
+      expect(youtubeFallbackArtwork('https://img.test/thumb.jpg'), isNull);
+    });
+  });
 }

@@ -938,10 +938,16 @@ class _TrackInfoLeft extends ConsumerWidget {
     final artUrl = (rawArtUrl is String && rawArtUrl.isNotEmpty)
         ? rawArtUrl
         : item.artUri?.toString();
+    final rawArtFallback = item.extras?['artFallbackUrl'];
+    final artFallbackUrl =
+        (rawArtFallback is String && rawArtFallback.isNotEmpty)
+        ? rawArtFallback
+        : null;
 
     return AlbumArt(
       albumId: albumId,
       imageUrl: artUrl,
+      imageFallbackUrl: artFallbackUrl,
       size: size,
       borderRadius: BorderRadius.circular(borderRadius),
     );

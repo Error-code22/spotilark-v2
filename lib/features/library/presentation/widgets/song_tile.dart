@@ -27,6 +27,7 @@ class SongTile extends ConsumerWidget {
     required this.durationMs,
     this.albumId,
     this.artUrl,
+    this.artFallbackUrl,
     this.density = ListDensity.medium,
     this.onTap,
     this.onLongPress,
@@ -46,6 +47,11 @@ class SongTile extends ConsumerWidget {
   /// Remote thumbnail for YouTube playlist rows. Local rows leave this null
   /// and keep using [albumId]; a load miss falls back to the placeholder.
   final String? artUrl;
+
+  /// Second remote candidate tried once if [artUrl] fails (YouTube maxres
+  /// stills are not published for every upload).
+  final String? artFallbackUrl;
+
   final ListDensity density;
   final VoidCallback? onTap;
 
@@ -137,6 +143,7 @@ class SongTile extends ConsumerWidget {
             if (artUrl != null && artUrl!.isNotEmpty)
               _NetworkArt(
                 url: artUrl!,
+                fallbackUrl: artFallbackUrl,
                 size: artSize,
                 borderRadius: radius,
                 fallback: AlbumArt(
@@ -257,31 +264,58 @@ class SongTile extends ConsumerWidget {
 
 /// Network cover used by imported YouTube playlist rows. The fallback paints
 /// immediately, so a slow or failed thumbnail never leaves a hole in the list.
-class _NetworkArt extends StatelessWidget {
+class _NetworkArt extends StatefulWidget {
   const _NetworkArt({
     required this.url,
+    this.fallbackUrl,
     required this.size,
     required this.borderRadius,
     required this.fallback,
   });
 
   final String url;
+  final String? fallbackUrl;
   final double size;
   final BorderRadius borderRadius;
   final Widget fallback;
 
   @override
+  State<_NetworkArt> createState() => _NetworkArtState();
+}
+
+class _NetworkArtState extends State<_NetworkArt> {
+  var _triedFallback = false;
+
+  @override
+  void didUpdateWidget(covariant _NetworkArt oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) _triedFallback = false;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final url = _triedFallback ? widget.fallbackUrl : widget.url;
+    if (url == null || url.isEmpty) return widget.fallback;
+
     return ClipRRect(
-      borderRadius: borderRadius,
+      borderRadius: widget.borderRadius,
       child: Image.network(
         url,
-        width: size,
-        height: size,
+        width: widget.size,
+        height: widget.size,
         fit: BoxFit.cover,
         loadingBuilder: (_, child, progress) =>
-            progress == null ? child : fallback,
-        errorBuilder: (_, _, _) => fallback,
+            progress == null ? child : widget.fallback,
+        errorBuilder: (_, _, _) {
+          final retry = !_triedFallback && widget.fallbackUrl != null;
+          if (retry) {
+            // errorBuilder runs during layout; swap after this frame.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) setState(() => _triedFallback = true);
+            });
+          }
+          return widget.fallback;
+        },
       ),
     );
   }

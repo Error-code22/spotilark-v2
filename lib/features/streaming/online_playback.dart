@@ -61,7 +61,8 @@ Future<MediaItem> onlineMediaItemFor(
   final duration = extraction.duration > Duration.zero
       ? extraction.duration
       : hint?.duration ?? Duration.zero;
-  final artUrl = extraction.thumbnailUrl ?? hint?.thumbnailUrl;
+  final reportedArt = extraction.thumbnailUrl ?? hint?.thumbnailUrl;
+  final artUrl = bestYouTubeArtwork(normalized, reportedArt);
 
   return MediaItem(
     id: 'youtube:$normalized',
@@ -75,9 +76,30 @@ Future<MediaItem> onlineMediaItemFor(
       'streamUrl': audio.url,
       if (audio.headers.isNotEmpty) 'streamHeaders': audio.headers,
       'artUrl': ?artUrl,
+      // The low-res still the extractor reported, used only if maxres 404s.
+      if (reportedArt != null && reportedArt.isNotEmpty)
+        'artFallbackUrl': reportedArt,
       'audioBitrateKbps': audio.bitrateKbps,
     },
   );
+}
+
+/// YouTube serves every still at several sizes. Extractors often report the
+/// 480×360 `hqdefault`, which looks soft on a 320 dp player cover; the
+/// `maxresdefault` master is 1280×720 for the same frame.
+///
+/// Only YouTube stills are rewritten — local/download artwork passes through.
+/// Callers keep the reported URL as a fallback for videos without a maxres.
+String? bestYouTubeArtwork(String videoId, String? reported) {
+  final id = normalizeVideoId(videoId);
+  if (id.isEmpty) return reported;
+  final maxres = 'https://i.ytimg.com/vi/$id/maxresdefault.jpg';
+  if (reported == null || reported.isEmpty) return maxres;
+  if (reported.contains('i.ytimg.com') ||
+      reported.contains('img.youtube.com')) {
+    return maxres;
+  }
+  return reported;
 }
 
 /// Resolves and starts [videoId], replacing the current queue with this one

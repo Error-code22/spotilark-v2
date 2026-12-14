@@ -27,6 +27,7 @@ class AlbumArt extends ConsumerWidget {
     this.borderRadius,
     this.brandedPlaceholder = true,
     this.imageUrl,
+    this.imageFallbackUrl,
   });
 
   final int? albumId;
@@ -44,6 +45,10 @@ class AlbumArt extends ConsumerWidget {
   /// Remote artwork for online tracks (YouTube thumbnails). Local rows leave
   /// this null and keep using [albumId].
   final String? imageUrl;
+
+  /// Second remote candidate, tried only if [imageUrl] fails (e.g. YouTube
+  /// maxres stills do not exist for every video).
+  final String? imageFallbackUrl;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -99,14 +104,11 @@ class AlbumArt extends ConsumerWidget {
       }
       return ClipRRect(
         borderRadius: radius,
-        child: Image.network(
-          imageUrl!,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          loadingBuilder: (_, child, progress) =>
-              progress == null ? child : placeholder,
-          errorBuilder: (_, _, _) => placeholder,
+        child: _RemoteArt(
+          primaryUrl: imageUrl!,
+          fallbackUrl: imageFallbackUrl,
+          size: size,
+          placeholder: placeholder,
         ),
       );
     }
@@ -127,6 +129,62 @@ class AlbumArt extends ConsumerWidget {
         // rather than a red screen.
         errorBuilder: (_, _, _) => placeholder,
       ),
+    );
+  }
+}
+
+/// Network artwork with one retry: if the primary URL fails (YouTube maxres
+/// stills are not published for every video), swap to [fallbackUrl] before
+/// giving up on the placeholder.
+class _RemoteArt extends StatefulWidget {
+  const _RemoteArt({
+    required this.primaryUrl,
+    required this.fallbackUrl,
+    required this.size,
+    required this.placeholder,
+  });
+
+  final String primaryUrl;
+  final String? fallbackUrl;
+  final double size;
+  final Widget placeholder;
+
+  @override
+  State<_RemoteArt> createState() => _RemoteArtState();
+}
+
+class _RemoteArtState extends State<_RemoteArt> {
+  var _triedFallback = false;
+
+  @override
+  void didUpdateWidget(covariant _RemoteArt oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.primaryUrl != widget.primaryUrl) {
+      _triedFallback = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = _triedFallback ? widget.fallbackUrl : widget.primaryUrl;
+    if (url == null || url.isEmpty) return widget.placeholder;
+
+    return Image.network(
+      url,
+      width: widget.size,
+      height: widget.size,
+      fit: BoxFit.cover,
+      loadingBuilder: (_, child, progress) =>
+          progress == null ? child : widget.placeholder,
+      errorBuilder: (_, _, _) {
+        if (!_triedFallback && widget.fallbackUrl != null) {
+          // Defer: errorBuilder runs during the build/layout phase.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() => _triedFallback = true);
+          });
+        }
+        return widget.placeholder;
+      },
     );
   }
 }

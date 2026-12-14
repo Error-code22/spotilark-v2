@@ -453,6 +453,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
       artist: entry.displayArtist,
       durationMs: entry.displayDurationMs,
       artUrl: entry.thumbnailUrl,
+      artFallbackUrl: entry.thumbnailFallbackUrl,
       density: density,
       isPlaying: isCurrent,
       playing: playing,

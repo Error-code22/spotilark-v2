@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 import '../audio/resume_policy.dart';
+import '../utils/youtube_artwork.dart';
 import 'library_sort.dart';
 import '../../features/identify/data/recognition_history.dart';
 
@@ -1720,7 +1721,9 @@ class AppDatabase extends _$AppDatabase {
           title: entry.title,
           uploader: entry.uploader,
           durationMs: entry.durationMs,
-          thumbnailUrl: entry.thumbnailUrl,
+          // Older imports stored the soft hqdefault still; upgrade on read so
+          // existing playlists get the sharp master without a re-import.
+          thumbnailUrl: youtubeMaxresArtwork(entry.thumbnailUrl),
         );
       }).toList(),
     );
@@ -2189,6 +2192,10 @@ class PlaylistEntry {
   final String uploader;
   final int durationMs;
   final String? thumbnailUrl;
+
+  /// Soft `hqdefault` still for the same video — tried once when the sharp
+  /// master does not exist for this upload.
+  String? get thumbnailFallbackUrl => youtubeFallbackArtwork(thumbnailUrl);
 
   bool get isOnline => videoId != null && videoId!.isNotEmpty;
 
