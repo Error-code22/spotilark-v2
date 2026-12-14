@@ -643,3 +643,10 @@ Status: implemented behind the "Play on PC" action on Android local tracks.
   list (hidden during multi-select), aligned to the row cover/trailing slots.
   The pill cover clip is square now; the old rounded clip was cutting the
   cover's left edge.
+- Round (desktop shell): the brand is now a `MainScreen` Stack overlay instead
+  of a sidebar child, so it never shifts or gets covered and reserves no
+  width — the sidebar column follows the pill exactly and the song list slides
+  left when it collapses (the old max-width column left a dead gap). The empty
+  mini pill no longer disappears: expanding without a track is refused, the
+  strip stays at full opacity with no item, and the shell auto-collapses if
+  the queue empties while open.

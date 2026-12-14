@@ -112,7 +112,7 @@
 ## Player — Mini Player (Pill)
 
 - [ ] **Mini player empty — Mobile**: static pill, music note icon, "Tap to play", play button, tap plays the whole library from the last-played song.
-- [ ] **Mini player empty — PC**: desktop row layout (left: cover+title+like, center: waveform+controls, right: volume+controls), "Tap to play" behaviour.
+- [ ] **Mini player empty - PC**: desktop row layout (left: cover+title+like, center: waveform+controls, right: volume+controls), "Tap to play" behaviour, pill stays visible when the sidebar is used (no expand without a track).
 - [x] **Mini player playing — Mobile (layout only)**: cover (40dp) + title/artist + thin progress line (2dp) + play/pause + next, cover tint from dominant color.
 - [ ] **Mini player playing — Mobile (gestures)**: swipe up expands, horizontal drag skips (left=next, right=prev) with the new in-pill slide animation and spring return.
 - [ ] **Mini player playing — PC**: desktop row with waveform seekbar, prev/play/next, volume slider, cover art click expands, hover states on buttons.
@@ -236,7 +236,7 @@
 ## Desktop-Specific
 
 - [ ] **Sidebar — Expanded**: Home / Videos / Playlists / Folders / Upload / Artists / Albums with labels, selected highlight, hover on unselected, resize handle (drag to collapse/expand), width persists.
-- [ ] **Sidebar — Collapsed**: icons only, tooltip on hover, expand on hover/drag, min width 80dp.
+- [ ] **Sidebar — Collapsed**: icons only, tooltip on hover, expand on hover/drag, min width 80dp, song list slides left with no dead gap, brand stays put (overlay).
 - [ ] **Sidebar — Resizing**: smooth drag, content area flexes, min/max constraints respected, state saved.
 - [ ] **Desktop list header**: `Title` and `Duration` labels align with the song rows; duration sits left of the row overflow button; hidden while multi-selecting.
 - [ ] **Desktop mini player**: row layout (left cover+title+like, center waveform seekbar+controls, right volume+controls), hover on buttons, click cover expands, keyboard media keys work.
