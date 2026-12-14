@@ -629,3 +629,11 @@ Status: implemented behind the "Play on PC" action on Android local tracks.
   download worker thread (fatal `@UiThread` violation when a download finished
   while music played). Callbacks now post to the main looper; the range loop
   also stops at EOF and restarts cleanly if the server ignores `Range`.
+- Round: morph layer is transform-only — cover/title/artist are laid out once
+  at detail size and mapped onto the animated rects, so no fontSize lerp or
+  TextPainter layout per frame. The mini pill background no longer moves during
+  a swipe: only cover/title/artist slide inside a rounded clip, while
+  prev/play/next and the progress line stay fixed. Empty pill keeps no extra
+  icons and "Tap to play" queues the library from the last-played song. Desktop
+  brand is fixed-width and never shifts when the sidebar collapses or resizes.
+  Added `UI_UX_CHECKLIST.md` (166 checks, mobile/PC split) for sign-off.
