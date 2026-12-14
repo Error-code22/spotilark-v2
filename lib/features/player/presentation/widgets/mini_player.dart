@@ -721,14 +721,14 @@ class _MobileProgressLine extends ConsumerWidget {
 class _EmptyPillPlaceholder extends ConsumerWidget {
   const _EmptyPillPlaceholder();
 
-  /// Picks the most recent track and starts playback through the music engine.
+  /// Plays the recent list from the top so playback continues to the next
+  /// song instead of stopping after one track.
   Future<void> _playRecent(WidgetRef ref) async {
     final recent = ref.read(recentTracksProvider).value;
-    final track = recent?.first;
-    if (track == null) return;
+    if (recent == null || recent.isEmpty) return;
     final handler = ref.read(audioHandlerProvider);
-    final item = mediaItemForTrack(track);
-    await handler.setQueueAndPlay([item]);
+    final items = [for (final track in recent) mediaItemForTrack(track)];
+    await handler.setQueueAndPlay(items);
   }
 
   @override
@@ -738,7 +738,6 @@ class _EmptyPillPlaceholder extends ConsumerWidget {
     final isDark = theme.brightness == Brightness.dark;
     final recent = ref.watch(recentTracksProvider).value;
     final hasRecent = (recent?.isNotEmpty ?? false);
-    final weak = cs.onSurface.withValues(alpha: 0.5);
 
     return GestureDetector(
       onTap: hasRecent ? () => _playRecent(ref) : null,
@@ -764,29 +763,16 @@ class _EmptyPillPlaceholder extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 12),
-            // "Tap to play" plus subtle secondary icons.
+            // "Tap to play" label only — no secondary icons.
             Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Tap to play',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: cs.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.queue_music, size: 13, color: weak),
-                      const SizedBox(width: 7),
-                      Icon(Icons.repeat, size: 13, color: weak),
-                    ],
-                  ),
-                ],
+              child: Text(
+                'Tap to play',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: cs.onSurface,
+                ),
               ),
             ),
             const SizedBox(width: 12),
