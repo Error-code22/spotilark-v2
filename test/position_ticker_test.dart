@@ -15,6 +15,11 @@ class _FakePositionHandler implements PlaybackHandler {
   @override
   Duration get position => current;
 
+  /// The ticker only advances once the engine is actually playing audio; in
+  /// this test we simulate that state so the first yield is the live position.
+  @override
+  bool get isPlayingAudio => true;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
 }

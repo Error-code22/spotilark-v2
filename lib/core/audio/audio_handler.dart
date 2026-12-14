@@ -81,6 +81,10 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// the audio is actually running on.
   Duration get position => _player.position;
 
+  /// Whether the engine is actually playing audio (not loading/buffering).
+  /// Used by the progress ticker to avoid emitting position during source prep.
+  bool get isPlayingAudio => _player.playing && _player.processingState == ProcessingState.ready;
+
   /// Live queue index, or null when nothing is loaded. The progressive
   /// playlist filler uses this to stay one or two tracks ahead instead of
   /// resolving an entire 500-entry playlist up front.

@@ -131,12 +131,30 @@ final queueProvider = StreamProvider<List<MediaItem>>((ref) {
 ///    audio_service mirror. The mirror is a snapshot built from playback
 ///    events and can briefly carry a loading/idle event's zero position while
 ///    audio is already running.
+///
+/// The ticker now waits for the first actual playback (ready + playing) before
+/// emitting position. This prevents the progress bar from advancing during
+/// source preparation (loading/buffering) and then jumping back when audio starts.
 final positionTickerProvider = StreamProvider.autoDispose<Duration>((ref) {
   final handler = ref.watch(audioHandlerProvider);
   return _positionTicks(handler);
 });
 
 Stream<Duration> _positionTicks(PlaybackHandler handler) async* {
+  // Wait until the engine is actually playing audio (ready + playing).
+  // This avoids emitting stale/zero position during source preparation.
+  while (true) {
+    if (handler.isPlayingAudio) {
+      break;
+    }
+    // If nothing is loaded yet, yield zero once so the stream isn't empty.
+    final state = handler.playbackState.value;
+    if (state.processingState == AudioProcessingState.idle) {
+      yield Duration.zero;
+    }
+    await Future.delayed(const Duration(milliseconds: 50));
+  }
+
   yield handler.position;
   yield* Stream.periodic(
     const Duration(milliseconds: 250),

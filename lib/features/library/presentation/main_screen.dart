@@ -313,25 +313,66 @@ class _MainHeadView extends StatelessWidget {
             icon: const Icon(Icons.search),
             onPressed: onSearch,
           ),
-          IconButton(
-            tooltip: 'Connect',
-            icon: const Icon(Icons.cast),
-            onPressed: onConnect,
+          PopupMenuButton<String>(
+            tooltip: 'More options',
+            icon: const Icon(Icons.menu),
+            onSelected: (value) {
+              switch (value) {
+                case 'profile':
+                  // No dedicated profile route; open settings as a reasonable fallback.
+                  context.push('/settings');
+                  break;
+                case 'settings':
+                  context.push('/settings');
+                  break;
+                case 'connect':
+                  onConnect();
+                  break;
+                case 'history':
+                  // No confirmed '/recent' route; Memories is the closest existing screen.
+                  if (onMemories != null) {
+                    onMemories!();
+                  } else {
+                    context.push('/memories');
+                  }
+                  break;
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'profile',
+                child: ListTile(
+                  leading: Icon(Icons.person_outline),
+                  title: Text('Profile'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              PopupMenuItem(
+                value: 'settings',
+                child: ListTile(
+                  leading: Icon(Icons.settings_outlined),
+                  title: Text('Settings'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              PopupMenuItem(
+                value: 'connect',
+                child: ListTile(
+                  leading: Icon(Icons.cast),
+                  title: Text('Connect'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              PopupMenuItem(
+                value: 'history',
+                child: ListTile(
+                  leading: Icon(Icons.history),
+                  title: Text('History'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+            ],
           ),
-          IconButton(
-            tooltip: 'Settings',
-            icon: const Icon(Icons.settings_outlined),
-            // push, not go: the route table is flat, so `go` would REPLACE the
-            // stack — Settings would have no back arrow and system-back would
-            // exit the app (session-19 audit).
-            onPressed: () => context.push('/settings'),
-          ),
-          if (onMemories != null)
-            IconButton(
-              tooltip: 'Memories',
-              icon: const Icon(Icons.history),
-              onPressed: onMemories,
-            ),
         ],
       ),
     );

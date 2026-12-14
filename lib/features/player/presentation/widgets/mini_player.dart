@@ -20,6 +20,18 @@ import '../../../playback/data/playback_providers.dart';
 import '../../../library/data/library_providers.dart';
 import '../../../../core/theme/lark_tokens.dart';
 
+/// Requests the player shell to expand from the minibar to the full player panel.
+class ShellExpandNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void requestExpand() => state = true;
+
+  void clear() => state = false;
+}
+
+final shellExpandProvider = NotifierProvider<ShellExpandNotifier, bool>(ShellExpandNotifier.new);
+
 /// Whether the pill should use the desktop row layout. Overridable so widget
 /// tests (which run on a desktop host) can exercise the phone layout.
 final miniPlayerDesktopProvider = Provider<bool>(
@@ -183,33 +195,9 @@ class _MiniPlayerContent extends ConsumerWidget {
       );
     }
 
-    Future<void> _openNowPlaying() async {
+    void _requestExpand() {
       if (!debounce.canFire()) return;
-      if (!context.mounted) return;
-      await Navigator.of(context, rootNavigator: true).push(
-        PageRouteBuilder(
-          opaque: true,
-          transitionDuration: const Duration(milliseconds: 350),
-          reverseTransitionDuration: const Duration(milliseconds: 300),
-          pageBuilder: (context, animation, secondaryAnimation) =>
-              const _NowPlayingPlaceholder(),
-          transitionsBuilder:
-              (context, animation, secondaryAnimation, child) {
-            final curve = CurvedAnimation(
-              parent: animation,
-              curve: Curves.easeOutCubic,
-              reverseCurve: Curves.easeInCubic,
-            );
-            return SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 1),
-                end: Offset.zero,
-              ).animate(curve),
-              child: child,
-            );
-          },
-        ),
-      );
+      ref.read(shellExpandProvider.notifier).requestExpand();
     }
 
     return Listener(
@@ -217,11 +205,11 @@ class _MiniPlayerContent extends ConsumerWidget {
           ? null
           : (details) {
               if (details.delta.dy < -8) {
-                _openNowPlaying();
+                _requestExpand();
               }
             },
       child: GestureDetector(
-        onTap: isDesktop ? null : () => _openNowPlaying(),
+        onTap: isDesktop ? null : _requestExpand,
         onHorizontalDragEnd: isDesktop
             ? null
             : (details) {
@@ -238,7 +226,7 @@ class _MiniPlayerContent extends ConsumerWidget {
           bgColor: bgColor,
           child: isDesktop
               ? _buildDesktopLayout(context, theme, ref)
-              : _buildMobileLayout(context, theme, ref, _openNowPlaying),
+              : _buildMobileLayout(context, theme, ref),
         ),
       ),
     );
@@ -256,8 +244,8 @@ class _MiniPlayerContent extends ConsumerWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720),
         child: Container(
-          height: 52,
-          margin: const EdgeInsets.symmetric(vertical: 8),
+          height: 60,
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           decoration: BoxDecoration(
             color: bgColor,
             borderRadius: LarkTokens.cardRadius,
@@ -367,8 +355,7 @@ class _MiniPlayerContent extends ConsumerWidget {
 
   // ─── MOBILE LAYOUT ───────────────────────────────────────────────────────
   Widget _buildMobileLayout(
-      BuildContext context, ThemeData theme, WidgetRef ref,
-      Future<void> Function() openNowPlaying) {
+      BuildContext context, ThemeData theme, WidgetRef ref) {
     final isDark = theme.brightness == Brightness.dark;
     final textColor = isDark ? Colors.white : Colors.black87;
     final subTextColor = isDark ? Colors.white54 : Colors.black45;
@@ -387,16 +374,12 @@ class _MiniPlayerContent extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               // Cover art
-              GestureDetector(
-                onTap: openNowPlaying,
-                behavior: HitTestBehavior.opaque,
-                child: _TrackInfoLeft(
-                  theme: theme,
-                  textColor: textColor,
-                  subTextColor: subTextColor,
-                  size: 40,
-                  borderRadius: 8,
-                ),
+              _TrackInfoLeft(
+                theme: theme,
+                textColor: textColor,
+                subTextColor: subTextColor,
+                size: 40,
+                borderRadius: 8,
               ),
               const SizedBox(width: 10),
               // Title + artist

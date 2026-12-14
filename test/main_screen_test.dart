@@ -352,15 +352,17 @@ void main() {
     await _closeDb(tester, db);
   });
 
-  testWidgets('Connect icon navigates to settings-connect route', (
+  testWidgets('Connect menu item navigates to settings-connect route', (
     tester,
   ) async {
     _mockMediaStore(tester);
     final db = await _seededDb();
     await _pumpHostWithRouter(tester, db);
 
-    // Tap the Connect icon (cast icon with tooltip 'Connect')
-    await tester.tap(find.byTooltip('Connect'));
+    // Connect now lives in the hamburger menu (tooltip 'More options').
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Connect'));
     await tester.pumpAndSettle();
 
     // Should navigate to the Connect screen

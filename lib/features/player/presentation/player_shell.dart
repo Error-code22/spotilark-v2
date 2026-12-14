@@ -159,6 +159,19 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     // then this shell (queue → collapse), and only when EVERY observer
     // returns false does the framework exit via SystemNavigator.pop.
     WidgetsBinding.instance.addObserver(this);
+    // Expand the shell to the full player panel when the mini player
+    // (cover/title tap, or swipe up) requests it. Registered once here so the
+    // listener is not re-created on every build.
+    ref.listen<bool>(shellExpandProvider, (_, shouldExpand) {
+      if (shouldExpand) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _setExpanded(true);
+            ref.read(shellExpandProvider.notifier).clear();
+          }
+        });
+      }
+    });
   }
 
   @override
@@ -475,8 +488,10 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                 ),
               ],
 
-              // ── minibar strip: background + right-side button cluster ──
+              // ── minibar strip: gesture area only (no background) ──
               // Hidden when shellHiddenProvider is true (fullscreen video).
+              // The MiniPlayer pill floats alone; this strip only provides
+              // tap-to-expand and drag gestures.
               if (!hidden) ...[
                 Positioned(
                   left: 0,
@@ -496,23 +511,8 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                         onVerticalDragEnd: _onDragEnd,
                         child: Container(
                           padding: EdgeInsets.only(bottom: bottomInset),
-                          clipBehavior: Clip.antiAlias,
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.surfaceContainer,
-                            // Lark's collapsed bar is a rounded sheet flush
-                            // with the bottom edge — only the top corners are
-                            // visible (device screenshot, session 26).
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(16),
-                            ),
-                            border: Border(
-                              top: BorderSide(
-                                color: theme.colorScheme.onSurface.withValues(
-                                  alpha: 0.08,
-                                ),
-                              ),
-                            ),
-                          ),
+                          // Transparent — no color, border, radius, or shadow.
+                          // The MiniPlayer pill provides its own background.
                           child: MiniPlayer(),
                         ),
                       ),
