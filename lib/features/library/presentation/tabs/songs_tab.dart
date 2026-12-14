@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/db/app_database.dart';
 import '../../../../core/db/library_sort.dart';
+import '../../../../core/platform/desktop_layout.dart';
 import '../../../../core/utils/format.dart';
 import '../../../playback/data/play_context.dart';
 import '../../../playback/data/playback_providers.dart';
@@ -14,6 +15,7 @@ import '../widgets/library_states.dart';
 import '../widgets/selection_bar.dart';
 import '../widgets/song_tile.dart';
 import '../widgets/track_action_sheet.dart';
+import '../widgets/track_list_header.dart';
 
 /// Music tab content (Lark's `SongsFragment`) â€” the M1 flat list, now with
 /// real cover art, the shared density, and the sort order coming from
@@ -191,7 +193,17 @@ class SongsTab extends ConsumerWidget {
                 ),
         );
 
-        if (!selecting) return listView;
+        if (!selecting) {
+          // Desktop replaces the phone tab strip with the sidebar, so the
+          // freed row carries Spotify-style column labels instead.
+          if (!isDesktopLayout(context)) return listView;
+          return Column(
+            children: [
+              TrackListHeader(density: density),
+              Expanded(child: listView),
+            ],
+          );
+        }
 
         return Column(
           children: [
