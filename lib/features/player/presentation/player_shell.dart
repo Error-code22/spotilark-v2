@@ -44,9 +44,9 @@ class PlayerShell extends ConsumerStatefulWidget {
   final Widget child;
 
   /// Height of the mini-player strip (dp), excluding the bottom safe inset.
-  /// The 52dp pill sits inside with 8dp vertical margins → 68dp total, so the
-  /// strip must be at least that tall or the pill gets clipped top and bottom.
-  static const double miniBarHeight = 68;
+  /// The 64dp pill sits inside with 6dp vertical margins → 76dp total, so the
+  /// strip must be at least that tall or the pill overlaps the list above it.
+  static const double miniBarHeight = 76;
 
   @override
   ConsumerState<PlayerShell> createState() => _PlayerShellState();
@@ -408,6 +408,10 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     // MediaItem; albumId rides on its extras (see _toMediaItem).
     final rawAlbumId = mediaItem?.extras?['albumId'];
     final albumId = rawAlbumId is int ? rawAlbumId : currentTrack?.albumId;
+    final rawArtUrl = mediaItem?.extras?['artUrl'];
+    final artUrl = rawArtUrl is String && rawArtUrl.isNotEmpty
+        ? rawArtUrl
+        : mediaItem?.artUri?.toString();
     final coverColor =
         albumId == null ? null : ref.watch(coverColorProvider(albumId)).value;
     final bottomInset = mq.viewPadding.bottom;
@@ -426,9 +430,26 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
       }
     });
 
+    // Pre-build the static app content (Navigator) so it's NEVER rebuilt
+    // during the expand/collapse animation. The AnimatedBuilder will only
+    // rebuild its `builder` closure; the `child` is reused as-is.
+    final appContent = IgnorePointer(
+      ignoring: !hidden && _t.value > 0.05,
+      child: MediaQuery(
+        data: mq.copyWith(
+          padding: mq.padding.copyWith(
+            bottom: mq.viewPadding.bottom +
+                (hidden || mediaItem == null ? 0.0 : PlayerShell.miniBarHeight),
+          ),
+        ),
+        child: widget.child,
+      ),
+    );
+
     return AnimatedBuilder(
       animation: Listenable.merge([_t, _queue, _lyrics, _eq]),
-      builder: (context, _) {
+      child: appContent,
+      builder: (context, child) {
         final t = _t.value;
         final p = _p;
         // Curved sub-page progress — matches the SlideTransition's curve so
@@ -442,10 +463,6 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
         final panelTop = landscape
             ? mq.viewPadding.top
             : screen.height * _panelTopRatio;
-        // Fullscreen routes hide the minibar/player, not the app content.
-        final contentBottomInset =
-            mq.viewPadding.bottom +
-            (hidden || mediaItem == null ? 0.0 : PlayerShell.miniBarHeight);
 
         // Back is NOT handled here: PopScope registers with
         // ModalRoute.of(context), which is null above the Navigator — a
@@ -467,68 +484,59 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
               // ── app content ──────────────────────────────────────────────
               // STATIC structure: the child must stay at the same element
               // position whether or not a track exists / the shell is hidden.
-              // A conditional MediaQuery wrapper around it would reparent the
-              // Navigator (routes restart); keep the wrapper, vary the data.
-              // The bottom inset is static while a track exists (an animated
-              // MediaQuery would rebuild the router subtree every frame for
-              // no visible gain — the player covers it when expanded).
-              IgnorePointer(
-                ignoring: !hidden && t > 0.05,
-                child: MediaQuery(
-                  data: mq.copyWith(
-                    padding: mq.padding.copyWith(bottom: contentBottomInset),
-                  ),
-                  child: widget.child,
-                ),
-              ),
+              // The Navigator subtree is passed as AnimatedBuilder.child and
+              // is NEVER rebuilt during the animation.
+              child!,
 
               // ── full-player background (decorative, never takes input) ─
               // Only rendered when a track is playing AND shell is not hidden.
-              if (!hidden && mediaItem != null) ...[
-                IgnorePointer(
-                  child: Opacity(
-                    opacity: t.clamp(0.0, 1.0),
+              // Opacity is driven INSIDE _PlayerBackground via gradient alpha
+              // to avoid a full-screen saveLayer every frame.
+              if (!hidden && mediaItem != null)
+                RepaintBoundary(
+                  child: IgnorePointer(
                     child: _PlayerBackground(
                       wallpaperPath: wallpaper,
                       fallback: theme.colorScheme.surface,
                       coverColor: coverColor,
+                      opacity: t.clamp(0.0, 1.0),
                     ),
                   ),
                 ),
-              ],
 
               // ── minibar strip: gesture area only (no background) ──
               // Hidden when shellHiddenProvider is true (fullscreen video).
               // The MiniPlayer pill floats alone; this strip only provides
               // tap-to-expand and drag gestures.
-              if (!hidden) ...[
+              if (!hidden)
                 Positioned(
                   left: 0,
                   right: 0,
                   bottom: 0,
                   height: PlayerShell.miniBarHeight + bottomInset,
-                  child: IgnorePointer(
-                    ignoring: t >= 0.5,
-                    child: Opacity(
-                      opacity: (1 - 2 * t).clamp(0.0, 1.0),
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        // Tap empty strip area → expand (Lark top_click_mask).
-                        // Taps on the child buttons are claimed by them first.
-                        onTap: () => _setExpanded(true),
-                        onVerticalDragUpdate: _onDragUpdate,
-                        onVerticalDragEnd: _onDragEnd,
-                        child: Container(
-                          padding: EdgeInsets.only(bottom: bottomInset),
-                          // Transparent — no color, border, radius, or shadow.
-                          // The MiniPlayer pill provides its own background.
-                          child: MiniPlayer(),
+                  child: RepaintBoundary(
+                    child: IgnorePointer(
+                      ignoring: t >= 0.5,
+                      child: Opacity(
+                        opacity: (1 - 2 * t).clamp(0.0, 1.0),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          // Tap empty strip area → expand (Lark top_click_mask).
+                          // Taps on the child buttons are claimed by them first.
+                          onTap: () => _setExpanded(true),
+                          onVerticalDragUpdate: _onDragUpdate,
+                          onVerticalDragEnd: _onDragEnd,
+                          child: Container(
+                            padding: EdgeInsets.only(bottom: bottomInset),
+                            // Transparent — no color, border, radius, or shadow.
+                            // The MiniPlayer pill provides its own background.
+                            child: const MiniPlayer(),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ],
 
               if (!hidden && mediaItem != null) ...[
                 // ── the shared morph elements (cover/title/artist) ─────────
@@ -537,55 +545,62 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                 // background, transparent to input. The inline lyric line
                 // below is wrapped in its own GestureDetector so taps pass
                 // through the morph layer to it.
-                IgnorePointer(
-                  child: _MorphLayer(
-                    screen: screen,
-                    t: t,
-                    p: pc,
-                    bottomInset: bottomInset,
-                    item: mediaItem,
-                    coverRect: _coverRect(screen, t, p, bottomInset),
-                    detailCover: _fullCover(screen),
+                RepaintBoundary(
+                  child: IgnorePointer(
+                    child: _MorphLayer(
+                      screen: screen,
+                      t: t,
+                      p: pc,
+                      bottomInset: bottomInset,
+                      item: mediaItem,
+                      coverRect: _coverRect(screen, t, p, bottomInset),
+                      detailCover: _fullCover(screen),
+                      albumId: albumId,
+                      artUrl: artUrl,
+                      isPlaying: isPlaying,
+                    ),
                   ),
                 ),
 
                 // ── full-player controls (late chrome, fades in 0.35→0.75) ─
                 Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: bottomInset + 48,
+                  left: 0,
+                  right: 0,
+                  bottom: bottomInset + 48,
+                  child: RepaintBoundary(
                     child: IgnorePointer(
-                      ignoring: t < 0.5,
-                      child: Opacity(
-                        opacity: ((t - 0.35) / 0.4).clamp(0.0, 1.0),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 32),
-                              child: const _SeekBarBlock(),
+                        ignoring: t < 0.5,
+                        child: Opacity(
+                          opacity: ((t - 0.35) / 0.4).clamp(0.0, 1.0),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 32),
+                                child: const _SeekBarBlock(),
+                              ),
+                              const SizedBox(height: 24),
+                              FullControls(
+                                isPlaying: isPlaying,
+                                isFavorite: currentTrack?.isFavorite ?? false,
+                                onPlayPause: _togglePlayPause,
+                                onNext: () =>
+                                  ref.read(audioHandlerProvider).skipToNext(),
+                              onPrevious: () =>
+                                  ref.read(audioHandlerProvider).skipToPrevious(),
+                              onToggleFavorite: () {
+                                final track = currentTrack;
+                                if (track == null) return;
+                                ref
+                                    .read(libraryRepositoryProvider)
+                                    .setTrackFavorite(
+                                      track.id,
+                                      favorite: !track.isFavorite,
+                                    );
+                              },
                             ),
-                            const SizedBox(height: 24),
-                            FullControls(
-                              isPlaying: isPlaying,
-                              isFavorite: currentTrack?.isFavorite ?? false,
-                              onPlayPause: _togglePlayPause,
-                              onNext: () =>
-                                ref.read(audioHandlerProvider).skipToNext(),
-                            onPrevious: () =>
-                                ref.read(audioHandlerProvider).skipToPrevious(),
-                            onToggleFavorite: () {
-                              final track = currentTrack;
-                              if (track == null) return;
-                              ref
-                                  .read(libraryRepositoryProvider)
-                                  .setTrackFavorite(
-                                    track.id,
-                                    favorite: !track.isFavorite,
-                                  );
-                            },
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -601,109 +616,111 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                   right: 0,
                   bottom: bottomInset,
                   height: 44,
-                  child: IgnorePointer(
-                    ignoring: t < 0.5,
-                    child: Opacity(
-                      opacity: ((t - 0.5) / 0.3).clamp(0.0, 1.0),
-                      child: Stack(
-                        children: [
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: Padding(
-                              padding: const EdgeInsets.only(left: 8),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _StripButton(
-                                    key: const ValueKey('eq-tab'),
-                                    onTap: _toggleEq,
-                                    child: Icon(
-                                      Icons.equalizer,
-                                      size: 24,
+                  child: RepaintBoundary(
+                    child: IgnorePointer(
+                      ignoring: t < 0.5,
+                      child: Opacity(
+                        opacity: ((t - 0.5) / 0.3).clamp(0.0, 1.0),
+                        child: Stack(
+                          children: [
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Padding(
+                                padding: const EdgeInsets.only(left: 8),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _StripButton(
+                                      key: const ValueKey('eq-tab'),
+                                      onTap: _toggleEq,
+                                      child: Icon(
+                                        Icons.equalizer,
+                                        size: 24,
+                                        color: theme.colorScheme.onSurface
+                                            .withValues(alpha: 0.6),
+                                      ),
+                                    ),
+                                    _StripButton(
+                                      key: const ValueKey('speed-tab'),
+                                      onTap: () =>
+                                          _cycleSpeed(context, ref, speed),
+                                      child: Text(
+                                        _speedLabel(speed),
+                                        style: theme.textTheme.labelMedium
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                              color: speed == 1.0
+                                                  ? theme.colorScheme.onSurface
+                                                        .withValues(alpha: 0.6)
+                                                  : theme.colorScheme.primary,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            // Exactly screen-centred (Stack Center, not Spacers
+                            // — the right cluster is wider than the left).
+                            Center(
+                              child: _StripButton(
+                                key: const ValueKey('lyrics-tab'),
+                                onTap: _openLyrics,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.lyrics,
+                                      size: 18,
                                       color: theme.colorScheme.onSurface
                                           .withValues(alpha: 0.6),
                                     ),
-                                  ),
-                                  _StripButton(
-                                    key: const ValueKey('speed-tab'),
-                                    onTap: () =>
-                                        _cycleSpeed(context, ref, speed),
-                                    child: Text(
-                                      _speedLabel(speed),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      'Lyrics',
                                       style: theme.textTheme.labelMedium
                                           ?.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                            color: speed == 1.0
-                                                ? theme.colorScheme.onSurface
-                                                      .withValues(alpha: 0.6)
-                                                : theme.colorScheme.primary,
+                                            color: theme.colorScheme.onSurface
+                                                .withValues(alpha: 0.6),
                                           ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                          // Exactly screen-centred (Stack Center, not Spacers
-                          // — the right cluster is wider than the left).
-                          Center(
-                            child: _StripButton(
-                              key: const ValueKey('lyrics-tab'),
-                              onTap: _openLyrics,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.lyrics,
-                                    size: 18,
-                                    color: theme.colorScheme.onSurface
-                                        .withValues(alpha: 0.6),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'Lyrics',
-                                    style: theme.textTheme.labelMedium
-                                        ?.copyWith(
-                                          color: theme.colorScheme.onSurface
-                                              .withValues(alpha: 0.6),
-                                        ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _StripButton(
-                                    key: const ValueKey('queue-tab'),
-                                    onTap: _toggleQueue,
-                                    child: Icon(
-                                      Icons.queue_music,
-                                      size: 24,
-                                      color: theme.colorScheme.onSurface
-                                          .withValues(alpha: 0.6),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _StripButton(
+                                      key: const ValueKey('queue-tab'),
+                                      onTap: _toggleQueue,
+                                      child: Icon(
+                                        Icons.queue_music,
+                                        size: 24,
+                                        color: theme.colorScheme.onSurface
+                                            .withValues(alpha: 0.6),
+                                      ),
                                     ),
-                                  ),
-                                  _StripButton(
-                                    key: const ValueKey('mode-tab'),
-                                    onTap: () => _cycleModeSnack(context, ref),
-                                    child: Icon(
-                                      _modeIcon(playMode),
-                                      size: 24,
-                                      color: theme.colorScheme.onSurface
-                                          .withValues(alpha: 0.6),
+                                    _StripButton(
+                                      key: const ValueKey('mode-tab'),
+                                      onTap: () => _cycleModeSnack(context, ref),
+                                      child: Icon(
+                                        _modeIcon(playMode),
+                                        size: 24,
+                                        color: theme.colorScheme.onSurface
+                                            .withValues(alpha: 0.6),
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -715,41 +732,43 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                 // than stretching the 720-wide reference geometry.
                 if (landscape && t > 0.01)
                   Positioned.fill(
-                    child: IgnorePointer(
-                      ignoring: t < 0.5,
-                      child: Opacity(
-                        opacity: t.clamp(0.0, 1.0),
-                        child: ColoredBox(
-                          color: theme.colorScheme.surface,
-                          child: SafeArea(
-                            child: _LandscapePlayer(
-                              item: mediaItem,
-                              isPlaying: isPlaying,
-                              isFavorite: currentTrack?.isFavorite ?? false,
-                              speed: speed,
-                              mode: playMode,
-                              onPlayPause: _togglePlayPause,
-                              onPrevious: () => ref
-                                  .read(audioHandlerProvider)
-                                  .skipToPrevious(),
-                              onNext: () =>
-                                  ref.read(audioHandlerProvider).skipToNext(),
-                              onToggleFavorite: () {
-                                final track = currentTrack;
-                                if (track == null) return;
-                                ref
-                                    .read(libraryRepositoryProvider)
-                                    .setTrackFavorite(
-                                      track.id,
-                                      favorite: !track.isFavorite,
-                                    );
-                              },
-                              onCollapse: () => _setExpanded(false),
-                              onEq: _toggleEq,
-                              onSpeed: () => _cycleSpeed(context, ref, speed),
-                              onLyrics: _openLyrics,
-                              onQueue: _toggleQueue,
-                              onMode: () => _cycleModeSnack(context, ref),
+                    child: RepaintBoundary(
+                      child: IgnorePointer(
+                        ignoring: t < 0.5,
+                        child: Opacity(
+                          opacity: t.clamp(0.0, 1.0),
+                          child: ColoredBox(
+                            color: theme.colorScheme.surface,
+                            child: SafeArea(
+                              child: _LandscapePlayer(
+                                item: mediaItem,
+                                isPlaying: isPlaying,
+                                isFavorite: currentTrack?.isFavorite ?? false,
+                                speed: speed,
+                                mode: playMode,
+                                onPlayPause: _togglePlayPause,
+                                onPrevious: () => ref
+                                    .read(audioHandlerProvider)
+                                    .skipToPrevious(),
+                                onNext: () =>
+                                    ref.read(audioHandlerProvider).skipToNext(),
+                                onToggleFavorite: () {
+                                  final track = currentTrack;
+                                  if (track == null) return;
+                                  ref
+                                      .read(libraryRepositoryProvider)
+                                      .setTrackFavorite(
+                                        track.id,
+                                        favorite: !track.isFavorite,
+                                      );
+                                },
+                                onCollapse: () => _setExpanded(false),
+                                onEq: _toggleEq,
+                                onSpeed: () => _cycleSpeed(context, ref, speed),
+                                onLyrics: _openLyrics,
+                                onQueue: _toggleQueue,
+                                onMode: () => _cycleModeSnack(context, ref),
+                              ),
                             ),
                           ),
                         ),
@@ -820,19 +839,21 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                   right: 0,
                   top: panelTop,
                   bottom: 0,
-                  child: SlideTransition(
-                    position:
-                        Tween<Offset>(
-                          begin: const Offset(0, 1),
-                          end: Offset.zero,
-                        ).animate(
-                          CurvedAnimation(parent: _queue, curve: _panelCurve),
-                        ),
-                    child: QueuePanel(
-                      currentId: mediaItem.id,
-                      onSelect: (index) =>
-                          ref.read(audioHandlerProvider).skipToQueueItem(index),
-                      onDismiss: () => _queue.reverse(),
+                  child: RepaintBoundary(
+                    child: SlideTransition(
+                      position:
+                          Tween<Offset>(
+                            begin: const Offset(0, 1),
+                            end: Offset.zero,
+                          ).animate(
+                            CurvedAnimation(parent: _queue, curve: _panelCurve),
+                          ),
+                      child: QueuePanel(
+                        currentId: mediaItem.id,
+                        onSelect: (index) =>
+                            ref.read(audioHandlerProvider).skipToQueueItem(index),
+                        onDismiss: () => _queue.reverse(),
+                      ),
                     ),
                   ),
                 ),
@@ -843,17 +864,19 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                   right: 0,
                   top: panelTop,
                   bottom: 0,
-                  child: SlideTransition(
-                    position:
-                        Tween<Offset>(
-                          begin: const Offset(0, 1),
-                          end: Offset.zero,
-                        ).animate(
-                          CurvedAnimation(parent: _lyrics, curve: _panelCurve),
-                        ),
-                    child: LyricsPage(
-                      itemId: mediaItem.id,
-                      onDismiss: () => _lyrics.reverse(),
+                  child: RepaintBoundary(
+                    child: SlideTransition(
+                      position:
+                          Tween<Offset>(
+                            begin: const Offset(0, 1),
+                            end: Offset.zero,
+                          ).animate(
+                            CurvedAnimation(parent: _lyrics, curve: _panelCurve),
+                          ),
+                      child: LyricsPage(
+                        itemId: mediaItem.id,
+                        onDismiss: () => _lyrics.reverse(),
+                      ),
                     ),
                   ),
                 ),
@@ -864,12 +887,14 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                   right: 0,
                   top: panelTop,
                   bottom: 0,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, 1),
-                      end: Offset.zero,
-                    ).animate(CurvedAnimation(parent: _eq, curve: _panelCurve)),
-                    child: EqPanel(onDismiss: () => _eq.reverse()),
+                  child: RepaintBoundary(
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0, 1),
+                        end: Offset.zero,
+                      ).animate(CurvedAnimation(parent: _eq, curve: _panelCurve)),
+                      child: EqPanel(onDismiss: () => _eq.reverse()),
+                    ),
                   ),
                 ),
               ],
@@ -951,31 +976,43 @@ void _cycleModeSnack(BuildContext context, WidgetRef ref) {
 /// soft gradient built from the playing cover's dominant color, otherwise the
 /// plain theme surface. Colors cross-fade when the track changes so the
 /// backdrop never snaps.
+///
+/// The `opacity` parameter drives the gradient alpha internally so the caller
+/// does NOT need to wrap this in an Opacity widget (which would force a
+/// full-screen saveLayer every frame during the expand animation).
 class _PlayerBackground extends StatelessWidget {
   const _PlayerBackground({
     required this.wallpaperPath,
     required this.fallback,
     this.coverColor,
+    this.opacity = 1.0,
   });
 
   final String? wallpaperPath;
   final Color fallback;
   final Color? coverColor;
+  final double opacity;
 
   @override
   Widget build(BuildContext context) {
     final path = wallpaperPath;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final tint = coverColor;
+    final o = opacity.clamp(0.0, 1.0);
 
     if (path != null && path.isNotEmpty) {
       return Stack(
         fit: StackFit.expand,
         children: [
-          Image.file(
-            File(path),
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => ColoredBox(color: fallback),
+          Opacity(
+            // Only the wallpaper image needs opacity; the scrim gradient
+            // already bakes alpha into its colors.
+            opacity: o,
+            child: Image.file(
+              File(path),
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => ColoredBox(color: fallback),
+            ),
           ),
           DecoratedBox(
             decoration: BoxDecoration(
@@ -984,14 +1021,14 @@ class _PlayerBackground extends StatelessWidget {
                 end: Alignment.bottomCenter,
                 colors: dark
                     ? [
-                        Colors.black.withValues(alpha: 0.55),
-                        fallback.withValues(alpha: 0.76),
-                        fallback,
+                        Colors.black.withValues(alpha: 0.55 * o),
+                        fallback.withValues(alpha: 0.76 * o),
+                        fallback.withValues(alpha: o),
                       ]
                     : [
-                        fallback.withValues(alpha: 0.58),
-                        fallback.withValues(alpha: 0.88),
-                        fallback,
+                        fallback.withValues(alpha: 0.58 * o),
+                        fallback.withValues(alpha: 0.88 * o),
+                        fallback.withValues(alpha: o),
                       ],
               ),
             ),
@@ -1021,7 +1058,11 @@ class _PlayerBackground extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [top, mid, fallback],
+          colors: [
+            top.withValues(alpha: o),
+            mid.withValues(alpha: o),
+            fallback.withValues(alpha: o),
+          ],
           stops: const [0, 0.55, 1],
         ),
       ),
@@ -1246,8 +1287,11 @@ class _HeaderSeek extends ConsumerWidget {
 /// then p (sub-page open → top-left thumb + header byline, dump states).
 ///
 /// Also owns the play/pause cover scale (0.90 ↔ 1.00, 300 ms, the scene's
-/// `pause_anim`/`play_anim`), so it watches isPlaying itself.
-class _MorphLayer extends ConsumerWidget {
+/// `pause_anim`/`play_anim`). The `isPlaying` value is passed in so this
+/// widget does NOT watch any providers — it is a pure geometry+text widget
+/// rebuilt only by the parent AnimatedBuilder, avoiding provider subscriptions
+/// per frame.
+class _MorphLayer extends StatelessWidget {
   const _MorphLayer({
     required this.screen,
     required this.t,
@@ -1256,6 +1300,9 @@ class _MorphLayer extends ConsumerWidget {
     required this.item,
     required this.coverRect,
     required this.detailCover,
+    required this.albumId,
+    required this.artUrl,
+    required this.isPlaying,
   });
 
   final Size screen;
@@ -1272,24 +1319,18 @@ class _MorphLayer extends ConsumerWidget {
   /// while p runs; anchoring to it would double-move the text).
   final Rect detailCover;
 
+  final int? albumId;
+  final String? artUrl;
+  final bool isPlaying;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final playing = ref.watch(isPlayingProvider);
 
     // When collapsed (t == 0), MiniPlayer owns the minibar. Only render the
     // morph layer while expanding or expanded — otherwise cover + title render
     // twice (once in MiniPlayer, once here).
     if (t <= 0.0) return const SizedBox.shrink();
-
-    // The shell only sees the MediaItem, never the DB row: the album id is
-    // carried on the queue item's extras by _toMediaItem.
-    final rawAlbumId = item.extras?['albumId'];
-    final albumId = rawAlbumId is int ? rawAlbumId : null;
-    final rawArtUrl = item.extras?['artUrl'];
-    final artUrl = rawArtUrl is String && rawArtUrl.isNotEmpty
-        ? rawArtUrl
-        : item.artUri?.toString();
 
     // Text follows the morph without extrapolating (only the cover bounces).
     final tc = t.clamp(0.0, 1.0);
@@ -1392,6 +1433,17 @@ class _MorphLayer extends ConsumerWidget {
     final titleStyle = (theme.textTheme.titleMedium ?? const TextStyle())
         .copyWith(fontSize: titleFont, fontWeight: FontWeight.w600);
 
+    // Build the cover art ONCE per frame (not per widget inside the Stack).
+    // The AnimatedScale handles the play/pause bounce; we pass the AlbumArt
+    // as its child so the image widget is not re-instantiated with new
+    // size/radius every frame — only the transform changes.
+    final coverArt = AlbumArt(
+      albumId: albumId,
+      imageUrl: artUrl,
+      size: side,
+      borderRadius: radius,
+    );
+
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -1401,18 +1453,13 @@ class _MorphLayer extends ConsumerWidget {
           rect: coverRect,
           child: Center(
             child: AnimatedScale(
-              scale: playing ? 1.0 : 0.90,
+              scale: isPlaying ? 1.0 : 0.90,
               duration: const Duration(milliseconds: 300),
               curve: const Cubic(0.2, 0, 0.4, 1),
               // Real cover art (M4's AlbumArt) instead of M3's placeholder.
               // The same widget covers minibar, full player and the compact
               // header thumb; the morph supplies size and corner radius.
-              child: AlbumArt(
-                albumId: albumId,
-                imageUrl: artUrl,
-                size: side,
-                borderRadius: radius,
-              ),
+              child: coverArt,
             ),
           ),
         ),

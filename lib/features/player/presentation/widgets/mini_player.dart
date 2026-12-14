@@ -12,6 +12,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -164,86 +165,212 @@ class MiniPlayer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return _MiniPlayerContent();
+    return const _MiniPlayerContent();
   }
 }
 
 /// Stateful content of the mini player.
-class _MiniPlayerContent extends ConsumerWidget {
+class _MiniPlayerContent extends ConsumerStatefulWidget {
   const _MiniPlayerContent();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_MiniPlayerContent> createState() => _MiniPlayerContentState();
+}
+
+class _MiniPlayerContentState extends ConsumerState<_MiniPlayerContent>
+    with SingleTickerProviderStateMixin {
+  // Horizontal drag animation controller
+  late final AnimationController _dragController;
+  late Animation<double> _dragAnimation;
+
+  // Persistent so rapid swipes cannot re-trigger expand while one is pending.
+  final _DebounceTimer _debounce = _DebounceTimer();
+
+  // Track the drag direction for animated switcher
+  int _lastSkipDirection = 0; // -1 = previous (swipe right), 1 = next (swipe left), 0 = unknown
+
+  @override
+  void initState() {
+    super.initState();
+    _dragController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+    );
+    // No curve: the pill must follow the finger 1:1 while dragging. The
+    // animateTo calls below apply their own curves for release/return.
+    _dragAnimation = _dragController;
+  }
+
+  @override
+  void dispose() {
+    _dragController.dispose();
+    super.dispose();
+  }
+
+  // Constants for gesture thresholds
+  static const double _kMaxDragDistance = 60.0; // Max horizontal drag offset (dp)
+  static const double _kDragCommitThreshold = 40.0; // Distance to commit skip (dp)
+  static const double _kVelocityThreshold = 300.0; // Velocity to commit skip (px/s)
+  static const Duration _kCommitAnimationDuration = Duration(milliseconds: 150);
+  static const Duration _kReturnAnimationDuration = Duration(milliseconds: 200);
+
+  void _handleDragStart(DragStartDetails details) {
+    _dragController.stop();
+    _dragController.value = 0.0;
+  }
+
+  void _handleDragUpdate(DragUpdateDetails details) {
+    // Only handle horizontal drag
+    if (details.primaryDelta == null) return;
+    
+    final delta = details.primaryDelta!;
+    // Apply rubber-band resistance beyond max distance
+    double newValue = _dragController.value + delta / _kMaxDragDistance;
+    
+    // Clamp with rubber band effect
+    if (newValue > 1.0) {
+      newValue = 1.0 + (newValue - 1.0) * 0.3;
+    } else if (newValue < -1.0) {
+      newValue = -1.0 + (newValue + 1.0) * 0.3;
+    }
+    
+    newValue = newValue.clamp(-1.5, 1.5);
+    _dragController.value = newValue;
+  }
+
+  void _handleDragEnd(DragEndDetails details) {
+    final velocity = details.velocity.pixelsPerSecond.dx;
+    final dragDistance = _dragController.value * _kMaxDragDistance;
+    
+    final shouldSkipNext = velocity < -_kVelocityThreshold || dragDistance < -_kDragCommitThreshold;
+    final shouldSkipPrevious = velocity > _kVelocityThreshold || dragDistance > _kDragCommitThreshold;
+    
+    if (shouldSkipNext || shouldSkipPrevious) {
+      // Commit the skip with animation
+      _lastSkipDirection = shouldSkipNext ? 1 : -1;
+      _animateCommit(shouldSkipNext);
+    } else {
+      // Spring back to center
+      _animateReturn();
+    }
+  }
+
+  void _animateCommit(bool isNext) {
+    final target = isNext ? -1.0 : 1.0;
+    _dragController
+      ..duration = _kCommitAnimationDuration
+      ..animateTo(target, curve: Curves.easeOut).then((_) {
+        if (!mounted) return;
+        // Trigger the actual skip after animation
+        final handler = ref.read(audioHandlerProvider);
+        if (isNext) {
+          handler.skipToNext();
+        } else {
+          handler.skipToPrevious();
+        }
+        // Return to center for next drag
+        _animateReturn();
+      });
+  }
+
+  void _animateReturn() {
+    _dragController
+      ..duration = _kReturnAnimationDuration
+      ..animateTo(0.0, curve: Curves.elasticOut);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDesktop = ref.watch(miniPlayerDesktopProvider);
-
-    // Pill background — distinct from app background so it's always visible.
-    // Tinted below with the playing cover's dominant color when available.
-    final Color baseBg = theme.brightness == Brightness.dark
-        ? const Color(0xFF2A2A2A) // clearly lighter than app bg (0xFF121212)
-        : const Color(0xFFF5F5F5);
-
-    final debounce = _DebounceTimer();
     final isDark = theme.brightness == Brightness.dark;
 
-    // Empty state — no track loaded. Show a static "Tap to play" placeholder
-    // instead of the heavy shimmer skeleton; tapping plays a recent track.
+    // Empty state — no track loaded
     final item = ref.watch(mediaItemProvider).value;
     if (item == null) {
       return _pill(
         theme: theme,
-        bgColor: baseBg,
+        bgColor: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFF5F5F5),
         child: const _EmptyPillPlaceholder(),
       );
     }
 
-    // Cover tint: the pill picks up the color of the playing artwork but stays
-    // blended toward the base surface so labels and icons keep contrast.
+    // Cover tint
     final rawAlbumId = item.extras?['albumId'];
     final albumId = rawAlbumId is int
         ? rawAlbumId
         : ref.watch(currentTrackProvider).value?.albumId;
     final coverColor =
         albumId == null ? null : ref.watch(coverColorProvider(albumId)).value;
+    final baseBg = isDark ? const Color(0xFF2A2A2A) : const Color(0xFFF5F5F5);
     final bgColor = coverColor == null
         ? baseBg
         : (isDark
             ? Color.lerp(coverColor, baseBg, 0.55)!
             : Color.lerp(coverColor, baseBg, 0.78)!);
 
-    void _requestExpand() {
-      if (!debounce.canFire()) return;
+    void requestExpand() {
+      if (!_debounce.canFire()) return;
       ref.read(shellExpandProvider.notifier).requestExpand();
     }
 
-    return Listener(
-      onPointerMove: isDesktop
+    // Built once per rebuild and reused as AnimatedBuilder's child, so drag
+    // frames only move/scale the already-built pill instead of rebuilding it.
+    final pillChild = RepaintBoundary(
+      child: _pill(
+        theme: theme,
+        bgColor: bgColor,
+        child: isDesktop
+            ? _buildDesktopLayout(context, theme, ref)
+            : _buildMobileLayout(context, theme, ref, item.id),
+      ),
+    );
+
+    return GestureDetector(
+      // Vertical drag for expand (mobile only)
+      onVerticalDragStart: isDesktop ? null : (_) {},
+      onVerticalDragUpdate: isDesktop
           ? null
           : (details) {
-              if (details.delta.dy < -8) {
-                _requestExpand();
+              if (details.primaryDelta != null && details.primaryDelta! < -8) {
+                requestExpand();
               }
             },
-      child: GestureDetector(
-        onTap: isDesktop ? null : _requestExpand,
-        onHorizontalDragEnd: isDesktop
-            ? null
-            : (details) {
-                if (details.primaryVelocity == null) return;
-                final handler = ref.read(audioHandlerProvider);
-                if (details.primaryVelocity! < -300) {
-                  handler.skipToPrevious();
-                } else if (details.primaryVelocity! > 300) {
-                  handler.skipToNext();
-                }
-              },
-        child: _pill(
-          theme: theme,
-          bgColor: bgColor,
-          child: isDesktop
-              ? _buildDesktopLayout(context, theme, ref)
-              : _buildMobileLayout(context, theme, ref),
-        ),
+      onVerticalDragEnd: isDesktop ? null : (_) {},
+      onVerticalDragCancel: isDesktop ? null : () {},
+
+      // Horizontal drag for track skip (mobile only)
+      onHorizontalDragStart: isDesktop ? null : _handleDragStart,
+      onHorizontalDragUpdate:
+          isDesktop ? null : _handleDragUpdate,
+      onHorizontalDragEnd: isDesktop ? null : _handleDragEnd,
+      onHorizontalDragCancel: isDesktop ? null : _animateReturn,
+
+      // Tap to expand (mobile only)
+      onTap: isDesktop ? null : requestExpand,
+
+      // Behavior to allow both drag directions
+      behavior: HitTestBehavior.opaque,
+
+      child: AnimatedBuilder(
+        animation: _dragAnimation,
+        child: pillChild,
+        builder: (context, child) {
+          final dragOffset = _dragAnimation.value * _kMaxDragDistance;
+          final dragProgress = (_dragAnimation.value.abs()).clamp(0.0, 1.0);
+
+          // Subtle scale and fade during drag
+          final scale = 1.0 - dragProgress * 0.03;
+          final opacity = 1.0 - dragProgress * 0.15;
+
+          return Transform.translate(
+            offset: Offset(dragOffset, 0),
+            child: Transform.scale(
+              scale: scale,
+              child: Opacity(opacity: opacity, child: child),
+            ),
+          );
+        },
       ),
     );
   }
@@ -263,8 +390,8 @@ class _MiniPlayerContent extends ConsumerWidget {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 450),
           curve: Curves.easeOut,
-          height: 60,
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          height: 64,
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           decoration: BoxDecoration(
             color: bgColor,
             borderRadius: LarkTokens.cardRadius,
@@ -307,35 +434,7 @@ class _MiniPlayerContent extends ConsumerWidget {
             builder: (context, ref, child) {
               final track = ref.watch(mediaItemProvider).value;
               if (track == null) return const SizedBox.shrink();
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _MarqueeText(
-                    text: track.title,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: theme.colorScheme.onSurface
-                          .withValues(alpha: 0.9),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    track.artist?.isNotEmpty == true
-                        ? track.artist!
-                        : 'Unknown Artist',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: theme.colorScheme.onSurface
-                          .withValues(alpha: 0.5),
-                    ),
-                  ),
-                ],
-              );
+              return _buildTrackInfoColumn(theme, track);
             },
           ),
         ),
@@ -374,7 +473,7 @@ class _MiniPlayerContent extends ConsumerWidget {
 
   // ─── MOBILE LAYOUT ───────────────────────────────────────────────────────
   Widget _buildMobileLayout(
-      BuildContext context, ThemeData theme, WidgetRef ref) {
+      BuildContext context, ThemeData theme, WidgetRef ref, String itemId) {
     final isDark = theme.brightness == Brightness.dark;
     final textColor = isDark ? Colors.white : Colors.black87;
     final subTextColor = isDark ? Colors.white54 : Colors.black45;
@@ -389,253 +488,176 @@ class _MiniPlayerContent extends ConsumerWidget {
           const _MobileProgressLine(),
           const SizedBox(height: 2),
           // Content row: cover (40) + title/artist + controls
-          Row(
+          // Wrapped in AnimatedSwitcher for smooth track transitions
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 240),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, animation) {
+              final slideAnimation = Tween<Offset>(
+                begin: _getSlideBeginOffset(),
+                end: Offset.zero,
+              ).animate(CurvedAnimation(
+                parent: animation,
+                curve: Curves.easeOutCubic,
+              ));
+              return FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: slideAnimation,
+                  child: child,
+                ),
+              );
+            },
+            child: _MobileContentRow(
+              key: ValueKey(itemId),
+              theme: theme,
+              textColor: textColor,
+              subTextColor: subTextColor,
+              ref: ref,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Offset _getSlideBeginOffset() {
+    if (_lastSkipDirection > 0) {
+      // Swiped left (next) - new content slides in from right
+      return const Offset(0.3, 0);
+    } else if (_lastSkipDirection < 0) {
+      // Swiped right (previous) - new content slides in from left
+      return const Offset(-0.3, 0);
+    }
+    // Unknown direction (auto-next) - slide from left (natural reading direction)
+    return const Offset(-0.15, 0);
+  }
+
+  Widget _buildTrackInfoColumn(ThemeData theme, MediaItem track) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _MarqueeText(
+          text: track.title,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.9),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          track.artist?.isNotEmpty == true
+              ? track.artist!
+              : 'Unknown Artist',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ─── MOBILE CONTENT ROW (for AnimatedSwitcher) ────────────────────────────
+class _MobileContentRow extends ConsumerWidget {
+  final ThemeData theme;
+  final Color textColor;
+  final Color subTextColor;
+  final WidgetRef ref;
+
+  const _MobileContentRow({
+    super.key,
+    required this.theme,
+    required this.textColor,
+    required this.subTextColor,
+    required this.ref,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Cover art
+        _TrackInfoLeft(
+          theme: theme,
+          textColor: textColor,
+          subTextColor: subTextColor,
+          size: 40,
+          borderRadius: 8,
+        ),
+        const SizedBox(width: 10),
+        // Title + artist
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Cover art
-              _TrackInfoLeft(
-                theme: theme,
-                textColor: textColor,
-                subTextColor: subTextColor,
-                size: 40,
-                borderRadius: 8,
-              ),
-              const SizedBox(width: 10),
-              // Title + artist
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Consumer(
-                      builder: (context, ref, child) {
-                        final item = ref.watch(mediaItemProvider).value;
-                        return Text(
-                          item?.title ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: textColor,
-                          ),
-                        );
-                      },
-                    ),
-                    Consumer(
-                      builder: (context, ref, child) {
-                        final item = ref.watch(mediaItemProvider).value;
-                        return Text(
-                          item?.artist ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: subTextColor,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              // Controls
               Consumer(
                 builder: (context, ref, child) {
-                  final state = ref.watch(playbackStateProvider).value;
                   final item = ref.watch(mediaItemProvider).value;
-                  return Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _PlayPauseButton(
-                        isPlaying: state?.playing ?? false,
-                        ref: ref,
-                      ),
-                      const SizedBox(width: 6),
-                      _SkipButton(
-                        icon: Icons.skip_next,
-                        onTap: item != null
-                            ? () =>
-                                ref.read(audioHandlerProvider).skipToNext()
-                            : null,
-                      ),
-                    ],
+                  return Text(
+                    item?.title ?? '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: textColor,
+                    ),
+                  );
+                },
+              ),
+              Consumer(
+                builder: (context, ref, child) {
+                  final item = ref.watch(mediaItemProvider).value;
+                  return Text(
+                    item?.artist ?? '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: subTextColor,
+                      fontWeight: FontWeight.w500,
+                    ),
                   );
                 },
               ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-
-  // ─── DESKTOP SKELETON ────────────────────────────────────────────────────
-  Widget _DesktopSkeleton({required ThemeData theme}) {
-    final isDark = theme.brightness == Brightness.dark;
-    final base = isDark ? const Color(0xFF3C3C3C) : const Color(0xFFE0E0E0);
-    final highlight =
-        isDark ? const Color(0xFF4E4E4E) : const Color(0xFFF0F0F0);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Cover art skeleton
-          _ShimmerBox(
-            size: 36,
-            radius: 8,
-            base: base,
-            highlight: highlight,
-          ),
-          const SizedBox(width: 12),
-          // Title + artist skeletons
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+        ),
+        const SizedBox(width: 10),
+        // Controls
+        Consumer(
+          builder: (context, ref, child) {
+            final state = ref.watch(playbackStateProvider).value;
+            final item = ref.watch(mediaItemProvider).value;
+            return Row(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _ShimmerLine(
-                  widthFraction: 0.65,
-                  height: 16,
-                  base: base,
-                  highlight: highlight,
+                _PlayPauseButton(
+                  isPlaying: state?.playing ?? false,
+                  ref: ref,
                 ),
-                const SizedBox(height: 4),
-                _ShimmerLine(
-                  widthFraction: 0.45,
-                  height: 13,
-                  base: base,
-                  highlight: highlight,
+                const SizedBox(width: 6),
+                _SkipButton(
+                  icon: Icons.skip_next,
+                  onTap: item != null
+                      ? () => ref.read(audioHandlerProvider).skipToNext()
+                      : null,
                 ),
               ],
-            ),
-          ),
-          const Spacer(),
-          // Control skeletons
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _ShimmerBox(
-                size: 28,
-                radius: 14,
-                base: base,
-                highlight: highlight,
-              ),
-              const SizedBox(width: 6),
-              _ShimmerBox(
-                size: 28,
-                radius: 14,
-                base: base,
-                highlight: highlight,
-              ),
-              const SizedBox(width: 6),
-              _ShimmerBox(
-                size: 28,
-                radius: 14,
-                base: base,
-                highlight: highlight,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ─── MOBILE SKELETON ─────────────────────────────────────────────────────
-  // Height budget (52dp pill):
-  //   vertical padding: 4 + 4 = 8
-  //   progress line:     2
-  //   gap:               2
-  //   content row:      40  (cover 40, title 14 + gap 2 + artist 12 = 28, controls 40)
-  //   Total: 8 + 2 + 2 + 40 = 52
-  Widget _MobileSkeleton({
-    required ThemeData theme,
-    required Color base,
-    required Color highlight,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Thin progress line (2dp)
-          Padding(
-            padding: const EdgeInsets.only(left: 50, right: 4),
-            child: _ShimmerLine(
-              widthFraction: 1.0,
-              height: 2,
-              base: base,
-              highlight: highlight,
-            ),
-          ),
-          const SizedBox(height: 2),
-          // Content row: cover (40) + title/artist (28) + controls (40)
-          Row(
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    _ShimmerBox(
-                      size: 40,
-                      radius: 8,
-                      base: base,
-                      highlight: highlight,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _ShimmerLine(
-                            widthFraction: 0.72,
-                            height: 14,
-                            base: base,
-                            highlight: highlight,
-                          ),
-                          const SizedBox(height: 2),
-                          _ShimmerLine(
-                            widthFraction: 0.55,
-                            height: 12,
-                            base: base,
-                            highlight: highlight,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _ShimmerBox(
-                    size: 40,
-                    radius: 20,
-                    base: base,
-                    highlight: highlight,
-                  ),
-                  const SizedBox(width: 6),
-                  _ShimmerBox(
-                    size: 36,
-                    radius: 18,
-                    base: base,
-                    highlight: highlight,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ],
-      ),
+            );
+          },
+        ),
+      ],
     );
   }
 }
@@ -1039,20 +1061,6 @@ class _WaveformProgressBarPainter extends CustomPainter {
     return oldDelegate.progress != progress ||
         oldDelegate.hoverRatio != hoverRatio ||
         oldDelegate.activeColor != activeColor;
-  }
-}
-
-class _NowPlayingPlaceholder extends StatelessWidget {
-  const _NowPlayingPlaceholder();
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Now Playing')),
-      body: const Center(
-        child: Text('Now Playing screen — wired during UI/UX session'),
-      ),
-    );
   }
 }
 
