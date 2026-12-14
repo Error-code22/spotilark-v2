@@ -16,6 +16,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../library/presentation/tabs/songs_tab.dart';
 import '../../../library/presentation/widgets/album_art.dart';
 import '../../../library/presentation/widgets/cover_color.dart';
 import '../../../playback/data/playback_providers.dart';
@@ -181,7 +182,6 @@ class _MiniPlayerContentState extends ConsumerState<_MiniPlayerContent>
     with SingleTickerProviderStateMixin {
   // Horizontal drag animation controller
   late final AnimationController _dragController;
-  late Animation<double> _dragAnimation;
 
   // Persistent so rapid swipes cannot re-trigger expand while one is pending.
   final _DebounceTimer _debounce = _DebounceTimer();
@@ -198,7 +198,6 @@ class _MiniPlayerContentState extends ConsumerState<_MiniPlayerContent>
     );
     // No curve: the pill must follow the finger 1:1 while dragging. The
     // animateTo calls below apply their own curves for release/return.
-    _dragAnimation = _dragController;
   }
 
   @override
@@ -256,19 +255,20 @@ class _MiniPlayerContentState extends ConsumerState<_MiniPlayerContent>
   }
 
   void _animateCommit(bool isNext) {
-    final target = isNext ? -1.0 : 1.0;
+    // Animate content fully out of view (±120dp = 2x maxDragDistance) before skip fires.
+    final target = isNext ? -2.0 : 2.0;
     _dragController
       ..duration = _kCommitAnimationDuration
       ..animateTo(target, curve: Curves.easeOut).then((_) {
         if (!mounted) return;
-        // Trigger the actual skip after animation
+        // Trigger the actual skip after content slides out
         final handler = ref.read(audioHandlerProvider);
         if (isNext) {
           handler.skipToNext();
         } else {
           handler.skipToPrevious();
         }
-        // Return to center for next drag
+        // Return to center for next drag (new content will slide in via AnimatedSwitcher)
         _animateReturn();
       });
   }
@@ -314,8 +314,8 @@ class _MiniPlayerContentState extends ConsumerState<_MiniPlayerContent>
       ref.read(shellExpandProvider.notifier).requestExpand();
     }
 
-    // Built once per rebuild and reused as AnimatedBuilder's child, so drag
-    // frames only move/scale the already-built pill instead of rebuilding it.
+    // Pill is now static (no outer transform). The drag transform is applied
+    // only to the inner content in _buildMobileLayout.
     final pillChild = RepaintBoundary(
       child: _pill(
         theme: theme,
@@ -352,26 +352,7 @@ class _MiniPlayerContentState extends ConsumerState<_MiniPlayerContent>
       // Behavior to allow both drag directions
       behavior: HitTestBehavior.opaque,
 
-      child: AnimatedBuilder(
-        animation: _dragAnimation,
-        child: pillChild,
-        builder: (context, child) {
-          final dragOffset = _dragAnimation.value * _kMaxDragDistance;
-          final dragProgress = (_dragAnimation.value.abs()).clamp(0.0, 1.0);
-
-          // Subtle scale and fade during drag
-          final scale = 1.0 - dragProgress * 0.03;
-          final opacity = 1.0 - dragProgress * 0.15;
-
-          return Transform.translate(
-            offset: Offset(dragOffset, 0),
-            child: Transform.scale(
-              scale: scale,
-              child: Opacity(opacity: opacity, child: child),
-            ),
-          );
-        },
-      ),
+      child: pillChild,
     );
   }
 
@@ -484,54 +465,25 @@ class _MiniPlayerContentState extends ConsumerState<_MiniPlayerContent>
         mainAxisAlignment: MainAxisAlignment.center,
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Thin progress line (2dp) — matches skeleton position
+          // Thin progress line (2dp) — matches skeleton position (FIXED, not dragged)
           const _MobileProgressLine(),
           const SizedBox(height: 2),
-          // Content row: cover (40) + title/artist + controls
-          // Wrapped in AnimatedSwitcher for smooth track transitions
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 240),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (child, animation) {
-              final slideAnimation = Tween<Offset>(
-                begin: _getSlideBeginOffset(),
-                end: Offset.zero,
-              ).animate(CurvedAnimation(
-                parent: animation,
-                curve: Curves.easeOutCubic,
-              ));
-              return FadeTransition(
-                opacity: animation,
-                child: SlideTransition(
-                  position: slideAnimation,
-                  child: child,
-                ),
-              );
-            },
-            child: _MobileContentRow(
-              key: ValueKey(itemId),
-              theme: theme,
-              textColor: textColor,
-              subTextColor: subTextColor,
-              ref: ref,
-            ),
+          // Content area: moving content (cover + title/artist) clipped to pill,
+          // with fixed controls (play/next) at the right edge.
+          _MobileContentArea(
+            theme: theme,
+            textColor: textColor,
+            subTextColor: subTextColor,
+            ref: ref,
+            itemId: itemId,
+            dragController: _dragController,
+            maxDragDistance: _kMaxDragDistance,
+            lastSkipDirection: _lastSkipDirection,
+            onSkipDirectionChanged: (dir) => _lastSkipDirection = dir,
           ),
         ],
       ),
     );
-  }
-
-  Offset _getSlideBeginOffset() {
-    if (_lastSkipDirection > 0) {
-      // Swiped left (next) - new content slides in from right
-      return const Offset(0.3, 0);
-    } else if (_lastSkipDirection < 0) {
-      // Swiped right (previous) - new content slides in from left
-      return const Offset(-0.3, 0);
-    }
-    // Unknown direction (auto-next) - slide from left (natural reading direction)
-    return const Offset(-0.15, 0);
   }
 
   Widget _buildTrackInfoColumn(ThemeData theme, MediaItem track) {
@@ -565,14 +517,16 @@ class _MiniPlayerContentState extends ConsumerState<_MiniPlayerContent>
   }
 }
 
-// ─── MOBILE CONTENT ROW (for AnimatedSwitcher) ────────────────────────────
-class _MobileContentRow extends ConsumerWidget {
+// ─── MOBILE CONTENT (cover + title/artist only, for AnimatedSwitcher) ─────
+/// Contains only the cover, title, and artist. Controls (play/next) are
+/// rendered separately in _MobileContentArea and stay fixed during drag.
+class _MobileContent extends ConsumerWidget {
   final ThemeData theme;
   final Color textColor;
   final Color subTextColor;
   final WidgetRef ref;
 
-  const _MobileContentRow({
+  const _MobileContent({
     super.key,
     required this.theme,
     required this.textColor,
@@ -633,31 +587,169 @@ class _MobileContentRow extends ConsumerWidget {
             ],
           ),
         ),
-        const SizedBox(width: 10),
-        // Controls
-        Consumer(
-          builder: (context, ref, child) {
-            final state = ref.watch(playbackStateProvider).value;
-            final item = ref.watch(mediaItemProvider).value;
-            return Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _PlayPauseButton(
-                  isPlaying: state?.playing ?? false,
-                  ref: ref,
-                ),
-                const SizedBox(width: 6),
-                _SkipButton(
-                  icon: Icons.skip_next,
-                  onTap: item != null
-                      ? () => ref.read(audioHandlerProvider).skipToNext()
-                      : null,
-                ),
-              ],
-            );
-          },
-        ),
       ],
+    );
+  }
+}
+
+// ─── MOBILE CONTENT AREA (clipped moving content + fixed controls) ────────
+/// Wraps the moving content (cover + title/artist) in a ClipRRect with a
+/// drag-driven transform, and overlays fixed controls (play/next) at the right.
+class _MobileContentArea extends ConsumerWidget {
+  final ThemeData theme;
+  final Color textColor;
+  final Color subTextColor;
+  final WidgetRef ref;
+  final String itemId;
+  final AnimationController dragController;
+  final double maxDragDistance;
+  final int lastSkipDirection;
+  final ValueChanged<int> onSkipDirectionChanged;
+
+  const _MobileContentArea({
+    required this.theme,
+    required this.textColor,
+    required this.subTextColor,
+    required this.ref,
+    required this.itemId,
+    required this.dragController,
+    required this.maxDragDistance,
+    required this.lastSkipDirection,
+    required this.onSkipDirectionChanged,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isDark = theme.brightness == Brightness.dark;
+    final controlsColor = isDark ? Colors.white : Colors.black87;
+
+    return AnimatedBuilder(
+      animation: dragController,
+      builder: (context, child) {
+        // Allow up to ±2.5 for commit animation (slides content fully out)
+        final dragValue = dragController.value.clamp(-2.5, 2.5);
+        final dragOffset = dragValue * maxDragDistance;
+        final dragProgress = dragValue.abs().clamp(0.0, 1.0);
+
+        // Subtle fade and slight scale for the moving content only
+        final opacity = 1.0 - dragProgress * 0.15;
+        final scale = 1.0 - dragProgress * 0.03;
+
+        return Stack(
+          children: [
+            // Moving content area (clipped to pill rounded rect)
+            ClipRRect(
+              borderRadius: LarkTokens.cardRadius,
+              child: Transform.translate(
+                offset: Offset(dragOffset, 0),
+                child: Transform.scale(
+                  scale: scale,
+                  alignment: Alignment.centerLeft,
+                  child: Opacity(
+                    opacity: opacity,
+                    // Reserve room for the fixed controls so the title never
+                    // slides underneath them.
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 92),
+                      child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 240),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, animation) {
+                        // Determine slide direction based on last skip
+                        Offset beginOffset;
+                        if (lastSkipDirection > 0) {
+                          // Swiped left (next) - new content slides in from right
+                          beginOffset = const Offset(0.3, 0);
+                        } else if (lastSkipDirection < 0) {
+                          // Swiped right (previous) - new content slides in from left
+                          beginOffset = const Offset(-0.3, 0);
+                        } else {
+                          // Unknown direction (auto-next) - slide from left
+                          beginOffset = const Offset(-0.15, 0);
+                        }
+                        final slideAnimation = Tween<Offset>(
+                          begin: beginOffset,
+                          end: Offset.zero,
+                        ).animate(CurvedAnimation(
+                          parent: animation,
+                          curve: Curves.easeOutCubic,
+                        ));
+                        return FadeTransition(
+                          opacity: animation,
+                          child: SlideTransition(
+                            position: slideAnimation,
+                            child: child,
+                          ),
+                        );
+                      },
+                      child: _MobileContent(
+                        key: ValueKey(itemId),
+                        theme: theme,
+                        textColor: textColor,
+                        subTextColor: subTextColor,
+                        ref: ref,
+                      ),
+                    ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            // Fixed controls (play/next) at right edge — never moves
+            Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              child: _MobileControls(
+                theme: theme,
+                color: controlsColor,
+                ref: ref,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Fixed controls row (play/pause + next) for mobile mini player.
+class _MobileControls extends ConsumerWidget {
+  final ThemeData theme;
+  final Color color;
+  final WidgetRef ref;
+
+  const _MobileControls({
+    required this.theme,
+    required this.color,
+    required this.ref,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Consumer(
+      builder: (context, ref, child) {
+        final state = ref.watch(playbackStateProvider).value;
+        final item = ref.watch(mediaItemProvider).value;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _PlayPauseButton(
+              isPlaying: state?.playing ?? false,
+              ref: ref,
+            ),
+            const SizedBox(width: 6),
+            _SkipButton(
+              icon: Icons.skip_next,
+              onTap: item != null
+                  ? () => ref.read(audioHandlerProvider).skipToNext()
+                  : null,
+            ),
+            const SizedBox(width: 4), // Small padding from pill edge
+          ],
+        );
+      },
     );
   }
 }
@@ -721,14 +813,25 @@ class _MobileProgressLine extends ConsumerWidget {
 class _EmptyPillPlaceholder extends ConsumerWidget {
   const _EmptyPillPlaceholder();
 
-  /// Plays the recent list from the top so playback continues to the next
-  /// song instead of stopping after one track.
+  /// Plays from the most recent song and keeps going: queues the whole
+  /// library (not just one item) so playback never stops after one track.
   Future<void> _playRecent(WidgetRef ref) async {
-    final recent = ref.read(recentTracksProvider).value;
-    if (recent == null || recent.isEmpty) return;
+    final recent = ref.read(recentTracksProvider).value ?? const [];
+    final all = ref.read(sortedTracksProvider).value ?? const [];
+    // Prefer the full sorted library; start on the last-played song so the
+    // button still feels like "continue where I left off".
+    final queue = all.length > recent.length ? all : recent;
+    if (queue.isEmpty) return;
+
+    var startIndex = 0;
+    if (recent.isNotEmpty && queue.length > recent.length) {
+      final index = queue.indexWhere((t) => t.id == recent.first.id);
+      if (index > 0) startIndex = index;
+    }
+
     final handler = ref.read(audioHandlerProvider);
-    final items = [for (final track in recent) mediaItemForTrack(track)];
-    await handler.setQueueAndPlay(items);
+    final items = [for (final track in queue) mediaItemForTrack(track)];
+    await handler.setQueueAndPlay(items, startIndex: startIndex);
   }
 
   @override
