@@ -7,7 +7,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import androidx.annotation.Nullable
 import androidx.core.app.NotificationCompat
@@ -71,9 +73,18 @@ class DownloadService : Service() {
     }
 
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var currentDownload: DownloadTask? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var notificationManager: NotificationManager? = null
+
+    /// Flutter's MethodChannel must be called on the main thread. Download
+    /// callbacks arrive on the executor thread; posting them here avoids the
+    /// "Methods marked with @UiThread must be executed on the main thread"
+    /// crash that closed the app when a download finished.
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -146,10 +157,10 @@ class DownloadService : Service() {
             title = title,
             totalBytes = totalBytes,
             onProgress = { progress, bytesWritten ->
-                sendProgress(progress, bytesWritten)
+                sendProgress(videoId, title, progress, bytesWritten)
             },
             onComplete = { success, message ->
-                downloadComplete(success, message)
+                downloadComplete(videoId, title, success, message)
             },
         )
 
@@ -157,7 +168,7 @@ class DownloadService : Service() {
         executor.execute(task)
 
         // Show initial notification
-        showNotification("Downloading\u2026", 0.0)
+        showNotification(title, "Downloading\u2026", 0.0)
     }
 
     private fun cancelDownload() {
@@ -166,42 +177,53 @@ class DownloadService : Service() {
         stopSelf()
     }
 
-    private fun sendProgress(progress: Double, bytesWritten: Long) {
-        methodChannel?.invokeMethod(ACTION_PROGRESS, mapOf(
-            EXTRA_VIDEO_ID to currentDownload?.videoId,
-            EXTRA_PROGRESS to progress,
-            EXTRA_BYTES_WRITTEN to bytesWritten,
-        ))
-        // Update notification with progress
-        val percent = (progress * 100).toInt()
-        showNotification("Downloading\u2026 $percent%", progress)
-    }
-
-    private fun downloadComplete(success: Boolean, message: String?) {
-        methodChannel?.invokeMethod(
-            if (success) ACTION_COMPLETE else ACTION_ERROR,
-            mapOf(
-                EXTRA_VIDEO_ID to currentDownload?.videoId,
-                EXTRA_MESSAGE to message,
-            )
-        )
-        currentDownload = null
-        // Keep notification briefly to show completion, then dismiss
-        showNotification(if (success) "Download complete" else "Download failed: $message", 1.0)
-        // Stop service after a short delay so the user sees the final notification
-        executor.execute {
-            Thread.sleep(2000)
-            stopSelf()
+    private fun sendProgress(videoId: String, title: String, progress: Double, bytesWritten: Long) {
+        runOnMain {
+            methodChannel?.invokeMethod(ACTION_PROGRESS, mapOf(
+                EXTRA_VIDEO_ID to videoId,
+                EXTRA_PROGRESS to progress,
+                EXTRA_BYTES_WRITTEN to bytesWritten,
+            ))
+            // Update notification with progress
+            val percent = (progress * 100).toInt()
+            showNotification(title, "Downloading\u2026 $percent%", progress)
         }
     }
 
-    private fun showNotification(text: String, progress: Double) {
+    private fun downloadComplete(videoId: String, title: String, success: Boolean, message: String?) {
+        runOnMain {
+            methodChannel?.invokeMethod(
+                if (success) ACTION_COMPLETE else ACTION_ERROR,
+                mapOf(
+                    EXTRA_VIDEO_ID to videoId,
+                    EXTRA_MESSAGE to message,
+                )
+            )
+            if (currentDownload?.videoId == videoId) currentDownload = null
+            // Keep notification briefly to show completion, then dismiss
+            showNotification(
+                title,
+                if (success) "Download complete" else "Download failed: $message",
+                1.0,
+                ongoing = false,
+            )
+        }
+        // Stop service after a short delay so the user sees the final notification
+        mainHandler.postDelayed({ stopSelf() }, 2000)
+    }
+
+    private fun showNotification(
+        title: String,
+        text: String,
+        progress: Double,
+        ongoing: Boolean = true,
+    ) {
         val isIndeterminate = progress <= 0
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(currentDownload?.title ?: "Spotilark")
+            .setContentTitle(title.ifBlank { "Spotilark" })
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setOngoing(true)
+            .setOngoing(ongoing)
             .setOnlyAlertOnce(true)
             .apply {
                 if (!isIndeterminate) {
@@ -284,20 +306,33 @@ class DownloadService : Service() {
                         return
                     }
 
+                    // Server ignored the Range header and sent the whole file:
+                    // restart cleanly instead of appending a duplicate copy.
+                    if (responseCode == HttpURLConnection.HTTP_OK && bytesWritten > 0) {
+                        conn.disconnect()
+                        connection = null
+                        FileOutputStream(partFile, false).close()
+                        bytesWritten = 0
+                        continue
+                    }
+
                     if (responseCode != HttpURLConnection.HTTP_OK &&
                         responseCode != HttpURLConnection.HTTP_PARTIAL) {
                         onComplete(false, "HTTP $responseCode")
                         return
                     }
 
+                    val contentLength = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: 0L
                     val inputStream = conn.inputStream
                     outputStream = FileOutputStream(partFile, true) // append
 
                     val buffer = ByteArray(8192)
                     var read = 0
+                    var chunkBytes = 0L
                     while (!cancelled && inputStream.read(buffer).also { read = it } != -1) {
                         outputStream!!.write(buffer, 0, read)
                         bytesWritten += read
+                        chunkBytes += read
                     }
 
                     inputStream.close()
@@ -310,14 +345,11 @@ class DownloadService : Service() {
                     val progress = if (totalBytes > 0) bytesWritten.toDouble() / totalBytes else 0.0
                     onProgress(progress, bytesWritten)
 
-                    // Check if stream ended (got fewer bytes than requested)
-                    val contentLength = conn.getHeaderField("Content-Length")?.toLong() ?: 0L
-                    if (contentLength > 0 && contentLength < CHUNK_SIZE) {
-                        break // stream ended
-                    }
-
-                    // If no Content-Length, assume more chunks if we got a full chunk
-                    // This is a best-effort heuristic
+                    // Last chunk: the body was shorter than requested, or the
+                    // advertised total size has been reached.
+                    if (chunkBytes < CHUNK_SIZE) break
+                    if (contentLength > 0 && contentLength < CHUNK_SIZE) break
+                    if (totalBytes > 0 && bytesWritten >= totalBytes) break
                 }
 
                 // Rename .part to final file
