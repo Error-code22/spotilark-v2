@@ -67,6 +67,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   bool _resolvingLink = false;
   bool _importing = false;
 
+  /// Whether the inline Identify panel belongs to THIS search session.
+  /// The Identify flow is app-global (the dedicated page shares it), so a
+  /// finished match from an earlier visit would otherwise stay pinned above
+  /// the results forever. Starting the mic here — and only here — shows it.
+  bool _showIdentify = false;
+
   @override
   void initState() {
     super.initState();
@@ -89,6 +95,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   void _onQueryChanged(String value) {
     final query = value.trim();
     _debounce?.cancel();
+    // A finished inline match is a result card, not a search mode: typing a
+    // new query dismisses it. Recording/sending stays put (the mic owns it).
+    final identify = ref.read(identifyFlowProvider);
+    if (_showIdentify &&
+        (identify.status == IdentifyStatus.done ||
+            identify.status == IdentifyStatus.error)) {
+      _showIdentify = false;
+      ref.read(identifyFlowProvider.notifier).reset();
+    }
     // Every keystroke invalidates an in-flight search: without this, the old
     // query's results can land under the new text while the debounce runs.
     _searchGeneration++;
@@ -369,6 +384,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             onPressed: (_resolvingLink || _importing || identifyFlow.isBusy)
                 ? null
                 : () async {
+                    setState(() => _showIdentify = true);
                     await identifyNotifier.start();
                     if (!mounted) return;
                     if (identifyFlow.status == IdentifyStatus.error &&
@@ -401,7 +417,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         children: [
           if (_resolvingLink || _importing)
             const LinearProgressIndicator(minHeight: 2),
-          if (identifyFlow.status != IdentifyStatus.idle)
+          if (_showIdentify && identifyFlow.status != IdentifyStatus.idle)
             Padding(
               padding: const EdgeInsets.all(16),
               child: SingleChildScrollView(
@@ -410,6 +426,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   notifier: identifyNotifier,
                   onCancel: () => identifyNotifier.cancel(),
                   onListenAgain: () => identifyNotifier.start(),
+                  onDismiss: () {
+                    setState(() => _showIdentify = false);
+                    identifyNotifier.reset();
+                  },
                 ),
               ),
             ),
@@ -867,12 +887,16 @@ class _IdentifyBody extends ConsumerWidget {
     required this.notifier,
     required this.onCancel,
     required this.onListenAgain,
+    required this.onDismiss,
   });
 
   final IdentifyState flow;
   final IdentifyFlow notifier;
   final VoidCallback onCancel;
   final VoidCallback onListenAgain;
+
+  /// Hides the panel and resets the shared flow (the X on a finished match).
+  final VoidCallback onDismiss;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -890,12 +914,14 @@ class _IdentifyBody extends ConsumerWidget {
         return _DoneViewCompact(
           result: flow.result!,
           onListenAgain: onListenAgain,
+          onDismiss: onDismiss,
           accent: accent,
         );
       case IdentifyStatus.error:
         return _ErrorViewCompact(
           error: flow.error ?? 'Identify failed.',
           onTryAgain: onListenAgain,
+          onDismiss: onDismiss,
           accent: accent,
         );
       case IdentifyStatus.idle:
@@ -981,11 +1007,13 @@ class _DoneViewCompact extends ConsumerWidget {
   const _DoneViewCompact({
     required this.result,
     required this.onListenAgain,
+    required this.onDismiss,
     required this.accent,
   });
 
   final RecognitionSuccess result;
   final VoidCallback onListenAgain;
+  final VoidCallback onDismiss;
   final Color accent;
 
   Future<void> _playOnPc(BuildContext context, WidgetRef ref) async {
@@ -1112,6 +1140,12 @@ class _DoneViewCompact extends ConsumerWidget {
                     ],
                   ),
                 ),
+                IconButton(
+                  tooltip: 'Dismiss',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close, size: 20),
+                  onPressed: onDismiss,
+                ),
               ],
             ),
           ),
@@ -1123,6 +1157,7 @@ class _DoneViewCompact extends ConsumerWidget {
           onPressed: () {
             final query = '${result.artist} ${result.title}'.trim();
             if (query.isNotEmpty) {
+              onDismiss();
               context.pushNamed('search', queryParameters: {'q': query});
             }
           },
@@ -1165,11 +1200,13 @@ class _ErrorViewCompact extends StatelessWidget {
   const _ErrorViewCompact({
     required this.error,
     required this.onTryAgain,
+    required this.onDismiss,
     required this.accent,
   });
 
   final String error;
   final VoidCallback onTryAgain;
+  final VoidCallback onDismiss;
   final Color accent;
 
   @override
@@ -1177,6 +1214,15 @@ class _ErrorViewCompact extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        Align(
+          alignment: Alignment.centerRight,
+          child: IconButton(
+            tooltip: 'Dismiss',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.close, size: 20),
+            onPressed: onDismiss,
+          ),
+        ),
         const SizedBox(height: 8),
         Icon(
           Icons.error_outline,

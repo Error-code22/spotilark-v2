@@ -6,6 +6,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -17,6 +18,9 @@ import 'package:spotilark/core/platform/system_providers.dart'
     show systemChannelProvider;
 import 'package:spotilark/core/router/app_router.dart';
 import 'package:spotilark/features/playback/data/playback_providers.dart';
+import 'package:spotilark/features/identify/data/identify_flow.dart';
+import 'package:spotilark/features/identify/data/identify_providers.dart';
+import 'package:spotilark/features/identify/domain/recognizer.dart';
 import 'package:spotilark/features/search/presentation/search_screen.dart';
 import 'package:spotilark/features/streaming/media_extractor.dart';
 import 'package:spotilark/features/streaming/online_search.dart';
@@ -101,6 +105,25 @@ class _FakeExtractor implements MediaExtractor {
   Future<MediaExtraction> extract(String videoId) async => result;
 }
 
+/// Identify flow frozen on a finished state, standing in for the previous
+/// search session's shared result.
+class _StaleIdentifyFlow extends IdentifyFlow {
+  _StaleIdentifyFlow(IdentifyState state) : _state = state;
+
+  IdentifyState _state;
+  bool resetCalled = false;
+
+  @override
+  IdentifyState build() => _state;
+
+  @override
+  void reset() {
+    resetCalled = true;
+    _state = const IdentifyState(status: IdentifyStatus.idle);
+    state = _state;
+  }
+}
+
 Map<String, Object?> _row(
   int id,
   String title,
@@ -178,10 +201,15 @@ Future<AppDatabase> _seededDb() async {
   return seeded;
 }
 
-Future<void> _pumpApp(WidgetTester tester, AppDatabase seeded) async {
+Future<void> _pumpApp(
+  WidgetTester tester,
+  AppDatabase seeded, {
+  List<Override> extraOverrides = const [],
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        ...extraOverrides,
         databaseProvider.overrideWithValue(seeded),
         // The scanner is the platform seam: injecting it keeps the test
         // hermetic on every platform (no real music folder is walked).
@@ -316,6 +344,43 @@ void main() {
       find.text('Never Gonna Give You Up (Official Video)'),
       findsOneWidget,
     );
+
+    await _closeDb(tester);
+  });
+
+  testWidgets('a stale inline identify result does not follow you into search', (
+    tester,
+  ) async {
+    db = await _seededDb();
+    _mockMediaStore(tester);
+
+    // Simulate a match that finished on a previous search visit: the flow is
+    // app-global, so its `done` state survives the route.
+    final flow = _StaleIdentifyFlow(
+      const IdentifyState(
+        status: IdentifyStatus.done,
+        result: RecognitionSuccess(
+          key: 'stale',
+          title: 'Stale Song',
+          artist: 'Stale Artist',
+          album: '',
+          score: 0.9,
+          matchedTrackId: null,
+        ),
+      ),
+    );
+    await _pumpApp(
+      tester,
+      db,
+      extraOverrides: [identifyFlowProvider.overrideWith(() => flow)],
+    );
+
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SearchScreen), findsOneWidget);
+    expect(find.text('Stale Song'), findsNothing);
+    expect(find.text('Search everything'), findsOneWidget);
 
     await _closeDb(tester);
   });
