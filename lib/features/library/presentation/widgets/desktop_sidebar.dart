@@ -101,7 +101,6 @@ class _DesktopSidebarState extends State<DesktopSidebar>
         Theme.of(context).colorScheme.primary;
     final surfaceColor = Theme.of(context).colorScheme.surface;
     final borderColor = Theme.of(context).colorScheme.outlineVariant;
-    final onSurface = Theme.of(context).colorScheme.onSurface;
 
     // Navigation items: label, icon, target LibraryTab
     // Home maps to LibraryTab.music (index 1), others map directly.
@@ -123,58 +122,21 @@ class _DesktopSidebarState extends State<DesktopSidebar>
       builder: (context, _) {
         final currentWidth =
             _animationController.isAnimating ? _widthAnimation.value : _width;
-        // Keep the column at least as wide as the default pill so collapsing
-        // or resizing the pill never moves the brand above it.
-        final columnWidth = currentWidth < _defaultExpandedWidth
-            ? _defaultExpandedWidth
-            : currentWidth;
         return SizedBox(
-          // Pill margins are 16 on each side, so the column is that much wider.
-          width: columnWidth + LarkTokens.space4 * 2,
+          // Pill margins are 16 on each side, so the column is that much
+          // wider. Because the column now follows the pill exactly, the song
+          // list slides left as the sidebar collapses (no dead gap), and the
+          // brand is painted separately by MainScreen so it never moves.
+          width: currentWidth + LarkTokens.space4 * 2,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // ── Brand, outside the pill (top-left corner) ───────────────
-              // Fixed-width brand row: icon + name stay identical in every
-              // sidebar state (expanded, dragging, collapsed).
-              SizedBox(
-                width: _defaultExpandedWidth,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    LarkTokens.space4 * 2,
-                    LarkTokens.space4,
-                    LarkTokens.space4,
-                    0,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.start,
-                    children: [
-                      Icon(Icons.library_music, color: accent, size: 26),
-                      const SizedBox(width: LarkTokens.space2),
-                      Flexible(
-                        child: Text(
-                          'Spotilark',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleLarge
-                              ?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: onSurface,
-                              ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: LarkTokens.space2),
+              // Brand is an overlay in MainScreen's Stack; only its height is
+              // reserved here so the pill starts below it.
+              const SizedBox(height: DesktopBrand.height),
 
               // ── Floating navigation pill, starting at Home ─────────────
               Expanded(
-                // Pill width follows the drag/collapse; it stays left-aligned
-                // inside the wider column so the brand above never shifts.
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: SizedBox(
@@ -313,9 +275,62 @@ class _DesktopSidebarState extends State<DesktopSidebar>
   }
 }
 
+/// The Spotilark wordmark, painted by `MainScreen` in a `Stack` above the
+/// sidebar and the content.
+///
+/// It intentionally does NOT live inside [DesktopSidebar]: the sidebar's
+/// column shrinks with the pill, and a child cannot paint outside its own
+/// box (the content would cover it). As an overlay it keeps its exact
+/// position and size in every sidebar state, and it reserves no horizontal
+/// space, so the song list still slides left when the sidebar collapses.
+class DesktopBrand extends StatelessWidget {
+  const DesktopBrand({super.key});
+
+  /// Height reserved at the top of the sidebar column so the pill starts
+  /// below the wordmark.
+  static const double height = 56;
+
+  @override
+  Widget build(BuildContext context) {
+    final larkExt = Theme.of(context).extension<LarkThemeExtension>();
+    final accent = larkExt?.palette.brandMain ??
+        Theme.of(context).extension<SpotilarkPalette>()?.accent ??
+        Theme.of(context).colorScheme.primary;
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+
+    return SizedBox(
+      height: height,
+      width: 260,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          LarkTokens.space4 * 2,
+          LarkTokens.space4,
+          LarkTokens.space4,
+          0,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.library_music, color: accent, size: 26),
+            const SizedBox(width: LarkTokens.space2),
+            Text(
+              'Spotilark',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: onSurface,
+                  ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _NavItem {
   const _NavItem(this.label, this.icon, this.selectedIcon, this.tab);
-
   final String label;
   final IconData icon;
   final IconData selectedIcon;

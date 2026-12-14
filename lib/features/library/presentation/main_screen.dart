@@ -186,14 +186,30 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                   );
 
                   if (isDesktop) {
-                    return Row(
+                    return Stack(
                       children: [
-                        // DesktopSidebar now manages its own width (resizable pill)
-                        DesktopSidebar(
-                          selectedIndex: _index,
-                          onSelect: _select,
+                        Row(
+                          children: [
+                            // DesktopSidebar now manages its own width
+                            // (resizable pill).
+                            DesktopSidebar(
+                              selectedIndex: _index,
+                              onSelect: _select,
+                            ),
+                            Expanded(child: content),
+                          ],
                         ),
-                        Expanded(child: content),
+                        // Brand overlay: painted above the content so a
+                        // collapsing sidebar never moves or hides it, and it
+                        // reserves no width (the list slides left instead).
+                        // Hidden only during multi-select, whose close button
+                        // would otherwise sit under the wordmark.
+                        if (!selecting)
+                          const Positioned(
+                            left: 0,
+                            top: 0,
+                            child: IgnorePointer(child: DesktopBrand()),
+                          ),
                       ],
                     );
                   }
