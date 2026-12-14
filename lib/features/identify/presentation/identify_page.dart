@@ -13,6 +13,7 @@ import '../../streaming/stream_models.dart';
 import '../../streaming/stream_resolver.dart';
 import '../../streaming/streaming_providers.dart';
 import '../../streaming/online_playback.dart';
+import '../../streaming/online_search.dart';
 import '../data/identify_flow.dart';
 import '../data/identify_providers.dart';
 import '../data/recognition_history.dart';
@@ -433,53 +434,73 @@ class _ResultActions extends ConsumerWidget {
 
     actions.add(const SizedBox(height: 8));
 
-    // Play on phone — resolve the identified video to a stream URL and play
-    // it locally on this phone. Only offered when we have a YouTube video id
-    // we can resolve.
-    final videoId = result.youtubeVideoId;
-    if (videoId != null && videoId.isNotEmpty) {
-      actions.add(
-        FilledButton.icon(
-          icon: const Icon(Icons.phone_android),
-          label: const Text('Play on phone'),
-          onPressed: () async {
-            try {
+    // Play on phone — always offered. Shazam returns a YouTube id for most
+    // songs, but not all; the old gate hid this button completely when the
+    // id was missing. Now we fall back to searching YouTube for
+    // "artist title" and play the first real result.
+    actions.add(
+      FilledButton.icon(
+        icon: const Icon(Icons.phone_android),
+        label: const Text('Play on phone'),
+        onPressed: () async {
+          try {
+            final videoId = result.youtubeVideoId;
+            if (videoId != null && videoId.isNotEmpty) {
               await playOnlineVideo(ref, videoId);
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Playing on phone.'),
-                    backgroundColor: Colors.green,
-                  ),
+            } else {
+              final query = '${result.artist} ${result.title}'.trim();
+              if (query.isEmpty) {
+                throw const StreamResolutionException(
+                  'This match has no title to search for.',
                 );
               }
-            } on StreamResolutionException catch (e) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Could not play on phone: ${e.message}'),
-                    backgroundColor: Theme.of(context).colorScheme.error,
-                  ),
+              final results =
+                  await ref.read(onlineSearchProvider).search(query);
+              final best = results.firstWhere(
+                (r) => isYouTubeVideoId(r.videoId),
+                orElse: () => OnlineTrack(videoId: '', title: ''),
+              );
+              if (best.videoId.isEmpty) {
+                throw const StreamResolutionException(
+                  'No playable YouTube match found.',
                 );
               }
-            } catch (_) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Could not play on phone.'),
-                    backgroundColor: Colors.red,
-                  ),
-                );
-              }
+              await playOnlineVideo(ref, best.videoId, hint: best);
             }
-          },
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(double.infinity, 48),
-          ),
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Playing on phone.'),
+                  backgroundColor: Colors.green,
+                ),
+              );
+            }
+          } on StreamResolutionException catch (e) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Could not play on phone: ${e.message}'),
+                  backgroundColor: Theme.of(context).colorScheme.error,
+                ),
+              );
+            }
+          } catch (_) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Could not play on phone.'),
+                  backgroundColor: Colors.red,
+                ),
+              );
+            }
+          }
+        },
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(double.infinity, 48),
         ),
-      );
-      actions.add(const SizedBox(height: 8));
-    }
+      ),
+    );
+    actions.add(const SizedBox(height: 8));
 
     // Play on PC — shown when host supports play-local-track.
     // The host searches YouTube and plays the result that matches this song.

@@ -307,6 +307,9 @@ void main() {
 
       // Actions
       expect(find.text('Find on YouTube'), findsOneWidget);
+      // Play on phone is always offered; without a Shazam video id it falls
+      // back to a YouTube search.
+      expect(find.text('Play on phone'), findsOneWidget);
       // matchedTrackId is the PC's library id, so it cannot address this phone.
       expect(find.text('Open track'), findsNothing);
       expect(find.text('Listen again'), findsOneWidget);
