@@ -103,7 +103,7 @@
 - [ ] **Local results**: SongTile with play/long-press/overflow, tap plays from filtered list.
 - [ ] **Online results**: OnlineTrackTile with thumbnail/title/uploader/duration/YT badge/downloaded badge, tap → play format dialog (audio/video), overflow → online action sheet (download, play on PC, etc.), busy spinner while resolving.
 - [ ] **Search history**: list with timestamps, tap re-runs search, trailing X removes entry.
-- [ ] **Identify inline**: recording/sending/done/error compact views in search results, "Find on YouTube" / "Play on PC" / "Listen again" buttons.
+- [ ] **Identify inline**: recording/sending/done/error compact views in search results, "Find on YouTube" / "Play on PC" / "Listen again" buttons, X dismisses a finished/error result, typing a new query dismisses it, and a result from an earlier visit never reappears.
 - [ ] **Playlist import dialog**: Spotify/YouTube URL, progress, success → pushes playlist detail.
 - [ ] **YouTube link dialog**: URL or video ID, plays directly.
 

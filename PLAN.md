@@ -653,3 +653,7 @@ Status: implemented behind the "Play on PC" action on Android local tracks.
 - Round (identify): "Play on phone" is no longer hidden when Shazam has no
   YouTube video id — it falls back to searching YouTube for
   `artist title` and plays the first real result.
+- Round (search): the inline Identify result no longer sticks around. It is
+  shown only for the session that started the mic, a finished/error card has
+  an X that resets the flow, typing a new query dismisses it, and "Find on
+  YouTube" dismisses it before pushing the new search. Regression test added.
