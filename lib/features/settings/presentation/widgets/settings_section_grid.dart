@@ -108,21 +108,32 @@ class SettingsSectionGrid extends StatelessWidget {
         SpotilarkPalette.defaultAccent;
     final isDark = theme.brightness == Brightness.dark;
 
-    return GridView.builder(
-      padding: const EdgeInsets.all(12),
-      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 320,
-        childAspectRatio: 1.1,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-      ),
-      itemCount: kSettingsSections.length,
-      itemBuilder: (context, index) {
-        final section = kSettingsSections[index];
-        return _SectionButton(
-          section: section,
-          accent: accent,
-          isDark: isDark,
+    // The shell adds the mini-pill height to MediaQuery.padding.bottom while a
+    // track is loaded; honour it so the last row is never hidden under the pill.
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Desktop/tablet: wide, short cards (icon beside text) so all sections
+        // fit on one screen. Phone portrait keeps the original square-ish grid.
+        final wide = constraints.maxWidth >= 700;
+        return GridView.builder(
+          padding: EdgeInsets.fromLTRB(12, 12, 12, 12 + bottomInset),
+          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: wide ? 420 : 320,
+            childAspectRatio: wide ? 2.6 : 1.1,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+          ),
+          itemCount: kSettingsSections.length,
+          itemBuilder: (context, index) {
+            final section = kSettingsSections[index];
+            return _SectionButton(
+              section: section,
+              accent: accent,
+              isDark: isDark,
+              wide: wide,
+            );
+          },
         );
       },
     );
@@ -134,16 +145,52 @@ class _SectionButton extends StatelessWidget {
   final SettingsSection section;
   final Color accent;
   final bool isDark;
+  final bool wide;
 
   const _SectionButton({
     required this.section,
     required this.accent,
     required this.isDark,
+    this.wide = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final iconBox = Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(
+        section.icon,
+        color: accent,
+        size: 20,
+      ),
+    );
+    final title = Text(
+      section.title,
+      style: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: theme.colorScheme.onSurface,
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: wide ? TextAlign.start : TextAlign.center,
+    );
+    final subtitle = Text(
+      section.subtitle,
+      style: TextStyle(
+        fontSize: 11,
+        color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+      ),
+      maxLines: wide ? 1 : 2,
+      overflow: TextOverflow.ellipsis,
+      textAlign: wide ? TextAlign.start : TextAlign.center,
+    );
     return Material(
       color: theme.cardColor,
       borderRadius: BorderRadius.circular(16),
@@ -151,49 +198,33 @@ class _SectionButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: () => context.push(section.route),
         child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(10),
+          padding: EdgeInsets.all(wide ? 14 : 10),
+          child: wide
+              ? Row(
+                  children: [
+                    iconBox,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [title, const SizedBox(height: 2), subtitle],
+                      ),
+                    ),
+                  ],
+                )
+              : Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    iconBox,
+                    const SizedBox(height: 8),
+                    title,
+                    const SizedBox(height: 4),
+                    subtitle,
+                  ],
                 ),
-                child: Icon(
-                  section.icon,
-                  color: accent,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                section.title,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: theme.colorScheme.onSurface,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                section.subtitle,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
         ),
       ),
     );

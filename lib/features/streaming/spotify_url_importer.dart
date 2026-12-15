@@ -1,28 +1,29 @@
 /// Spotify playlist import via direct URL scraping (mobile + desktop).
 ///
-/// Fetches the Spotify playlist page HTML and parses the embedded JSON data
-/// to extract track names and artists. No OAuth, no API keys — purely public
-/// page scraping. Each track is then matched to YouTube via
+/// Fetches the Spotify embed playlist page HTML and parses the `__NEXT_DATA__`
+/// JSON to extract track names, artists, and durations. No OAuth, no API keys —
+/// purely public page scraping. Each track is then matched to YouTube via
 /// [matchSpotifyTracksToYouTube].
 ///
 /// This works on any platform with internet access, replacing the
 /// desktop-only yt-dlp Spotify import for mobile users.
 library;
 
+import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 
 import 'online_playlist.dart';
 import 'spotify_playlist.dart';
 
-/// Spotify playlist page HTML patterns for embedded track data.
-///
-/// Spotify embeds playlist data in `__NEXT_DATA__` and other script tags.
-/// We look for the most common patterns and fall back gracefully.
-final RegExp _spotifyTrackPattern = RegExp(
-  r'"name"\s*:\s*"([^"]+)"\s*,\s*"artists"\s*:\s*\[[^\]]*"name"\s*:\s*"([^"]+)"',
-  multiLine: true,
-  caseSensitive: false,
-);
+/// Extracts the `__NEXT_DATA__` JSON from a Spotify embed page HTML.
+String? _extractNextDataJson(String html) {
+  final match = RegExp(
+    r'<script id="__NEXT_DATA__" type="application/json">([\s\S]*?)</script>',
+    caseSensitive: false,
+  ).firstMatch(html);
+  return match?.group(1)?.trim();
+}
 
 /// Extracts the Spotify playlist ID from a URL or bare ID.
 String? spotifyPlaylistIdFromUrlV2(String input) {
@@ -47,7 +48,8 @@ String? spotifyPlaylistIdFromUrlV2(String input) {
   return null;
 }
 
-/// Fetches a Spotify playlist page and extracts track names and artists.
+/// Fetches a Spotify embed playlist page and extracts track names, artists,
+/// and durations from the `__NEXT_DATA__` JSON.
 ///
 /// Returns the playlist title and a list of [SpotifyTrack] objects.
 /// Throws [OnlinePlaylistException] on any failure.
@@ -59,7 +61,8 @@ Future<ImportedPlaylist> importSpotifyPlaylistFromUrl(String url) async {
     );
   }
 
-  final pageUrl = 'https://open.spotify.com/playlist/$playlistId';
+  // Use the embed page which contains track data in __NEXT_DATA__ JSON.
+  final pageUrl = 'https://open.spotify.com/embed/playlist/$playlistId';
   final response = await http.get(
     Uri.parse(pageUrl),
     headers: {
@@ -79,30 +82,69 @@ Future<ImportedPlaylist> importSpotifyPlaylistFromUrl(String url) async {
 
   final html = response.body;
 
-  // Try to extract the playlist title.
-  final titleMatch = RegExp(
-    r'"name"\s*:\s*"([^"]+)"\s*,\s*"type"\s*:\s*"playlist"',
-    multiLine: true,
-    caseSensitive: false,
-  ).firstMatch(html);
-  final playlistTitle = titleMatch?.group(1) ?? 'Spotify playlist';
+  // Extract and parse the __NEXT_DATA__ JSON.
+  final jsonText = _extractNextDataJson(html);
+  if (jsonText == null || jsonText.isEmpty) {
+    throw const OnlinePlaylistException(
+      'Could not find playlist data on that Spotify page.',
+    );
+  }
 
-  // Extract track names and artists from embedded JSON.
+  final Map<String, dynamic> data;
+  try {
+    data = jsonDecode(jsonText) as Map<String, dynamic>;
+  } on FormatException catch (e) {
+    throw OnlinePlaylistException('Failed to parse playlist data.', e);
+  }
+
+  // Navigate to the track list: props.pageProps.state.data.entity.trackList
+  final props = data['props'] as Map<String, dynamic>?;
+  final pageProps = props?['pageProps'] as Map<String, dynamic>?;
+  final state = pageProps?['state'] as Map<String, dynamic>?;
+  final stateData = state?['data'] as Map<String, dynamic>?;
+  final entity = stateData?['entity'] as Map<String, dynamic>?;
+  final trackList = entity?['trackList'] as List<dynamic>?;
+
+  if (trackList == null || trackList.isEmpty) {
+    throw const OnlinePlaylistException(
+      'No tracks found on that Spotify playlist. It may be private or empty.',
+    );
+  }
+
+  final playlistTitle = (entity?['title'] as String?)
+      ?? (entity?['name'] as String?)
+      ?? 'Spotify playlist';
+
+  // Spotify embed __NEXT_DATA__ may carry a cover image URL.
+  final String? playlistThumbnail =
+      (entity?['imageUrl'] as String?) ??
+      (entity?['coverUrl'] as String?) ??
+      (entity?['thumbnail'] as String?);
+
   final tracks = <SpotifyTrack>[];
   final seen = <String>{};
 
-  final matches = _spotifyTrackPattern.allMatches(html);
-  for (final match in matches) {
-    final trackName = match.group(1) ?? '';
-    final artistName = match.group(2) ?? '';
+  for (final trackData in trackList) {
+    if (trackData is! Map<String, dynamic>) continue;
 
-    if (trackName.isEmpty || artistName.isEmpty) continue;
+    final title = (trackData['title'] as String?)?.trim() ?? '';
+    final subtitle = (trackData['subtitle'] as String?)?.trim() ?? '';
+    final durationMs = trackData['duration'] as int?;
 
-    final key = '$artistName - $trackName'.toLowerCase();
+    if (title.isEmpty) continue;
+
+    // subtitle contains comma-separated artist names
+    final artist = subtitle.isNotEmpty ? subtitle : 'Unknown Artist';
+
+    final key = '$artist - $title'.toLowerCase();
     if (seen.contains(key)) continue;
     seen.add(key);
 
-    tracks.add(SpotifyTrack(title: trackName, artist: artistName));
+    tracks.add(SpotifyTrack(
+      title: title,
+      artist: artist,
+      durationMs: durationMs,
+    ));
   }
 
   if (tracks.isEmpty) {
@@ -111,7 +153,11 @@ Future<ImportedPlaylist> importSpotifyPlaylistFromUrl(String url) async {
     );
   }
 
-  return ImportedPlaylist(title: playlistTitle, tracks: tracks);
+  return ImportedPlaylist(
+    title: playlistTitle,
+    tracks: tracks,
+    thumbnailUrl: playlistThumbnail,
+  );
 }
 
 /// A parsed playlist import result.
@@ -119,8 +165,12 @@ class ImportedPlaylist {
   const ImportedPlaylist({
     required this.title,
     required this.tracks,
+    this.thumbnailUrl,
   });
 
   final String title;
   final List<SpotifyTrack> tracks;
+
+  /// Playlist cover image URL from Spotify's `__NEXT_DATA__` (best effort).
+  final String? thumbnailUrl;
 }

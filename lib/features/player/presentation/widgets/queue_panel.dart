@@ -6,6 +6,7 @@ import '../../../../core/utils/format.dart';
 import '../../../../core/widgets/playing_wave.dart';
 import '../../../library/data/library_providers.dart';
 import '../../../playback/data/playback_providers.dart';
+import 'dismiss_on_escape.dart';
 
 /// The play queue page — Lark's `MotionPlayingListFragment` /
 /// `play_queue_root_container` (Screen-Spec §6.2). Slides up over the full
@@ -51,165 +52,173 @@ class QueuePanel extends ConsumerWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
-      child: Column(
-        children: [
-          // Grab handle: tap or drag down to close (back key does the same
-          // one level up via the shell's didPopRoute).
-          GestureDetector(
-            key: const ValueKey('queue-handle'),
-            behavior: HitTestBehavior.opaque,
-            onTap: onDismiss,
-            onVerticalDragEnd: (d) {
-              if (d.velocity.pixelsPerSecond.dy >= 0) onDismiss();
-            },
-            child: Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 4),
-              child: Container(
-                width: 32,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(2),
+      child: DismissOnEscape(
+        onDismiss: onDismiss,
+        child: Column(
+          children: [
+            // Grab handle: tap or drag down to close (back key does the same
+            // one level up via the shell's didPopRoute).
+            GestureDetector(
+              key: const ValueKey('queue-handle'),
+              behavior: HitTestBehavior.opaque,
+              onTap: onDismiss,
+              onVerticalDragEnd: (d) {
+                if (d.velocity.pixelsPerSecond.dy >= 0) onDismiss();
+              },
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Container(
+                  width: 32,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-            child: Row(
-              children: [
-                Text('Playing queue', style: theme.textTheme.titleMedium),
-                const SizedBox(width: 8),
-                Text(
-                  '${queue.length}',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
-                  ),
-                ),
-                const Spacer(),
-                IconButton(
-                  tooltip: 'Save as playlist',
-                  icon: const Icon(Icons.playlist_add),
-                  onPressed: queue.isEmpty
-                      ? null
-                      : () => _saveQueue(context, ref, queue),
-                ),
-                IconButton(
-                  tooltip: 'Clear queue',
-                  icon: const Icon(Icons.clear_all),
-                  onPressed: queue.isEmpty
-                      ? null
-                      : () => _clearQueue(context, ref),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: queue.isEmpty
-                ? Center(
-                    child: Text(
-                      'Nothing in the queue yet',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurface.withValues(
-                          alpha: 0.5,
-                        ),
-                      ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+              child: Row(
+                children: [
+                  Text('Playing queue', style: theme.textTheme.titleMedium),
+                  const SizedBox(width: 8),
+                  Text(
+                    '${queue.length}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
                     ),
-                  )
-                : ReorderableListView.builder(
-                    padding: EdgeInsets.zero,
-                    buildDefaultDragHandles: true,
-                    itemCount: queue.length,
-                    onReorderItem: (oldIndex, newIndex) {
-                      ref
-                          .read(audioHandlerProvider)
-                          .moveQueueItem(oldIndex, newIndex);
-                    },
-                    itemBuilder: (context, index) {
-                      final item = queue[index];
-                      final isCurrent = item.id == currentId;
-                      final accent = theme.colorScheme.primary;
-
-                      return ListTile(
-                        key: ValueKey('queue-${item.id}-$index'),
-                        selected: isCurrent,
-                        selectedTileColor: accent.withValues(alpha: 0.08),
-                        leading: isCurrent
-                            ? PlayingWave(
-                                size: 20,
-                                color: accent,
-                                animate: playing,
-                              )
-                            : Text(
-                                '${index + 1}',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: theme.colorScheme.onSurface.withValues(
-                                    alpha: 0.4,
-                                  ),
-                                ),
-                              ),
-                        title: Text(
-                          item.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: isCurrent ? accent : null,
-                            fontWeight: isCurrent ? FontWeight.w600 : null,
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Save as playlist',
+                    icon: const Icon(Icons.playlist_add),
+                    onPressed: queue.isEmpty
+                        ? null
+                        : () => _saveQueue(context, ref, queue),
+                  ),
+                  IconButton(
+                    tooltip: 'Clear queue',
+                    icon: const Icon(Icons.clear_all),
+                    onPressed: queue.isEmpty
+                        ? null
+                        : () => _clearQueue(context, ref),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close, size: 20),
+                    onPressed: onDismiss,
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: queue.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Nothing in the queue yet',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurface.withValues(
+                            alpha: 0.5,
                           ),
                         ),
-                        subtitle: item.artist == null
-                            ? null
-                            : Text(
-                                item.artist!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              item.duration == null
-                                  ? ''
-                                  : formatDuration(item.duration!),
-                              style: theme.textTheme.labelSmall,
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              tooltip: 'Remove from queue',
-                              icon: const Icon(Icons.close, size: 18),
-                              onPressed: () => ref
-                                  .read(audioHandlerProvider)
-                                  .removeQueueItemAt(index),
-                            ),
-                          ],
-                        ),
-                        onTap: () => onSelect(index),
-                      );
-                    },
-                  ),
-          ),
+                      ),
+                    )
+                  : ReorderableListView.builder(
+                      padding: EdgeInsets.zero,
+                      buildDefaultDragHandles: true,
+                      itemCount: queue.length,
+                      onReorderItem: (oldIndex, newIndex) {
+                        ref
+                            .read(audioHandlerProvider)
+                            .moveQueueItem(oldIndex, newIndex);
+                      },
+                      itemBuilder: (context, index) {
+                        final item = queue[index];
+                        final isCurrent = item.id == currentId;
+                        final accent = theme.colorScheme.primary;
 
-          // ── §6.2 `menu_layout`: direct mode picks (action_shuffle /
-          // action_loop / action_loop_one) — the main transport is behind
-          // the panel now, so mode control lives here.
-          const Divider(height: 1),
-          Padding(
-            padding: EdgeInsets.only(
-              left: 8,
-              right: 8,
-              bottom: MediaQuery.viewPaddingOf(context).bottom + 4,
+                        return ListTile(
+                          key: ValueKey('queue-${item.id}-$index'),
+                          selected: isCurrent,
+                          selectedTileColor: accent.withValues(alpha: 0.08),
+                          leading: isCurrent
+                              ? PlayingWave(
+                                  size: 20,
+                                  color: accent,
+                                  animate: playing,
+                                )
+                              : Text(
+                                  '${index + 1}',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: theme.colorScheme.onSurface.withValues(
+                                      alpha: 0.4,
+                                    ),
+                                  ),
+                                ),
+                          title: Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: isCurrent ? accent : null,
+                              fontWeight: isCurrent ? FontWeight.w600 : null,
+                            ),
+                          ),
+                          subtitle: item.artist == null
+                              ? null
+                              : Text(
+                                  item.artist!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                item.duration == null
+                                    ? ''
+                                    : formatDuration(item.duration!),
+                                style: theme.textTheme.labelSmall,
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Remove from queue',
+                                icon: const Icon(Icons.close, size: 18),
+                                onPressed: () => ref
+                                    .read(audioHandlerProvider)
+                                    .removeQueueItemAt(index),
+                              ),
+                            ],
+                          ),
+                          onTap: () => onSelect(index),
+                        );
+                      },
+                    ),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _ModeButton(mode: PlayMode.shuffle, icon: Icons.shuffle),
-                _ModeButton(mode: PlayMode.all, icon: Icons.repeat),
-                _ModeButton(mode: PlayMode.single, icon: Icons.repeat_one),
-              ],
+
+            // ── §6.2 `menu_layout`: direct mode picks (action_shuffle /
+            // action_loop / action_loop_one) — the main transport is behind
+            // the panel now, so mode control lives here.
+            const Divider(height: 1),
+            Padding(
+              padding: EdgeInsets.only(
+                left: 8,
+                right: 8,
+                bottom: MediaQuery.viewPaddingOf(context).bottom + 4,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _ModeButton(mode: PlayMode.shuffle, icon: Icons.shuffle),
+                  _ModeButton(mode: PlayMode.all, icon: Icons.repeat),
+                  _ModeButton(mode: PlayMode.single, icon: Icons.repeat_one),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -1,7 +1,10 @@
 import 'dart:convert';
 
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:path/path.dart' as p;
 
+import 'package:http/http.dart' as http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -636,7 +639,7 @@ class PlaylistController {
         ? 'YouTube playlist'
         : playlist.title.trim();
     try {
-      return await _repo.createPlaylistWithEntries(
+      final id = await _repo.createPlaylistWithEntries(
         name: name,
         sourceUrl: playlist.sourceUrl,
         entries: [
@@ -650,9 +653,55 @@ class PlaylistController {
             ),
         ],
       );
+      await _persistPlaylistCover(id, playlist);
+      return id;
     } catch (_) {
       return null;
     }
+  }
+
+  /// Downloads the playlist cover to app storage and records it via
+  /// [LibraryRepository.setPlaylistCover]. Falls back to the first track's
+  /// thumbnail when the playlist has no cover of its own. All failures are
+  /// swallowed — a missing cover is never a reason to fail an import.
+  Future<void> _persistPlaylistCover(int playlistId, OnlinePlaylist playlist) async {
+    final coverUrl =
+        playlist.thumbnailUrl ??
+        (playlist.tracks.isNotEmpty ? playlist.tracks.first.thumbnailUrl : null);
+    if (coverUrl == null || coverUrl.isEmpty) return;
+
+    try {
+      final bytes = await _downloadImageBytes(coverUrl);
+      if (bytes == null || bytes.isEmpty) return;
+
+      final dir = await _coverDir();
+      final file = File(p.join(dir.path, 'playlist_cover_$playlistId.jpg'));
+      await file.writeAsBytes(bytes, flush: true);
+      await _repo.setPlaylistCover(playlistId, file.path);
+    } catch (_) {
+      // Cover is a nicety; never block or fail the import.
+    }
+  }
+
+  /// Downloads image bytes from [url] with a short timeout. Returns null on
+  /// any failure (network, bad image, storage).
+  Future<Uint8List?> _downloadImageBytes(String url) async {
+    try {
+      final uri = Uri.parse(url);
+      final response = await http.get(uri).timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) return null;
+      return response.bodyBytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// App-storage directory for playlist covers. Created lazily.
+  Future<Directory> _coverDir() async {
+    final root = await getApplicationSupportDirectory();
+    final dir = Directory(p.join(root.path, 'playlist_covers'));
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
   }
 
   /// Saves entries resolved from a local `.m3u` file.

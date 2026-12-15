@@ -7,6 +7,7 @@ import '../../../lyrics/lrc_parser.dart';
 import '../../../lyrics/lyrics_fetcher.dart'
     show LyricsFetchResult, LyricsFetchStatus;
 import '../../../lyrics/lyrics_providers.dart';
+import 'dismiss_on_escape.dart';
 
 /// The lyrics page — Lark's `MotionLyricsFragment` / `lyrics_root_container`
 /// (Screen-Spec §6.1). Slides up over the lower full player on the same
@@ -32,10 +33,9 @@ class LyricsPage extends ConsumerStatefulWidget {
   /// level up via the shell's didPopRoute).
   final VoidCallback onDismiss;
 
-  /// Fixed row height: makes auto-follow exact (`offset = index * extent`)
-  /// instead of estimated, and lets the active line grow its font inside a
-  /// stable slot.
-  static const double lineExtent = 48;
+  /// Vertical padding inside each row (top + bottom). Gives 1-line rows
+  /// breathing room and lets 2-line rows grow naturally.
+  static const double rowVerticalPadding = 12;
 
   @override
   ConsumerState<LyricsPage> createState() => _LyricsPageState();
@@ -49,6 +49,15 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
   bool _following = true;
 
   int _lastActive = -1;
+
+  /// Computed row heights for the current build (index → height in px).
+  /// Includes vertical padding (rowVerticalPadding * 2).
+  List<double> _rowHeights = [];
+
+  /// Cumulative row top offsets (index → top in px), including the
+  /// ListView's top padding (8). Used by `_centreOn` for exact centering
+  /// with variable row heights.
+  List<double> _rowTops = [];
 
   // ── v7 offset + editor ───────────────────────────────────────────────────
   /// Positive offset delays the highlighted line by that many milliseconds.
@@ -143,13 +152,16 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
     return LrcParser.activeIndexFor(doc.lines, position.inMilliseconds);
   }
 
-  /// Centres [index] in the viewport (`alignment: 0.5` of the line slot).
+  /// Centres [index] in the viewport using pre-computed row heights/tops.
+  /// Target = rowTop + rowHeight/2 - viewport/2, clamped to scroll range.
   void _centreOn(int index) {
     if (!_scroll.hasClients) return;
+    if (index < 0 || index >= _rowTops.length) return;
     final viewport = _scroll.position.viewportDimension;
-    final target =
-        (index * LyricsPage.lineExtent - (viewport - LyricsPage.lineExtent) / 2)
-            .clamp(0.0, _scroll.position.maxScrollExtent);
+    final rowTop = _rowTops[index];
+    final rowHeight = _rowHeights[index];
+    final target = (rowTop + rowHeight / 2 - viewport / 2)
+        .clamp(0.0, _scroll.position.maxScrollExtent);
     _scroll.animateTo(
       target,
       duration: const Duration(milliseconds: 300),
@@ -274,7 +286,53 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
         ? doc.plainLines.length
         : 0;
 
-    // The panel surface IS the rows' Material (same pattern + rationale as
+    // Compute row heights and cumulative tops deterministically in build,
+    // using the same style/textScaler/maxLines/maxWidth as the rendered text.
+    // Width = screen width − 48 (24 + 24 list horizontal padding).
+    final List<double> rowHeights = [];
+    final List<double> rowTops = [];
+    if (rowCount > 0) {
+      final d = doc!;
+      final double vPad = LyricsPage.rowVerticalPadding;
+      double cumulativeTop = 8; // ListView top padding
+      final double maxWidth = MediaQuery.sizeOf(context).width - 48;
+      final textScaler = MediaQuery.textScalerOf(context);
+      final direction = Directionality.of(context);
+      final activeStyle =
+          theme.textTheme.bodyLarge?.copyWith(
+            fontSize: 20,
+            fontWeight: FontWeight.w600,
+          ) ??
+          const TextStyle(fontSize: 20, fontWeight: FontWeight.w600);
+      final inactiveStyle =
+          theme.textTheme.bodyLarge?.copyWith(
+            fontSize: 16,
+            fontWeight: FontWeight.w400,
+          ) ??
+          const TextStyle(fontSize: 16, fontWeight: FontWeight.w400);
+
+      for (var i = 0; i < rowCount; i++) {
+        final isActive = synced && i == active;
+        final style = isActive ? activeStyle : inactiveStyle;
+        final text = synced ? d.lines[i].text : d.plainLines[i];
+        final tp = TextPainter(
+          text: TextSpan(text: text, style: style),
+          maxLines: 2,
+          textAlign: TextAlign.center,
+          textDirection: direction,
+          textScaler: textScaler,
+        )..layout(minWidth: 0, maxWidth: maxWidth);
+        final double rowHeight = tp.height + vPad * 2;
+        tp.dispose();
+        rowHeights.add(rowHeight);
+        rowTops.add(cumulativeTop);
+        cumulativeTop += rowHeight;
+      }
+    }
+    _rowHeights = rowHeights;
+    _rowTops = rowTops;
+
+  // The panel surface IS the rows' Material (same pattern + rationale as
     // QueuePanel): clips the rounded corners, gives the texts a background,
     // and accepts ink on the header buttons.
     return Material(
@@ -285,233 +343,251 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
-      child: Column(
-        children: [
-          // ── drag handle (tap or drag down to close) ─────────────────────
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onDismiss,
-            onVerticalDragEnd: (d) {
-              if (d.velocity.pixelsPerSecond.dy >= 0) widget.onDismiss();
-            },
-            child: Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 4),
-              child: Container(
-                width: 32,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(2),
+      child: DismissOnEscape(
+        onDismiss: widget.onDismiss,
+        child: Column(
+          children: [
+            // ── drag handle (tap or drag down to close) ─────────────────────
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onDismiss,
+              onVerticalDragEnd: (d) {
+                if (d.velocity.pixelsPerSecond.dy >= 0) widget.onDismiss();
+              },
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Container(
+                  width: 32,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
             ),
-          ),
 
-          // ── header: title + auto-scroll toggle (iv_scroll) ──────────────
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-            child: Row(
-              children: [
-                Text(
-                  'Lyrics',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const Spacer(),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                  ),
-                  onPressed: () => setState(() => _showOffset = !_showOffset),
-                  child: Text(
-                    _offsetMs == 0 ? 'Offset' : _offsetLabel,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: _offsetMs == 0
-                          ? theme.colorScheme.onSurface.withValues(alpha: 0.7)
-                          : theme.colorScheme.primary,
+            // ── header: title + auto-scroll toggle (iv_scroll) ──────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+              child: Row(
+                children: [
+                  Text(
+                    'Lyrics',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.edit_outlined, size: 20),
-                  onPressed: _editing ? null : () => _beginEdit(doc),
-                ),
-                IconButton(
-                  // No Material tooltip: the shell lives above the Navigator
-                  // (no Overlay ancestor until the M6b shell Overlay) and
-                  // Lark shows none either.
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    _following
-                        ? Icons.vertical_align_center
-                        : Icons.sync_disabled,
-                    size: 22,
-                  ),
-                  color: theme.colorScheme.onSurface.withValues(
-                    alpha: _following ? 0.8 : 0.45,
-                  ),
-                  onPressed: () {
-                    setState(() => _following = !_following);
-                    if (_following && _lastActive >= 0) {
-                      _centreOn(_lastActive);
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
-
-          if (_showOffset)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.remove_circle_outline),
-                    onPressed: () => _bumpOffset(-500),
-                  ),
-                  SizedBox(
-                    width: 72,
+                  const Spacer(),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: () => setState(() => _showOffset = !_showOffset),
                     child: Text(
-                      _offsetLabel,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: theme.colorScheme.primary,
-                        fontWeight: FontWeight.w700,
+                      _offsetMs == 0 ? 'Offset' : _offsetLabel,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: _offsetMs == 0
+                            ? theme.colorScheme.onSurface.withValues(alpha: 0.7)
+                            : theme.colorScheme.primary,
                       ),
                     ),
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.add_circle_outline),
-                    onPressed: () => _bumpOffset(500),
+                    icon: const Icon(Icons.edit_outlined, size: 20),
+                    onPressed: _editing ? null : () => _beginEdit(doc),
                   ),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
+                  IconButton(
+                    // No Material tooltip: the shell lives above the Navigator
+                    // (no Overlay ancestor until the M6b shell Overlay) and
+                    // Lark shows none either.
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      _following
+                          ? Icons.vertical_align_center
+                          : Icons.sync_disabled,
+                      size: 22,
                     ),
-                    onPressed: _offsetMs == 0
-                        ? null
-                        : () => setState(() {
-                            _offsetMs = 0;
-                            _lastActive = -1;
-                          }),
-                    child: const Text('Reset'),
+                    color: theme.colorScheme.onSurface.withValues(
+                      alpha: _following ? 0.8 : 0.45,
+                    ),
+                    onPressed: () {
+                      setState(() => _following = !_following);
+                      if (_following && _lastActive >= 0) {
+                        _centreOn(_lastActive);
+                      }
+                    },
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close, size: 20),
+                    onPressed: widget.onDismiss,
                   ),
                 ],
               ),
             ),
 
-          // ── the lines / editor ──────────────────────────────────────────
-          Expanded(
-            child: _editing
-                ? _LyricsEditor(
-                    controller: _editor,
-                    saving: _saving,
-                    onCancel: () => setState(() => _editing = false),
-                    onSave: _saveEdit,
-                  )
-                : rowCount == 0
-                ? _EmptyState(
-                    busy: _fetching || docAsync.isLoading,
-                    busyLabel: _fetching
-                        ? 'Searching online…'
-                        : 'Loading lyrics…',
-                    onlineEnabled: online,
-                    outcome: _result?.status,
-                    onSearch: _fetch,
-                  )
-                : NotificationListener<ScrollNotification>(
-                    onNotification: (n) {
-                      // A finger on the list suspends auto-follow; programmatic
-                      // scrolls don't (dragDetails is null for those).
-                      if (n is ScrollStartNotification &&
-                          n.dragDetails != null &&
-                          _following) {
-                        setState(() => _following = false);
-                      }
-                      return false;
-                    },
-                    child: ListView.builder(
-                      controller: _scroll,
-                      padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
-                      itemExtent: LyricsPage.lineExtent,
-                      itemCount: rowCount,
-                      itemBuilder: (context, index) {
-                        // rowCount > 0 only when a document is present.
-                        final LrcDocument d = doc!;
-                        final isActive = synced && index == active;
-                        if (synced) {
-                          final line = d.lines[index];
-                          if (isActive && line.hasWords) {
-                            return _WordKaraokeLine(
-                              line: line,
-                              positionMs: position.inMilliseconds,
-                              offsetMs: _offsetMs,
-                              onSeekWord: (int timeMs) {
-                                final target = timeMs + _offsetMs;
-                                ref
-                                    .read(audioHandlerProvider)
-                                    .seek(
-                                      Duration(
-                                        milliseconds: target < 0 ? 0 : target,
-                                      ),
-                                    );
-                              },
-                              onSeekLine: () => _seekTo(line),
+            if (_showOffset)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.remove_circle_outline),
+                      onPressed: () => _bumpOffset(-500),
+                    ),
+                    SizedBox(
+                      width: 72,
+                      child: Text(
+                        _offsetLabel,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: theme.colorScheme.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.add_circle_outline),
+                      onPressed: () => _bumpOffset(500),
+                    ),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: _offsetMs == 0
+                          ? null
+                          : () => setState(() {
+                              _offsetMs = 0;
+                              _lastActive = -1;
+                            }),
+                      child: const Text('Reset'),
+                    ),
+                  ],
+                ),
+              ),
+
+            // ── the lines / editor ──────────────────────────────────────────
+            Expanded(
+              child: _editing
+                  ? _LyricsEditor(
+                      controller: _editor,
+                      saving: _saving,
+                      onCancel: () => setState(() => _editing = false),
+                      onSave: _saveEdit,
+                    )
+                  : rowCount == 0
+                  ? _EmptyState(
+                      busy: _fetching || docAsync.isLoading,
+                      busyLabel: _fetching
+                          ? 'Searching online…'
+                          : 'Loading lyrics…',
+                      onlineEnabled: online,
+                      outcome: _result?.status,
+                      onSearch: _fetch,
+                    )
+                  : NotificationListener<ScrollNotification>(
+                      onNotification: (n) {
+                        // A finger on the list suspends auto-follow; programmatic
+                        // scrolls don't (dragDetails is null for those).
+                        if (n is ScrollStartNotification &&
+                            n.dragDetails != null &&
+                            _following) {
+                          setState(() => _following = false);
+                        }
+                        return false;
+                      },
+                      child: ListView.builder(
+                        controller: _scroll,
+                        padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+                        itemExtentBuilder: (i, _) => rowHeights[i],
+                        itemCount: rowCount,
+                        itemBuilder: (context, index) {
+                          // rowCount > 0 only when a document is present.
+                          final LrcDocument d = doc!;
+                          final isActive = synced && index == active;
+                          if (synced) {
+                            final line = d.lines[index];
+                            if (isActive && line.hasWords) {
+                              return _WordKaraokeLine(
+                                line: line,
+                                positionMs: position.inMilliseconds,
+                                offsetMs: _offsetMs,
+                                onSeekWord: (int timeMs) {
+                                  final target = timeMs + _offsetMs;
+                                  ref
+                                      .read(audioHandlerProvider)
+                                      .seek(
+                                        Duration(
+                                          milliseconds: target < 0 ? 0 : target,
+                                        ),
+                                      );
+                                },
+                                onSeekLine: () => _seekTo(line),
+                              );
+                            }
+                            final text = line.text;
+                            return InkWell(
+                              onTap: () => _seekTo(line),
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: LyricsPage.rowVerticalPadding,
+                                  ),
+                                  child: Text(
+                                    text,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.bodyLarge?.copyWith(
+                                      fontSize: isActive ? 20 : 16,
+                                      fontWeight: isActive
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                      color: isActive
+                                          ? theme.colorScheme.primary
+                                          : theme.colorScheme.onSurface.withValues(
+                                              alpha: 0.55,
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             );
                           }
-                          final text = line.text;
-                          return InkWell(
-                            onTap: () => _seekTo(line),
-                            child: Center(
+                          // Plain (non-synced) document.
+                          final text = d.plainLines[index];
+                          return Center(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: LyricsPage.rowVerticalPadding,
+                              ),
                               child: Text(
                                 text,
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 textAlign: TextAlign.center,
                                 style: theme.textTheme.bodyLarge?.copyWith(
-                                  fontSize: isActive ? 20 : 16,
-                                  fontWeight: isActive
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
-                                  color: isActive
-                                      ? theme.colorScheme.primary
-                                      : theme.colorScheme.onSurface.withValues(
-                                          alpha: 0.55,
-                                        ),
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w400,
+                                  color: theme.colorScheme.onSurface.withValues(
+                                    alpha: 0.55,
+                                  ),
                                 ),
                               ),
                             ),
                           );
-                        }
-                        // Plain (non-synced) document.
-                        final text = d.plainLines[index];
-                        return Center(
-                          child: Text(
-                            text,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w400,
-                              color: theme.colorScheme.onSurface.withValues(
-                                alpha: 0.55,
-                              ),
-                            ),
-                          ),
-                        );
-                      },
+                        },
+                      ),
                     ),
-                  ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -636,7 +712,7 @@ class _WordKaraokeLineState extends State<_WordKaraokeLine> {
         child: Center(
           child: Text(
             widget.line.text,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
             style: theme.textTheme.bodyLarge?.copyWith(
@@ -655,7 +731,7 @@ class _WordKaraokeLineState extends State<_WordKaraokeLine> {
       behavior: HitTestBehavior.opaque,
       child: Center(
         child: RichText(
-          maxLines: 1,
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
           textAlign: TextAlign.center,
           text: TextSpan(children: spans, style: theme.textTheme.bodyLarge),

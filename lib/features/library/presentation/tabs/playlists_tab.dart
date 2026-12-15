@@ -325,6 +325,8 @@ class _PlaylistCard extends ConsumerWidget {
           // The card clips its own 18dp corners; a square cover bleeds to the
           // top edge like the video cards.
           borderRadius: 0,
+          fallbackThumbnailUrl: playlist.firstThumbnailUrl,
+          fallbackAlbumId: playlist.firstAlbumId,
         ),
         title: playlist.name,
         subtitle: subtitle,

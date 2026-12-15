@@ -19,6 +19,7 @@ class OnlinePlaylist {
     required this.sourceUrl,
     this.uploader = '',
     this.tracks = const <OnlineTrack>[],
+    this.thumbnailUrl,
   });
 
   final String title;
@@ -26,6 +27,10 @@ class OnlinePlaylist {
 
   /// Canonical `https://www.youtube.com/playlist?list=...` URL.
   final String sourceUrl;
+
+  /// Playlist-level thumbnail (best-effort; may be null). Captured during
+  /// import and persisted as the playlist cover.
+  final String? thumbnailUrl;
 
   final List<OnlineTrack> tracks;
 }

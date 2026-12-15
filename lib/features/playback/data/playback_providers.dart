@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/audio/audio_handler.dart';
@@ -11,6 +12,7 @@ import '../../../core/db/app_database.dart';
 import '../../../core/db/app_settings_store.dart';
 import '../../../core/db/database_provider.dart';
 import '../../../core/platform/system_providers.dart';
+import '../../../core/router/app_router.dart';
 import '../../library/data/library_providers.dart';
 import 'play_context.dart';
 
@@ -466,6 +468,48 @@ Future<void> playTrackNow(WidgetRef ref, Track track) {
 final shellHiddenProvider = NotifierProvider<ShellHiddenController, bool>(
   ShellHiddenController.new,
 );
+
+/// The current GoRouter location path (e.g. "/library", "/settings/theme",
+/// "/playlist/42/add"). Updated whenever the router's configuration changes
+/// (go/push/pop), via the delegate's ChangeNotifier notifications.
+///
+/// Falls back to empty string when the router is unavailable (e.g. widget
+/// tests), so the player shell defaults to showing the pill.
+final routeLocationProvider =
+    NotifierProvider<RouteLocationController, String>(
+      RouteLocationController.new,
+    );
+
+class RouteLocationController extends Notifier<String> {
+  @override
+  String build() {
+    final GoRouter router;
+    try {
+      router = ref.watch(appRouterProvider);
+    } catch (_) {
+      return '';
+    }
+    final delegate = router.routerDelegate;
+    String readLocation() {
+      // `currentConfiguration.uri` keeps only the base location when a route
+      // is opened with imperative `push` (which is how Settings and most
+      // detail pages are opened). `router.state` unwraps the top-most
+      // ImperativeRouteMatch, so it reflects the page actually on screen.
+      if (delegate.currentConfiguration.isEmpty) return '';
+      final location = router.state.matchedLocation;
+      return location.isEmpty ? '' : location;
+    }
+
+    void onChange() {
+      final next = readLocation();
+      if (next != state) state = next;
+    }
+
+    delegate.addListener(onChange);
+    ref.onDispose(() => delegate.removeListener(onChange));
+    return readLocation();
+  }
+}
 
 class ShellHiddenController extends Notifier<bool> {
   @override

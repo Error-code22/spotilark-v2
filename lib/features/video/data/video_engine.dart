@@ -6,6 +6,8 @@
 // [videoEngineFactoryProvider] because a real Player loads native libmpv,
 // which does not exist under `flutter test`.
 
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
@@ -63,6 +65,10 @@ abstract interface class VideoEngine {
   /// separate audio stream must be merged. The [path] is a direct URL to
   /// the audio stream (e.g., a YouTube googlevideo audio URL).
   ///
+  /// Call only after the media is loaded ([waitForReady]) — attaching
+  /// external audio before the new media is ready in libmpv causes the
+  /// audio-add to be silently dropped, leaving video-only renditions silent.
+  ///
   /// Note: [AudioTrack.uri] cannot carry custom HTTP headers. YouTube
   /// googlevideo audio URLs normally accept libmpv's default request without
   /// extra headers; if a future source requires signed audio URLs, this
@@ -72,7 +78,17 @@ abstract interface class VideoEngine {
   /// Clears any external audio track, reverting to the video's own audio
   /// (if muxed) or no audio (if video-only). Call when switching to a
   /// muxed rendition so a previous external track cannot linger.
+  ///
+  /// Call only after the media is loaded ([waitForReady]) for the same
+  /// reason as [setExternalAudio].
   Future<void> clearExternalAudio();
+
+  /// Waits until the newly opened media is loaded in libmpv (duration >
+  /// zero), or [timeout] elapses. Must be called after [open] and before
+  /// [setExternalAudio]/[clearExternalAudio] so the audio track selection
+  /// survives the media load. Never throws — on timeout it proceeds anyway
+  /// so playback is never blocked.
+  Future<void> waitForReady({Duration timeout = const Duration(seconds: 10)});
 }
 
 /// libmpv-backed engine: one [Player] + [VideoController] per screen
@@ -146,6 +162,39 @@ class MpvVideoEngine implements VideoEngine {
   @override
   Future<void> clearExternalAudio() async {
     await _player.setAudioTrack(AudioTrack.auto());
+  }
+
+  @override
+  Future<void> waitForReady({Duration timeout = const Duration(seconds: 10)}) async {
+    // libmpv reports duration once the media metadata is loaded. If it's
+    // already non-zero, the media is ready — return immediately.
+    if (_player.state.duration > Duration.zero) return;
+
+    final completer = Completer<void>();
+    late StreamSubscription<Duration> durationSub;
+    late StreamSubscription<String> errorSub;
+
+    durationSub = _player.stream.duration.listen((d) {
+      if (d > Duration.zero && !completer.isCompleted) {
+        completer.complete();
+      }
+    });
+    errorSub = _player.stream.error.listen((e) {
+      if (!completer.isCompleted) completer.completeError(Exception(e));
+    });
+
+    try {
+      await completer.future.timeout(timeout);
+    } on TimeoutException {
+      // Media didn't report ready in time — proceed anyway rather than
+      // blocking playback. External audio attach may be lost, but that's
+      // better than a hung screen.
+    } catch (_) {
+      // Error stream fired — proceed anyway.
+    } finally {
+      await durationSub.cancel();
+      await errorSub.cancel();
+    }
   }
 
   @override

@@ -868,6 +868,8 @@ class _PlaylistHeader extends StatelessWidget {
                 coverPath: playlist.coverPath,
                 size: 72,
                 borderRadius: 12,
+                fallbackThumbnailUrl: playlist.firstThumbnailUrl,
+                fallbackAlbumId: playlist.firstAlbumId,
               ),
               const SizedBox(width: 16),
               Expanded(

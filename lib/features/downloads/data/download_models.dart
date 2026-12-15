@@ -12,6 +12,41 @@ library;
 /// What a download request should save.
 enum DownloadMediaKind { audio, video }
 
+/// Desired quality for the saved stream. `best` keeps yt-dlp's default
+/// (highest available); the rest cap resolution / bitrate so a download
+/// doesn't eat disk or bandwidth unnecessarily.
+enum DownloadQuality { best, high, medium, low }
+
+extension DownloadQualityExt on DownloadQuality {
+  /// Human-readable label shown in the download quality picker.
+  String get label {
+    switch (this) {
+      case DownloadQuality.best:
+        return 'Best quality';
+      case DownloadQuality.high:
+        return 'High (1080p / 256k)';
+      case DownloadQuality.medium:
+        return 'Medium (720p / 128k)';
+      case DownloadQuality.low:
+        return 'Low (480p / 96k)';
+    }
+  }
+
+  /// Maximum video height yt-dlp may select, or null for no cap.
+  int? get maxHeight {
+    switch (this) {
+      case DownloadQuality.best:
+        return null;
+      case DownloadQuality.high:
+        return 1080;
+      case DownloadQuality.medium:
+        return 720;
+      case DownloadQuality.low:
+        return 480;
+    }
+  }
+}
+
 /// One stream saved to disk.
 class DownloadedTrack {
   const DownloadedTrack({
@@ -118,6 +153,7 @@ class DownloadRequest {
     this.duration = Duration.zero,
     this.thumbnailUrl,
     this.kind = DownloadMediaKind.audio,
+    this.quality = DownloadQuality.best,
   });
 
   final String videoId;
@@ -126,6 +162,7 @@ class DownloadRequest {
   final Duration duration;
   final String? thumbnailUrl;
   final DownloadMediaKind kind;
+  final DownloadQuality quality;
 
   DownloadRequest copyWith({String? videoId}) {
     return DownloadRequest(
@@ -135,6 +172,7 @@ class DownloadRequest {
       duration: duration,
       thumbnailUrl: thumbnailUrl,
       kind: kind,
+      quality: quality,
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
@@ -94,14 +95,30 @@ class EqConfig {
 /// effect stack on session (re)appearance, restores the persisted config, and
 /// routes every user edit through the channel then to the settings row.
 ///
-/// State semantics: `null` = no audio session yet (player never started) —
-/// the panel says "play something first". Otherwise the last hardware
-/// snapshot, whose flags drive which controls are usable.
+/// State semantics:
+///   - `EqHardwareInfo.unsupported` = platform doesn't support EQ (non-Android).
+///   - `null` = no audio session yet (player never started on Android) —
+///     the panel says "play something first".
+///   - `EqHardwareInfo` = last hardware snapshot, whose flags drive which
+///     controls are usable.
+/// Whether this platform has the Android audiofx equalizer stack.
+/// Overridable in tests: the test VM is not Android.
+final eqPlatformSupportedProvider = Provider<bool>(
+  (ref) => !kIsWeb && Platform.isAndroid,
+);
+
 class EqController extends AsyncNotifier<EqHardwareInfo?> {
   int? _attachedSession;
 
   @override
   Future<EqHardwareInfo?> build() async {
+    // The equalizer effect stack is Android-only (audiofx via Kotlin channel).
+    // On other platforms, return the unsupported sentinel so the panel shows
+    // an honest "not available" message instead of "start playing".
+    if (!ref.read(eqPlatformSupportedProvider)) {
+      return EqHardwareInfo.unsupported;
+    }
+
     final session = ref.watch(eqSessionIdProvider).value;
 
     if (session == null) {

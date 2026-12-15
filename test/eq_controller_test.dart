@@ -106,6 +106,7 @@ Future<ProviderContainer> _container({
 }) async {
   final container = ProviderContainer(overrides: [
     databaseProvider.overrideWithValue(db),
+    eqPlatformSupportedProvider.overrideWithValue(true),
     eqSessionIdProvider.overrideWith(session),
   ]);
   final sub = container.listen(eqSessionIdProvider, (_, _) {});
@@ -234,6 +235,7 @@ void main() {
     // it must die mid-test so the next attach is genuinely fresh.
     final first = ProviderContainer(overrides: [
       databaseProvider.overrideWithValue(db),
+      eqPlatformSupportedProvider.overrideWithValue(true),
       eqSessionIdProvider.overrideWith((ref) => Stream<int?>.value(7)),
     ]);
     final firstSub = first.listen(eqSessionIdProvider, (_, _) {});

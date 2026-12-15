@@ -124,6 +124,17 @@ class _PlaylistNameDialogState extends ConsumerState<_PlaylistNameDialog> {
     // reads _name.text in build, and typing alone doesn't re-run it —
     // without this listener the button stayed dead after the first input.
     _name.addListener(_onNameChanged);
+    // When renaming, select all existing text so typing replaces the name.
+    if (widget.action == _NameAction.rename && widget.initialName.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _name.selection = TextSelection(
+            baseOffset: 0,
+            extentOffset: _name.text.length,
+          );
+        }
+      });
+    }
   }
 
   void _onNameChanged() {

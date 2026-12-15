@@ -189,7 +189,7 @@ class _RemoteArtState extends State<_RemoteArt> {
   }
 }
 
-/// Rounded thumbnail for a video card; placeholder = dark tile + glyph.
+/// Rounded thumbnail for a video card; placeholder = muted surface + video glyph.
 class VideoThumb extends ConsumerWidget {
   const VideoThumb({
     super.key,
@@ -204,11 +204,18 @@ class VideoThumb extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
     final placeholder = Container(
       width: width,
       height: height,
-      color: Colors.black.withValues(alpha: 0.25),
-      child: const Icon(Icons.videocam_off, color: Colors.white54),
+      color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+      child: Center(
+        child: Icon(
+          Icons.videocam,
+          color: cs.onSurfaceVariant.withValues(alpha: 0.6),
+          size: height * 0.35,
+        ),
+      ),
     );
 
     final thumb = ref.watch(videoThumbProvider(videoId)).value;

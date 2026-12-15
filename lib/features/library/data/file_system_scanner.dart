@@ -49,6 +49,7 @@ const _videoExtensions = {
   'ts',
   'm2ts',
   '3gp',
+  '3g2',
 };
 
 /// Cover image file names looked for next to the tracks, in preference order.

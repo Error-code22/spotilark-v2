@@ -8,6 +8,10 @@ import 'dart:convert';
 
 import 'connect_relay_models.dart';
 
+/// Whether a phone-initiated "play on PC" handoff has been confirmed by the
+/// host's playback snapshot.
+enum ConnectHandoffStatus { idle, playingOnPc }
+
 /// What kind of device is on the other end.
 enum ConnectDeviceType {
   mobile,

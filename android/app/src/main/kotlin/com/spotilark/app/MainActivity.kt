@@ -1022,6 +1022,8 @@ class MainActivity : AudioServiceActivity() {
     /**
      * Same shape as [scanAudio] but for MediaStore video. Called only when the
      * video permission is already granted (the Dart repository checks first).
+     * Filters to real video MIME types so project files (e.g. next-env.d,
+     * next.config) that MediaStore may have indexed as video are excluded.
      */
     private fun scanVideo(result: MethodChannel.Result) {
         if (!hasVideoPermission()) {
@@ -1044,10 +1046,37 @@ class MainActivity : AudioServiceActivity() {
                     MediaStore.Video.Media.DATA
                 )
 
+                // Only accept known video MIME types. MediaStore's video table
+                // can contain non-video files (e.g. project config files) that
+                // were misclassified; the MIME filter keeps the list clean.
+                val videoMimePrefixes = listOf(
+                    "video/mp4",
+                    "video/x-matroska",
+                    "video/webm",
+                    "video/quicktime",
+                    "video/x-msvideo",       // .avi
+                    "video/x-ms-wmv",        // .wmv
+                    "video/x-flv",           // .flv
+                    "video/mpeg",            // .mpg, .mpeg
+                    "video/mp2t",            // .ts, .m2ts
+                    "video/3gpp",            // .3gp
+                    "video/3gpp2",           // .3g2
+                )
+                val selection = videoMimePrefixes
+                    .map { "${MediaStore.Video.Media.MIME_TYPE} LIKE '$it%'" }
+                    .joinToString(" OR ")
+                // Second guard: the file extension must be a real video one.
+                // MediaStore sometimes labels project files (next-env.d,
+                // next.config) as video/*; the extension test drops them.
+                val videoExtensions = setOf(
+                    "mp4", "mkv", "webm", "mov", "avi", "wmv", "flv",
+                    "mpg", "mpeg", "ts", "m2ts", "m4v", "3gp", "3g2",
+                )
+
                 contentResolver.query(
                     MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                     projection,
-                    null,
+                    selection,
                     null,
                     "${MediaStore.Video.Media.DATE_ADDED} DESC"
                 )?.use { cursor ->
@@ -1063,6 +1092,11 @@ class MainActivity : AudioServiceActivity() {
                     while (cursor.moveToNext()) {
                         val path = if (idxPath >= 0 && !cursor.isNull(idxPath))
                             cursor.getString(idxPath) else null
+
+                        if (path != null) {
+                            val ext = path.substringAfterLast('.', "").lowercase()
+                            if (ext !in videoExtensions) continue
+                        }
 
                         val row = HashMap<String, Any?>()
                         row["id"] = cursor.getLong(idxId)

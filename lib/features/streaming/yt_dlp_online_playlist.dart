@@ -116,6 +116,19 @@ OnlinePlaylist parseYtDlpPlaylist(
   final uploader =
       _asString(json['uploader']) ?? _asString(json['channel']) ?? '';
 
+  // Playlist-level thumbnail: yt-dlp may return a `thumbnail` URL or a
+  // `thumbnails` list at the top level.
+  final String? playlistThumbnail;
+  final direct = _asString(json['thumbnail']);
+  if (direct != null) {
+    playlistThumbnail = direct;
+  } else {
+    final thumbnails = json['thumbnails'];
+    playlistThumbnail = thumbnails is List
+        ? _bestThumbnailFromList(thumbnails)
+        : null;
+  }
+
   final tracks = <OnlineTrack>[];
   final rawEntries = json['entries'];
   if (rawEntries is List) {
@@ -151,6 +164,7 @@ OnlinePlaylist parseYtDlpPlaylist(
     title: title,
     uploader: uploader,
     sourceUrl: sourceUrl,
+    thumbnailUrl: playlistThumbnail,
     tracks: tracks,
   );
 }
@@ -162,6 +176,23 @@ String? _bestThumbnail(Map<String, dynamic> entry) {
   final thumbnails = entry['thumbnails'];
   if (thumbnails is! List) return null;
 
+  String? best;
+  var bestWidth = -1;
+  for (final raw in thumbnails) {
+    if (raw is! Map) continue;
+    final url = _asString(raw['url']);
+    if (url == null) continue;
+    final width = _asInt(raw['width']);
+    if (width >= bestWidth) {
+      best = url;
+      bestWidth = width;
+    }
+  }
+  return best;
+}
+
+/// Playlist-level thumbnail from a `thumbnails` list. Picks the widest entry.
+String? _bestThumbnailFromList(List<dynamic> thumbnails) {
   String? best;
   var bestWidth = -1;
   for (final raw in thumbnails) {

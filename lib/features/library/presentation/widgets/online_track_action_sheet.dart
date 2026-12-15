@@ -103,7 +103,10 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
 
     void close() => Navigator.of(sheetContext).maybePop();
 
-    Future<void> startDownload(DownloadMediaKind kind) async {
+    Future<void> startDownload(
+      DownloadMediaKind kind, [
+      DownloadQuality quality = DownloadQuality.best,
+    ]) async {
       close();
       try {
         // Mobile builds need one-time consent before the first download; ask
@@ -123,6 +126,7 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
             duration: duration,
             thumbnailUrl: thumbnailUrl,
             kind: kind,
+            quality: quality,
           ),
         );
         if (hostContext.mounted) {
@@ -137,6 +141,41 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
         if (hostContext.mounted) {
           _snack(hostContext, 'Could not queue the download.');
         }
+      }
+    }
+
+    /// Show a quality picker, then start the download with the chosen quality.
+    Future<void> pickQualityThenDownload(DownloadMediaKind kind) async {
+      close();
+      if (!hostContext.mounted) return;
+      final quality = await showDialog<DownloadQuality>(
+        context: hostContext,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(kind == DownloadMediaKind.video
+              ? 'Video quality'
+              : 'Audio quality'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: DownloadQuality.values.map((q) {
+              return ListTile(
+                title: Text(q.label),
+                trailing: q == DownloadQuality.best
+                    ? const Icon(Icons.check, size: 18)
+                    : null,
+                onTap: () => Navigator.of(dialogContext).pop(q),
+              );
+            }).toList(),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+      );
+      if (quality != null && hostContext.mounted) {
+        await startDownload(kind, quality);
       }
     }
 
@@ -225,14 +264,15 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
                   label: canDownloadVideo
                       ? 'Download audio'
                       : 'Download for offline',
-                  onTap: () => startDownload(DownloadMediaKind.audio),
+                  onTap: () => pickQualityThenDownload(DownloadMediaKind.audio),
                 ),
               if (canDownload && canDownloadVideo)
                 if (downloaded?.kind != DownloadMediaKind.video)
                   _Action(
                     icon: Icons.videocam_outlined,
                     label: 'Download video',
-                    onTap: () => startDownload(DownloadMediaKind.video),
+                    onTap: () => pickQualityThenDownload(
+                        DownloadMediaKind.video),
                   ),
             ],
             if (downloaded != null)

@@ -93,6 +93,25 @@ class PhoneMediaServer {
     return ServedFile(url: url, token: token, fileName: fileName);
   }
 
+  /// Serves raw [bytes] as an artwork file under the same token URL scheme.
+  /// Used for playlist/album cover art that the PC host will fetch over LAN.
+  /// [contentType] defaults to `image/jpeg`.
+  Future<ServedFile> serveArtwork(Uint8List bytes, {String? fileName, String contentType = 'image/jpeg'}) async {
+    await _ensureStarted();
+    final token = _mintToken();
+    final name = fileName ?? 'artwork_$token.jpg';
+    final url = Uri(
+      scheme: 'http',
+      host: _lanIp!,
+      port: _port!,
+      pathSegments: <String>['p', token, name],
+    );
+    _tokens[token] = _ServedEntry(bytes: bytes, fileName: name, contentType: contentType);
+    _tokenOrder.add(token);
+    _evictIfNeeded();
+    return ServedFile(url: url, token: token, fileName: name);
+  }
+
   /// Stops the server and clears all tokens.
   Future<void> stop() async {
     await _server?.close(force: true);
@@ -248,7 +267,25 @@ class PhoneMediaServer {
       return;
     }
 
-    final file = entry.file;
+    final contentType = entry.contentType ?? _contentTypeForPath(entry.fileName);
+
+    response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+    response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+    response.headers.set(HttpHeaders.contentTypeHeader, contentType);
+
+    // Artwork entries are served in full (small, no Range needed).
+    if (entry.isArtwork) {
+      final body = entry.bytes!;
+      response.statusCode = HttpStatus.ok;
+      response.contentLength = body.length;
+      if (method == 'GET') {
+        response.add(body);
+      }
+      await response.close();
+      return;
+    }
+
+    final file = entry.file!;
     if (!await file.exists()) {
       response
         ..statusCode = HttpStatus.notFound
@@ -258,11 +295,6 @@ class PhoneMediaServer {
 
     final fileStat = await file.stat();
     final size = fileStat.size;
-    final contentType = _contentTypeForPath(entry.fileName);
-
-    response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
-    response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
-    response.headers.set(HttpHeaders.contentTypeHeader, contentType);
 
     final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
     ({int start, int endExclusive})? range;
@@ -407,10 +439,23 @@ class PhoneMediaServer {
 }
 
 class _ServedEntry {
-  _ServedEntry({required this.file, required this.fileName});
+  _ServedEntry({
+    this.file,
+    this.bytes,
+    required this.fileName,
+    this.contentType,
+  });
 
-  final File file;
+  /// For `serveFile`: the local file to stream.
+  final File? file;
+
+  /// For `serveArtwork`: raw image bytes to serve.
+  final Uint8List? bytes;
+
   final String fileName;
+  final String? contentType;
+
+  bool get isArtwork => file == null && bytes != null;
 }
 
 /// Thrown when a Range header is malformed or unsatisfiable.

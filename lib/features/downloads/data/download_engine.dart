@@ -35,13 +35,27 @@ List<String> buildDownloadArguments({
   required String outputTemplate,
   List<String> jsArgs = const <String>[],
   DownloadMediaKind kind = DownloadMediaKind.audio,
+  DownloadQuality quality = DownloadQuality.best,
   bool hasFfmpeg = false,
 }) {
-  final format = kind == DownloadMediaKind.video
-      ? hasFfmpeg
-            ? 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best'
-            : 'best[ext=mp4]/best'
-      : 'bestaudio[ext=m4a]/bestaudio/best';
+  final maxHeight = quality.maxHeight;
+  final audioFmt = 'bestaudio[ext=m4a]/bestaudio/best';
+  final String format;
+  if (kind == DownloadMediaKind.video) {
+    // Prefer a single progressive MP4 when ffmpeg is absent; otherwise merge
+    // best video (height-capped by quality) with best m4a audio into MP4.
+    final videoSource = maxHeight == null
+        ? 'bestvideo[ext=mp4]'
+        : 'bestvideo[height<=$maxHeight][ext=mp4]';
+    final fallback = maxHeight == null
+        ? 'best[ext=mp4]'
+        : 'best[height<=$maxHeight][ext=mp4]';
+    format = hasFfmpeg
+        ? '$videoSource+bestaudio[ext=m4a]/$fallback/best'
+        : '$fallback/best';
+  } else {
+    format = audioFmt;
+  }
   return [
     '--no-playlist',
     '--no-warnings',
@@ -329,6 +343,7 @@ class DownloadEngine {
           outputTemplate: p.join(repository.directory.path, '$videoId.%(ext)s'),
           jsArgs: _jsArgs(),
           kind: request.kind,
+          quality: request.quality,
           hasFfmpeg: hasFfmpeg,
         ),
       );

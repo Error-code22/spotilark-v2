@@ -320,18 +320,22 @@ class _MainHeadView extends StatelessWidget {
           if (showBrand) ...[
             Icon(Icons.library_music, color: accent, size: 28),
             const SizedBox(width: 8),
-            // Flexible: the wordmark must yield before the action buttons do —
-            // at ~393dp (a real phone) with the Playlists `+` the head Row
-            // overflowed by 46px in tests (Ahem renders 9 glyphs × titleLarge).
-            Flexible(
-              child: Text(
-                'Spotilark',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-              ),
+            // Brand must never shrink/ellipsize: fixed-width row child with
+            // softWrap=false so it takes its natural width. Trailing actions
+            // are wrapped in Flexible so they yield first on narrow screens.
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Spotilark',
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.clip,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ],
             ),
           ],
           const Spacer(),

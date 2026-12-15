@@ -164,6 +164,16 @@ class FakeVideoEngine implements VideoEngine {
     clearExternalAudioCalls.add(clearExternalAudioCalls.length + 1);
   }
 
+  /// Matches the real engine: completes when duration > zero, else proceeds
+  /// immediately (never blocks tests). Completes synchronously so tests can
+  // assert on external-audio calls right after pump.
+  @override
+  Future<void> waitForReady({Duration timeout = const Duration(seconds: 10)}) async {
+    if (duration > Duration.zero) return;
+    // Complete on the next microtask without scheduling a timer.
+    await Future<void>.microtask(() {});
+  }
+
   @override
   void dispose() {
     disposed = true;

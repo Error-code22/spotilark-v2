@@ -249,25 +249,35 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     setState(() => _importing = true);
     try {
       OnlinePlaylist playlist;
+      String? spotifyThumbnailUrl;
       if (spotifyUrl != null) {
         // Extract Spotify tracks and match each to YouTube for playback.
         // Desktop uses yt-dlp; mobile scrapes the public playlist page.
         List<SpotifyTrack> spotifyTracks;
+        String playlistTitle = 'Spotify playlist';
         if (_isDesktop) {
           final importer = ref.read(spotifyPlaylistImporterProvider);
           spotifyTracks = await importer.importTracks(spotifyUrl);
+          // yt-dlp returns the playlist title in the JSON; we could parse it
+          // but for now keep the fallback since the desktop path doesn't
+          // expose it through the importer interface.
         } else {
           final imported = await importSpotifyPlaylistFromUrl(spotifyUrl);
           spotifyTracks = imported.tracks;
+          spotifyThumbnailUrl = imported.thumbnailUrl;
+          if (imported.title.trim().isNotEmpty) {
+            playlistTitle = imported.title.trim();
+          }
         }
         final onlineTracks = await matchSpotifyTracksToYouTube(
           ref,
           spotifyTracks,
         );
         playlist = OnlinePlaylist(
-          title: 'Spotify playlist',
+          title: playlistTitle,
           sourceUrl: spotifyUrl,
           tracks: onlineTracks,
+          thumbnailUrl: spotifyThumbnailUrl,
         );
       } else {
         final importer = ref.read(onlinePlaylistImporterProvider);

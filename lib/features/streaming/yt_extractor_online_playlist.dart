@@ -70,10 +70,26 @@ class YtExtractorPlaylistImporter implements OnlinePlaylistImporter {
         );
       }
 
+      // Playlist-level thumbnail: best-effort. NewPipe's playlist result may
+      // expose a thumbnail URL; fall back to the first track's thumbnail.
+      String? playlistThumbnail;
+      try {
+        final thumbUrl = (first as dynamic).thumbnailUrl;
+        if (thumbUrl is String && thumbUrl.isNotEmpty) {
+          playlistThumbnail = thumbUrl;
+        }
+      } catch (_) {
+        playlistThumbnail = null;
+      }
+      if (playlistThumbnail == null && tracks.isNotEmpty) {
+        playlistThumbnail = tracks.first.thumbnailUrl;
+      }
+
       return OnlinePlaylist(
         title: first.name.trim().isEmpty ? 'YouTube playlist' : first.name,
         uploader: first.uploaderName.trim(),
         sourceUrl: sourceUrl,
+        thumbnailUrl: playlistThumbnail,
         tracks: tracks,
       );
     } on yt.YtExtractorException catch (error) {

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../equalizer/data/eq_controller.dart';
 import '../../../equalizer/data/equalizer_channel.dart';
+import 'dismiss_on_escape.dart';
 
 /// The equalizer page — Lark's `MotionEqFragment` / `eq_root_container`
 /// (Screen-Spec §6.3, dump `11_player_eq`). Slides in like the other two
@@ -65,51 +66,59 @@ class _EqPanelState extends ConsumerState<EqPanel> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
-      child: Column(
-        children: [
-          // ── drag handle (tap or drag down to close) ─────────────────────
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onDismiss,
-            onVerticalDragEnd: (d) {
-              if (d.velocity.pixelsPerSecond.dy >= 0) widget.onDismiss();
-            },
-            child: Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 4),
-              child: Container(
-                width: 32,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(2),
+      child: DismissOnEscape(
+        onDismiss: widget.onDismiss,
+        child: Column(
+          children: [
+            // ── drag handle (tap or drag down to close) ─────────────────────
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onDismiss,
+              onVerticalDragEnd: (d) {
+                if (d.velocity.pixelsPerSecond.dy >= 0) widget.onDismiss();
+              },
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Container(
+                  width: 32,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
             ),
-          ),
 
-          // ── header: #eq_title + #equalizer_button (master switch) ───────
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Row(
-              children: [
-                Text('Equalizer', style: theme.textTheme.titleMedium),
-                const Spacer(),
-                if (info != null)
-                  Switch(
-                    key: const ValueKey('eq-master'),
-                    value: info.enabled,
-                    onChanged: info.supported
-                        ? (v) =>
-                            ref.read(eqControllerProvider.notifier).setEnabled(v)
-                        : null,
+            // ── header: #eq_title + #equalizer_button (master switch) ───────
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Row(
+                children: [
+                  Text('Equalizer', style: theme.textTheme.titleMedium),
+                  const Spacer(),
+                  if (info != null)
+                    Switch(
+                      key: const ValueKey('eq-master'),
+                      value: info.enabled,
+                      onChanged: info.supported
+                          ? (v) =>
+                              ref.read(eqControllerProvider.notifier).setEnabled(v)
+                          : null,
+                    ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close, size: 20),
+                    onPressed: widget.onDismiss,
                   ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const Divider(height: 1),
+            const Divider(height: 1),
 
-          Expanded(child: _buildBody(theme, eqAsync, info)),
-        ],
+            Expanded(child: _buildBody(theme, eqAsync, info)),
+          ],
+        ),
       ),
     );
   }

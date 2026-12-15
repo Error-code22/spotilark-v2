@@ -1668,6 +1668,14 @@ class AppDatabase extends _$AppDatabase {
     return customSelect(
       'SELECT p.id AS id, p.name AS name, p.created_at_ms AS created_at_ms, '
       'p.cover_path AS cover_path, p.source_url AS source_url, '
+      '(SELECT pe.thumbnail_url FROM playlist_entries pe '
+      ' WHERE pe.playlist_id = p.id ORDER BY pe.position ASC, pe.id ASC LIMIT 1) '
+      'AS first_thumbnail_url, '
+      '(SELECT t.album_id FROM playlist_entries pe '
+      ' JOIN tracks t ON t.id = pe.track_id '
+      ' WHERE pe.playlist_id = p.id AND pe.track_id IS NOT NULL '
+      ' ORDER BY pe.position ASC, pe.id ASC LIMIT 1) '
+      'AS first_album_id, '
       'COALESCE(SUM(CASE WHEN pe.id IS NULL THEN 0 '
       'WHEN pe.track_id IS NULL OR (t.is_deleted = 0 AND t.is_user_hidden = 0) '
       'THEN 1 ELSE 0 END), 0) AS cnt '
@@ -1687,6 +1695,8 @@ class AppDatabase extends _$AppDatabase {
         count: row.read<int>('cnt'),
         coverPath: row.readNullable<String>('cover_path'),
         sourceUrl: row.readNullable<String>('source_url'),
+        firstThumbnailUrl: row.readNullable<String>('first_thumbnail_url'),
+        firstAlbumId: row.readNullable<int>('first_album_id'),
       );
 
   /// One playlist's unified local/online rows in display order — the detail
@@ -2147,6 +2157,8 @@ class PlaylistWithCount {
     required this.count,
     this.coverPath,
     this.sourceUrl,
+    this.firstThumbnailUrl,
+    this.firstAlbumId,
   });
 
   final int id;
@@ -2159,6 +2171,14 @@ class PlaylistWithCount {
 
   /// YouTube playlist this was imported from, or null for a hand-built list.
   final String? sourceUrl;
+
+  /// First entry's thumbnail URL (online entries) — fallback cover when
+  /// [coverPath] is absent.
+  final String? firstThumbnailUrl;
+
+  /// First entry's local track albumId — fallback cover for local playlists
+  /// when [coverPath] and [firstThumbnailUrl] are absent.
+  final int? firstAlbumId;
 }
 
 /// One unified playlist row. Local entries carry the joined [track] (null

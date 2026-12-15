@@ -2,13 +2,20 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/platform/system_providers.dart';
+import '../../../core/router/app_router.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
+import '../../connect/presentation/connect_now_playing_status.dart';
 import '../../library/data/library_providers.dart';
 import '../../playback/data/playback_providers.dart';
 import '../../library/presentation/widgets/album_art.dart';
 import '../../library/presentation/widgets/cover_color.dart';
+import '../../onboarding/data/onboarding_providers.dart';
+import '../../video/presentation/video_player_screen.dart';
 import 'widgets/eq_panel.dart';
 import 'widgets/detail_lyrics.dart';
 import 'widgets/full_controls.dart';
@@ -103,6 +110,25 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
   /// are mutually exclusive (Lark's detail state hosts ONE sub-page).
   late final AnimationController _eq;
 
+  /// Focus node for shell-level Escape handling (panels are in an overlay, so
+  /// key events are caught here and dismiss whatever panel is open).
+  final FocusNode _keyNode = FocusNode(debugLabel: 'shell escape');
+
+  /// Track sheet slide (0 = closed, 1 = open). Mutualy exclusive with other
+  /// sub-pages — opening it closes lyrics/queue/eq.
+  late final AnimationController _trackSheet;
+
+  bool get _trackSheetOpen => _trackSheet.value > 0.5;
+
+  /// When non-null, the current item is a YouTube-sourced track and this is
+  /// its video id — the "Back to video" button is shown.
+  String? _videoIdForCurrent(MediaItem? item) {
+    if (item == null) return null;
+    final extra = item.extras?['videoId'];
+    if (extra is String && extra.isNotEmpty) return extra;
+    return null;
+  }
+
   /// Lark's expand curve — the overshoot spring (y peak 1.25).
   static const _expandCurve = Cubic(0.56, 1.25, 0.6, 1);
 
@@ -123,6 +149,10 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
         ? (_eq.value > _lyrics.value ? _eq.value : _lyrics.value)
         : (_eq.value > v ? _eq.value : v);
   }
+
+  /// True when any sub-page (lyrics/queue/eq/track sheet) is open.
+  bool get _anyPanelOpen =>
+      _lyricsOpen || _eqOpen || _queueOpen || _trackSheetOpen;
 
   @override
   void initState() {
@@ -150,6 +180,11 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
       duration: const Duration(milliseconds: 400),
       reverseDuration: const Duration(milliseconds: 400),
     );
+    _trackSheet = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 400),
+      reverseDuration: const Duration(milliseconds: 400),
+    );
     // Back is intercepted at the BINDING level: this shell lives above the
     // Navigator (MaterialApp.builder), outside every route — and PopScope
     // registers via ModalRoute.of(context), which is null up here, making a
@@ -164,10 +199,12 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _keyNode.dispose();
     _t.dispose();
     _queue.dispose();
     _lyrics.dispose();
     _eq.dispose();
+    _trackSheet.dispose();
     super.dispose();
   }
 
@@ -214,6 +251,10 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
   /// the full player is open (the shell sits above the Navigator, so its
   /// observer never sees a back press the root route already claimed).
   bool _handleBack() {
+    if (_trackSheetOpen) {
+      _trackSheet.reverse();
+      return true;
+    }
     if (_lyricsOpen) {
       _lyrics.reverse();
       return true;
@@ -304,6 +345,44 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
       _lyrics.reverse();
       _eq.forward();
     }
+  }
+
+  /// Open/close the track sheet (ellipsis menu). Mutually exclusive with
+  /// lyrics/queue/eq panels.
+  void _toggleTrackSheet() {
+    if (_trackSheetOpen) {
+      _trackSheet.reverse();
+    } else {
+      _queue.reverse();
+      _lyrics.reverse();
+      _eq.reverse();
+      _trackSheet.forward();
+    }
+  }
+
+  /// Push the YouTube video route for the current track's videoId, collapsing
+  /// the shell first so the video goes fullscreen.
+  Future<void> _goBackToVideo() async {
+    final mediaItem = ref.read(mediaItemProvider).value;
+    final videoId = _videoIdForCurrent(mediaItem);
+    if (videoId == null || videoId.isEmpty || mediaItem == null) return;
+    _setExpanded(false);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    if (!mounted) return;
+    final navigator = ref.read(appRouterProvider).routerDelegate.navigatorKey.currentState;
+    if (navigator == null) return;
+    navigator.push(
+      MaterialPageRoute(
+        builder: (_) => VideoPlayerScreen(
+          args: VideoArgs(
+            videos: const [],
+            initialIndex: 0,
+            onlineVideoId: videoId,
+            localTitle: mediaItem.title,
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _togglePlayPause() async {
@@ -420,7 +499,24 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     // wraps the whole thing, Overlay included.
     return Material(
       type: MaterialType.transparency,
-      child: Overlay(
+      child: KeyboardListener(
+        focusNode: _keyNode,
+        autofocus: true,
+        onKeyEvent: (KeyEvent event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape) {
+            if (_trackSheetOpen) {
+              _trackSheet.reverse();
+            } else if (_lyricsOpen) {
+              _lyrics.reverse();
+            } else if (_queueOpen) {
+              _queue.reverse();
+            } else if (_eqOpen) {
+              _eq.reverse();
+            }
+          }
+        },
+        child: Overlay(
         initialEntries: [
           OverlayEntry(
             builder: (context) => Consumer(
@@ -429,8 +525,9 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
           ),
         ],
       ),
-    );
-  }
+    ),
+  );
+}
 
   /// The player subtree — the former [build] body. Runs inside the overlay
   /// entry's Consumer so every `ref.watch`/`MediaQuery.of` registers with a
@@ -452,13 +549,23 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
     // from the URL, where `extra` does not exist (e.g. /video loses VideoArgs),
     // and the remounted screen hides the shell again — an endless remount
     // loop. The child stays mounted; only the player chrome is skipped below.
-    final hidden = ref.watch(shellHiddenProvider);
+    final shellHidden = ref.watch(shellHiddenProvider);
+    final onboardingSeen = ref.watch(onboardingSeenProvider);
+    final routeLocation = ref.watch(routeLocationProvider);
+    // Hide the mini pill on fullscreen experiences (video), while first-run
+    // onboarding covers the library, and on settings/utility routes. Shown on
+    // home/library/playlist/content routes.
+    final hidden =
+        shellHidden ||
+        !onboardingSeen ||
+        shouldHidePlayerShellForLocation(routeLocation);
     final mediaItem = ref.watch(mediaItemProvider).value;
     final isPlaying = ref.watch(isPlayingProvider);
     final playMode = ref.watch(playModeProvider);
     final speed = ref.watch(playbackSpeedProvider);
     final currentTrack = ref.watch(currentTrackProvider).value;
     final wallpaper = ref.watch(playerWallpaperProvider);
+    final connectStatus = ref.watch(connectNowPlayingStatusProvider);
     // Cover color for the full-player backdrop. The shell only sees the
     // MediaItem; albumId rides on its extras (see _toMediaItem).
     final rawAlbumId = mediaItem?.extras?['albumId'];
@@ -559,7 +666,9 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
           40,
           40,
         );
-        final detailWaveTop = detailArtistRect.bottom + 10;
+        // Extra headroom under the artist so the waveform doesn't look
+        // congested against the title block (user-requested spacing).
+        final detailWaveTop = detailArtistRect.bottom + 24;
         final detailControlsTop = detailWaveTop + 76 + 4;
         // Leave at least 24 dp for the preview on very short phones (the
         // cover is already height-capped, but 480 dp-tall windows still run
@@ -585,6 +694,11 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
         //
         // The scope lets the root route defer predictive back while anything
         // here can close, so Android never finishes the activity instead.
+        // Wide/desktop detection (portrait only): use 600dp breakpoint to add
+        // a constrained lyric preview below the transport row without moving
+        // any morph targets (detailCover/Title/Artist rects are unchanged).
+        final isWidePortrait = !landscape && screen.width >= 600;
+
         return PlayerShellBackScope(
           canGoBack: _lyricsOpen || _eqOpen || _queueOpen || _expanded,
           onBack: _handleBack,
@@ -688,6 +802,62 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                   ),
                 ),
 
+                // ── Connect status chip (full player only) ──────────────────
+                if (connectStatus != null && t > 0.5)
+                  Positioned(
+                    left: 24,
+                    right: 24,
+                    top: detailCover.bottom + 12,
+                    child: RepaintBoundary(
+                      child: IgnorePointer(
+                        ignoring: t < 0.5 || pc > 0.05,
+                        child: Opacity(
+                          opacity: detailChromeOpacity,
+                          child: _ConnectStatusChip(
+                            kind: connectStatus.kind,
+                            hostName: connectStatus.hostName,
+                          ),
+                        ),
+                      ),
+                    ),
+                ),
+
+                // ── Back to video / more actions (full player only) ─────────
+                if (t > 0.5)
+                  Positioned(
+                    right: 12,
+                    top: detailCover.bottom + 12,
+                    child: RepaintBoundary(
+                      child: IgnorePointer(
+                        ignoring: t < 0.5 || pc > 0.05,
+                        child: Opacity(
+                          opacity: detailChromeOpacity,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              if (_videoIdForCurrent(mediaItem) != null)
+                                IconButton(
+                                  key: const ValueKey('back-to-video'),
+                                  tooltip: 'Back to video',
+                                  onPressed: _goBackToVideo,
+                                  icon: const Icon(Icons.videocam),
+                                  color: Theme.of(context).colorScheme.onSurface,
+                                ),
+                              IconButton(
+                                key: const ValueKey('track-more'),
+                                tooltip: 'Track actions',
+                                onPressed: _toggleTrackSheet,
+                                icon: const Icon(Icons.more_vert),
+                                color: Theme.of(context).colorScheme.onSurface,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ),
+
                 // ── detail chrome (late, fades in 0.35→0.75) ────────────────
                 // Order top→bottom: waveform under the artist, transport
                 // under the waveform (heart moved to the end of the title),
@@ -785,6 +955,28 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                     ),
                   ),
                 ),
+                // Wide portrait: add a constrained, top-aligned lyric preview
+                // below the transport row so the tall empty area shows something
+                // useful. Does not affect morph geometry (detailCover/Title/Artist
+                // rects unchanged) or phone portrait layout (guarded by isWidePortrait).
+                if (isWidePortrait)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: detailLyricsTop,
+                    child: IgnorePointer(
+                      ignoring: t < 0.5 || pc > 0.05,
+                      child: Opacity(
+                        opacity: detailChromeOpacity,
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 600),
+                            child: DetailLyrics(itemId: mediaItem.id),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 // Lyrics fill the space between the transport and the bottom
                 // strip; the tab still opens the full page for offset/editing.
                 Positioned(
@@ -803,6 +995,32 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                       ),
                     ),
                   ),
+                ),
+
+                // ── track sheet panel (ellipsis menu) ───────────────────────
+                // Slides up from the bottom when the ⋮ menu is opened. Mutualy
+                // exclusive with lyrics/queue/eq panels.
+                if (t > 0.5)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: screen.height * (1.0 - 0.72 * _trackSheet.value.clamp(0.0, 1.0)),
+                    bottom: bottomInset,
+                    child: RepaintBoundary(
+                      child: IgnorePointer(
+                        ignoring: _trackSheet.value < 0.05,
+                        child: Opacity(
+                          opacity: _trackSheet.value.clamp(0.0, 1.0),
+                          child: _TrackSheetPanel(
+                            item: mediaItem,
+                            onClose: () => _trackSheet.reverse(),
+                            onBackToVideo: _videoIdForCurrent(mediaItem) != null
+                                ? _goBackToVideo
+                                : null,
+                          ),
+                        ),
+                      ),
+                    ),
                 ),
 
                 // ── bottom tab strip (dump `10_player_detail`, y≈95.9%h): ──
@@ -1432,6 +1650,17 @@ class _LandscapePlayer extends StatelessWidget {
                         ),
                       ],
                     ),
+                    // Fill the tall empty area under the controls with the
+                    // lyric preview (same source as the phone portrait layout).
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 640),
+                          child: DetailLyrics(itemId: item.id),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1439,6 +1668,56 @@ class _LandscapePlayer extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Connect status chip shown in the full player when a PC session is active.
+class _ConnectStatusChip extends StatelessWidget {
+  const _ConnectStatusChip({
+    required this.kind,
+    this.hostName,
+  });
+
+  final ConnectNowPlayingKind kind;
+  final String? hostName;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final playingOnPc = kind == ConnectNowPlayingKind.playingOnPc;
+    final label = playingOnPc
+        ? 'Playing on PC${hostName != null && hostName!.isNotEmpty ? ' · $hostName' : ''}'
+        : 'Connected to PC${hostName != null && hostName!.isNotEmpty ? ' · $hostName' : ''}';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: cs.onSurface.withValues(alpha: 0.15),
+          width: 1,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            playingOnPc ? Icons.computer : Icons.laptop,
+            size: 16,
+            color: cs.onSurface.withValues(alpha: 0.7),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: Theme.of(context)
+                .textTheme
+                .labelSmall
+                ?.copyWith(color: cs.onSurface.withValues(alpha: 0.8)),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1455,6 +1734,237 @@ class _StripButton extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Padding(padding: const EdgeInsets.all(8), child: child),
+    );
+  }
+}
+
+/// Track sheet opened from the full player's ⋮ menu. Shows the current track's
+/// header plus actions adapted to Spotilark's capabilities (local vs online).
+class _TrackSheetPanel extends ConsumerWidget {
+  const _TrackSheetPanel({
+    required this.item,
+    required this.onClose,
+    this.onBackToVideo,
+  });
+
+  final MediaItem? item;
+  final VoidCallback onClose;
+  final VoidCallback? onBackToVideo;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final palette = theme.extension<SpotilarkPalette>();
+    final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
+    final videoId = item?.extras?['videoId'];
+    final isOnline = videoId is String && videoId.isNotEmpty;
+    final rawAlbumId = item?.extras?['albumId'];
+    final albumId = rawAlbumId is int ? rawAlbumId : null;
+    final rawArtUrl = item?.extras?['artUrl'];
+    final artUrl = rawArtUrl is String && rawArtUrl.isNotEmpty
+        ? rawArtUrl
+        : item?.artUri?.toString();
+
+    final trackArtist = item?.artist;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Drag handle
+        Container(
+          width: 40,
+          height: 4,
+          margin: const EdgeInsets.only(top: 10, bottom: 8),
+          decoration: BoxDecoration(
+            color: cs.onSurface.withValues(alpha: 0.2),
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        // Header
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: AlbumArt(
+                  albumId: albumId,
+                  imageUrl: artUrl,
+                  size: 56,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      item?.title ?? 'Unknown',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (trackArtist != null && trackArtist.isNotEmpty)
+                      Text(
+                        trackArtist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: cs.onSurface.withValues(alpha: 0.6),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: onClose,
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        // Actions
+        ..._buildActions(context, ref, theme, accent, isOnline, onClose),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+
+  List<Widget> _buildActions(
+    BuildContext context,
+    WidgetRef ref,
+    ThemeData theme,
+    Color accent,
+    bool isOnline,
+    VoidCallback onClose,
+  ) {
+    final actions = <Widget>[];
+
+    if (onBackToVideo != null) {
+      actions.add(_SheetAction(
+        icon: Icons.videocam,
+        label: 'Back to video',
+        onTap: () {
+          onClose();
+          onBackToVideo!();
+        },
+      ));
+    }
+
+    actions.add(_SheetAction(
+      icon: Icons.playlist_add,
+      label: 'Add to playlist',
+      onTap: () {
+        onClose();
+        // Add to playlist - minimal implementation
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Add to playlist coming soon')),
+        );
+      },
+    ));
+
+    actions.add(_SheetAction(
+      icon: Icons.share,
+      label: 'Share',
+      onTap: () async {
+        onClose();
+        if (item != null) {
+          await ref.read(fileChannelProvider).shareText(
+            subject: item!.title,
+            text: '${item!.title} ${item!.artist != null ? '– ${item!.artist}' : ''}',
+          );
+        }
+      },
+    ));
+
+    actions.add(_SheetAction(
+      icon: Icons.speed,
+      label: 'Playback speed',
+      onTap: () {
+        onClose();
+        _cycleSpeed(context, ref, ref.read(playbackSpeedProvider));
+      },
+    ));
+
+    actions.add(_SheetAction(
+      icon: Icons.timer,
+      label: 'Sleep timer',
+      onTap: () {
+        onClose();
+        // Sleep timer - minimal
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Sleep timer coming soon')),
+        );
+      },
+    ));
+
+    actions.add(_SheetAction(
+      icon: Icons.battery_saver,
+      label: 'Power saving mode',
+      onTap: () {
+        onClose();
+        // Power saving mode - minimal
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Power saving mode coming soon')),
+        );
+      },
+    ));
+
+    if (!isOnline) {
+      actions.add(_SheetAction(
+        icon: Icons.visibility_off,
+        label: 'Hide from library',
+        onTap: () {
+          onClose();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Hide coming soon')),
+          );
+        },
+        color: theme.colorScheme.error,
+      ));
+      actions.add(_SheetAction(
+        icon: Icons.delete,
+        label: 'Delete',
+        onTap: () {
+          onClose();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Delete coming soon')),
+          );
+        },
+        color: theme.colorScheme.error,
+      ));
+    }
+
+    return actions;
+  }
+}
+
+class _SheetAction extends StatelessWidget {
+  const _SheetAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final actionColor = color ?? cs.onSurface;
+    return ListTile(
+      leading: Icon(icon, color: actionColor, size: 22),
+      title: Text(label, style: TextStyle(color: actionColor)),
+      onTap: onTap,
     );
   }
 }
@@ -1681,15 +2191,18 @@ class _MorphLayer extends StatelessWidget {
     );
   }
 
-  /// Returns a matrix that maps [src] onto [dst] with a uniform scale.
-  /// Includes translation and uniform scale (no rotation/shear).
+  /// Maps child-local coordinates (relative to [src]'s top-left) to [dst].
+  /// [Positioned.fromRect] positions the child at [src]'s offset in the parent,
+  /// so this transform only needs to scale about the child's top-left and
+  /// translate by the dst−src offset — no double‑counting of the src offset.
+  /// Identity when src is empty or has zero width.
   static Matrix4 _rectMap(Rect src, Rect dst) {
     if (src.isEmpty || dst.isEmpty || src.width <= 0) {
       return Matrix4.identity();
     }
     final scale = dst.width / src.width;
-    final dx = dst.left - src.left * scale;
-    final dy = dst.top - src.top * scale;
+    final dx = dst.left - src.left;
+    final dy = dst.top - src.top;
     // Manual matrix construction to avoid deprecated translate/scale and
     // Vector3 import issues. Column-major: [0,4,8,12] = [x,y,z,w] axes.
     final m = Matrix4.identity();
@@ -1731,5 +2244,23 @@ Duration _effectiveDuration(WidgetRef ref, MediaItem? item) {
   final live = ref.watch(playbackDurationProvider).value;
   if (live != null && live > Duration.zero) return live;
   return item?.duration ?? Duration.zero;
+}
+
+/// Whether the player shell should hide its mini-player pill on the route at
+/// [location].
+///
+/// Returns `true` for settings/utility pages (settings and all of its nested
+/// sub-routes, Identify, and the playlist "add songs" page) and `false`
+/// (pill shown) for home/library/playlist/content routes, including when the
+/// location is empty or unknown.
+bool shouldHidePlayerShellForLocation(String location) {
+  if (location.isEmpty) return false;
+
+  final path = Uri.tryParse(location)?.path ?? location;
+  if (path == '/settings' || path.startsWith('/settings/')) return true;
+  if (path == '/identify') return true;
+  if (path == '/playlist/add') return true;
+  if (path.startsWith('/playlist/') && path.endsWith('/add')) return true;
+  return false;
 }
 

@@ -25,6 +25,7 @@ import '../data/connect_providers.dart';
 import '../data/connect_relay.dart';
 import '../data/connect_store.dart';
 import '../data/connect_transport.dart';
+import '../../playback/data/playback_providers.dart';
 import 'connect_models.dart';
 import 'connect_protocol.dart';
 import 'connect_qr.dart';
@@ -52,6 +53,7 @@ class ConnectClientState {
     this.hostName,
     this.capabilities = const <String>[],
     this.playback = ConnectPlaybackSnapshot.idle,
+    this.handoffStatus = ConnectHandoffStatus.idle,
     this.attemptsRemaining = connectMaxPairingAttempts,
     this.pairingCodeTtlSeconds = 300,
     this.targetHost,
@@ -65,6 +67,7 @@ class ConnectClientState {
 
   final ConnectClientStatus status;
   final String? error;
+  final ConnectHandoffStatus handoffStatus;
 
   /// The saved pairing (token + last known address), when there is one.
   final ConnectClientPairing? pairing;
@@ -170,6 +173,8 @@ class ConnectClientState {
     String? hostName,
     List<String>? capabilities,
     ConnectPlaybackSnapshot? playback,
+    ConnectHandoffStatus? handoffStatus,
+    bool clearHandoff = false,
     int? attemptsRemaining,
     int? pairingCodeTtlSeconds,
     String? targetHost,
@@ -190,6 +195,9 @@ class ConnectClientState {
       hostName: hostName ?? this.hostName,
       capabilities: capabilities ?? this.capabilities,
       playback: playback ?? this.playback,
+      handoffStatus: clearHandoff
+          ? ConnectHandoffStatus.idle
+          : handoffStatus ?? this.handoffStatus,
       attemptsRemaining: attemptsRemaining ?? this.attemptsRemaining,
       pairingCodeTtlSeconds:
           pairingCodeTtlSeconds ?? this.pairingCodeTtlSeconds,
@@ -225,6 +233,8 @@ class ConnectClientController extends Notifier<ConnectClientState> {
   int _lastStateSeq = -1;
   int _requestCounter = 0;
   int _connectionGeneration = 0;
+  Timer? _handoffTimer;
+  String? _pendingHandoffTitle;
 
   /// PC id the QR/reconnect promised. A welcome from anyone else is rejected
   /// instead of saving a pairing for the wrong machine.
@@ -521,6 +531,7 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     _resetRemoteAttempt();
     _stashedQr = null;
     _pendingCode = null;
+    _clearHandoff();
     state = state.copyWith(
       status: ConnectClientStatus.idle,
       clearError: true,
@@ -540,6 +551,7 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     _resetRemoteAttempt();
     _stashedQr = null;
     _pendingCode = null;
+    _clearHandoff();
 
     final saved =
         state.pairing ??
@@ -627,6 +639,13 @@ class ConnectClientController extends Notifier<ConnectClientState> {
           thumbnailUrl: thumbnailUrl,
         ).toJson(),
       );
+      // Mark an online handoff as pending: the host's next state snapshot
+      // that shows this video playing flips the now-playing chip to
+      // "Playing on PC" and stops the phone's local playback.
+      _beginHandoff(
+        mediaId: videoId,
+        title: title,
+      );
       return true;
     } catch (_) {
       return false;
@@ -653,6 +672,13 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     try {
       transport.send(
         ConnectPlayTrack(trackRef: trackRef, quality: quality).toJson(),
+      );
+      // Mark a local-file handoff as pending: the host's next state snapshot
+      // that shows this media playing flips the now-playing chip to
+      // "Playing on PC" and stops the phone's local playback.
+      _beginHandoff(
+        mediaId: trackRef['id'] as String?,
+        title: trackRef['title'] as String?,
       );
       return true;
     } catch (_) {
@@ -1766,7 +1792,60 @@ class ConnectClientController extends Notifier<ConnectClientState> {
     if (!state.isConnected) return;
     if (message.stateSeq <= _lastStateSeq) return;
     _lastStateSeq = message.stateSeq;
+
+    // Confirm a pending handoff: host is now playing the media we sent it.
+    if (_considerHandoff(message.playback)) {
+      state = state.copyWith(playback: message.playback);
+      return;
+    }
     state = state.copyWith(playback: message.playback);
+  }
+
+  /// Marks a phone-initiated handoff as pending. The host's next `state`
+  /// snapshot that shows matching media playing confirms it: the now-playing
+  /// chip flips to "Playing on PC" and the phone's local playback stops.
+  void _beginHandoff({String? mediaId, String? title}) {
+    _handoffTimer?.cancel();
+    _pendingHandoffTitle = title;
+    state = state.copyWith(handoffStatus: ConnectHandoffStatus.idle);
+    // Wait up to 8s for the host to confirm. If it never does, fall back to
+    // plain "Connected to PC".
+    _handoffTimer = Timer(const Duration(seconds: 8), () {
+      if (state.handoffStatus == ConnectHandoffStatus.idle) {
+        state = state.copyWith(clearHandoff: true);
+      }
+    });
+  }
+
+  /// Called when a fresh `ConnectState` arrives from the host. If a handoff is
+  /// pending and the snapshot shows the handed-off media playing, confirm it
+  /// and stop the phone's local playback.
+  bool _considerHandoff(ConnectPlaybackSnapshot playback) {
+    if (!playback.playing || !playback.hasMedia) return false;
+    if (state.handoffStatus != ConnectHandoffStatus.idle) return false;
+    final pending = _pendingHandoffTitle;
+    final matches = playback.title != null &&
+        pending != null &&
+        playback.title?.toLowerCase() == pending.toLowerCase();
+    if (!matches) return false;
+    _handoffTimer?.cancel();
+    state = state.copyWith(
+      handoffStatus: ConnectHandoffStatus.playingOnPc,
+      playback: playback,
+    );
+    // Stop the phone's local playback now that the PC is playing it.
+    try {
+      ref.read(audioHandlerProvider).pause().catchError((_) {});
+    } catch (_) {
+      // No handler yet — safe to ignore.
+    }
+    return true;
+  }
+
+  /// Clears a pending or confirmed handoff (disconnect, new handoff, timeout).
+  void _clearHandoff() {
+    _handoffTimer?.cancel();
+    state = state.copyWith(clearHandoff: true);
   }
 
   void _onResolved(ConnectResolved message) {

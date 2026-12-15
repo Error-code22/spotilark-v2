@@ -320,6 +320,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           play: true,
           headers: video.headers,
         );
+        // Wait for the new media to load before attaching external audio.
+        // libmpv drops audio-add/select issued before the media is ready,
+        // which left video-only (DASH) renditions silent (e.g. 480p).
+        await _engine.waitForReady();
         // Attach external audio if the video rendition is video-only (DASH).
         if (!video.isMuxed &&
             resolved.audio != null &&
@@ -408,6 +412,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       // Open paused, seek, then play: opening with autoplay would briefly
       // restart from zero before the seek lands.
       await _engine.open(video.url, play: false, headers: video.headers);
+      // Wait for the new media to load before attaching external audio.
+      await _engine.waitForReady();
       // Attach external audio if the video rendition is video-only (DASH).
       if (!video.isMuxed &&
           resolved.audio != null &&
@@ -580,6 +586,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       _sourceResolvedAt = resolved.extraction.fetchedAt;
       _currentPath = video.url;
       await _engine.open(video.url, play: false, headers: video.headers);
+      // Wait for the new media to load before attaching external audio.
+      await _engine.waitForReady();
       // Attach external audio if the video rendition is video-only (DASH).
       if (!video.isMuxed &&
           resolved.audio != null &&
