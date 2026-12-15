@@ -10,7 +10,6 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import '../../../../core/theme/lark_colors.dart';
 import '../../../../core/theme/lark_theme.dart';
 
 /// In-memory cache for extracted ID3 cover art to avoid re-reading from disk.

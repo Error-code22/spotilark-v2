@@ -85,6 +85,8 @@ class _FakeEngine implements VideoEngine {
   @override
   Future<void> clearExternalAudio() async {}
   @override
+  Future<void> waitForReady({Duration timeout = const Duration(seconds: 10)}) async {}
+  @override
   void dispose() {
     disposed = true;
     _positionC.close();

@@ -2,7 +2,6 @@
 // Tests the RemoteDownloadEngine: Range headers, resume offset, completion,
 // index persistence, and 403/404 handling.
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -10,7 +9,6 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import 'package:spotilark/features/connect/data/remote_download_engine.dart';
-import 'package:spotilark/features/connect/domain/connect_models.dart';
 import 'package:spotilark/features/connect/domain/connect_protocol.dart';
 import 'package:spotilark/features/downloads/data/download_repository.dart';
 import 'package:spotilark/features/downloads/data/download_models.dart';
@@ -138,7 +136,7 @@ void main() {
     });
 
     test('saveRemoteTrackOffline returns error for invalid parameters', () async {
-      final engine = RemoteDownloadEngine(repository: repository);
+
 
       // Empty token
       var result = await engine.saveRemoteTrackOffline(
@@ -164,7 +162,7 @@ void main() {
     });
 
     test('saveRemoteTrackOffline downloads and saves track (no Range header for fresh download)', () async {
-      final engine = RemoteDownloadEngine(repository: repository);
+
 
       var receivedRange = '';
       var receivedUrl = '';
@@ -219,7 +217,7 @@ void main() {
     });
 
     test('saveRemoteTrackOffline resumes from .part file offset', () async {
-      final engine = RemoteDownloadEngine(repository: repository);
+
 
       // Create a partial file (simulating previous download of 5KB)
       await repository.ensureDirectory();
@@ -270,7 +268,7 @@ void main() {
     });
 
     test('saveRemoteTrackOffline handles 404 not found', () async {
-      final engine = RemoteDownloadEngine(repository: repository);
+
 
       final handler = _MockHttpHandler((request) async {
         return _mockResponse(
@@ -299,7 +297,7 @@ void main() {
     });
 
     test('saveRemoteTrackOffline handles 403 forbidden', () async {
-      final engine = RemoteDownloadEngine(repository: repository);
+
 
       final handler = _MockHttpHandler((request) async {
         return _mockResponse(
@@ -328,7 +326,7 @@ void main() {
     });
 
     test('saveRemoteTrackOffline handles 416 Range Not Satisfiable by retrying without range', () async {
-      final engine = RemoteDownloadEngine(repository: repository);
+
 
       // Create a .part file to trigger resume mode (resumeOffset > 0)
       await repository.ensureDirectory();
@@ -389,7 +387,7 @@ void main() {
     });
 
     test('saveRemoteTrackOffline returns existing track if already saved', () async {
-      final engine = RemoteDownloadEngine(repository: repository);
+
 
       // Pre-populate index with existing track
       await repository.ensureDirectory();
@@ -449,7 +447,6 @@ void main() {
       for (final (mimeType, expectedExt) in testCases) {
         final testDir = Directory.systemTemp.createTempSync('remote_ext_test_$expectedExt');
         final testRepo = DownloadRepository(testDir);
-        final engine = RemoteDownloadEngine(repository: testRepo);
 
         final handler = _MockHttpHandler((request) async {
           final audioData = List<int>.filled(1024, 42);
@@ -484,7 +481,7 @@ void main() {
     });
 
     test('delete removes saved track and index entry', () async {
-      final engine = RemoteDownloadEngine(repository: repository);
+
 
       // Pre-populate
       await repository.ensureDirectory();
@@ -512,7 +509,7 @@ void main() {
     });
 
     test('isSaved returns true for existing track', () async {
-      final engine = RemoteDownloadEngine(repository: repository);
+
 
       await repository.ensureDirectory();
       final existingPath = p.join(tempDir.path, 'remote_1.mp3');
@@ -536,7 +533,7 @@ void main() {
     });
 
     test('getLocalPath returns path for saved track', () async {
-      final engine = RemoteDownloadEngine(repository: repository);
+
 
       await repository.ensureDirectory();
       final existingPath = p.join(tempDir.path, 'remote_1.mp3');
@@ -609,7 +606,7 @@ void main() {
     });
 
     test('cancel stops in-progress download', () async {
-      final engine = RemoteDownloadEngine(repository: repository);
+
 
       // Custom handler that streams chunks with delay to allow cancellation
       final chunks = List.generate(100, (_) => List<int>.filled(1024, 42));

@@ -150,10 +150,6 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
         : (_eq.value > v ? _eq.value : v);
   }
 
-  /// True when any sub-page (lyrics/queue/eq/track sheet) is open.
-  bool get _anyPanelOpen =>
-      _lyricsOpen || _eqOpen || _queueOpen || _trackSheetOpen;
-
   @override
   void initState() {
     super.initState();
