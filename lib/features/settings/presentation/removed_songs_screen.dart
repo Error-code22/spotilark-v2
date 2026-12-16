@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/ui/app_toast.dart';
 import '../../library/data/library_providers.dart';
 import '../../library/presentation/widgets/album_art.dart';
 import '../../library/presentation/widgets/library_states.dart';
@@ -100,7 +101,6 @@ class RemovedSongsScreen extends ConsumerWidget {
     WidgetRef ref,
     int count,
   ) async {
-    final messenger = ScaffoldMessenger.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -123,11 +123,6 @@ class RemovedSongsScreen extends ConsumerWidget {
     );
     if (confirmed != true) return;
     await ref.read(libraryRepositoryProvider).restoreHiddenTracks();
-    messenger.showSnackBar(
-      const SnackBar(
-        behavior: SnackBarBehavior.floating,
-        content: Text('Songs restored'),
-      ),
-    );
+    showPillToast(context, 'Songs restored');
   }
 }

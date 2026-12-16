@@ -17,6 +17,7 @@ import 'core/platform/single_instance.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
+import 'core/ui/app_toast.dart';
 import 'features/connect/data/connect_providers.dart';
 import 'features/connect/domain/connect_models.dart';
 import 'features/library/data/library_providers.dart';
@@ -44,6 +45,8 @@ import 'features/streaming/yt_dlp_media_extractor.dart'
 SingleInstanceGuard? _instanceGuard;
 
 /// Messenger for app-wide toasts, including "Play on PC" progress on the host.
+/// Deprecated — toasts now go through [toastProvider] / [ToastOverlay].
+@Deprecated('Use toastProvider instead')
 final _scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
 Future<void> main(List<String> args) async {
@@ -226,17 +229,9 @@ class SpotilarkApp extends ConsumerWidget {
     // playing/failed. The phone gets its own feedback over the protocol.
     ref.listen<ConnectHostNotice?>(connectHostNoticeProvider, (previous, next) {
       if (next == null) return;
-      final messenger = _scaffoldMessengerKey.currentState;
-      if (messenger == null) return;
-      messenger.clearSnackBars();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(next.message),
-          duration: next.isError
-              ? const Duration(seconds: 5)
-              : const Duration(seconds: 3),
-          backgroundColor: next.isError ? const Color(0xFFB3261E) : null,
-        ),
+      ref.read(toastProvider.notifier).show(
+        next.message,
+        duration: next.isError ? const Duration(seconds: 5) : const Duration(seconds: 3),
       );
     });
 
@@ -260,7 +255,12 @@ class SpotilarkApp extends ConsumerWidget {
           data: mq.copyWith(
             textScaler: TextScaler.linear(systemFactor * fontScale),
           ),
-          child: PlayerShell(child: child ?? const SizedBox.shrink()),
+          child: Stack(
+            children: [
+              PlayerShell(child: child ?? const SizedBox.shrink()),
+              const ToastOverlay(),
+            ],
+          ),
         );
       },
     );

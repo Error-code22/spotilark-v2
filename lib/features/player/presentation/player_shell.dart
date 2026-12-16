@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/system_providers.dart';
+import '../../../core/ui/app_toast.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_controller.dart';
@@ -1343,19 +1344,7 @@ void _cycleSpeed(BuildContext context, WidgetRef ref, double current) {
   if (index < 0) index = presets.indexOf(1.0);
   final next = presets[(index + 1) % presets.length];
   ref.read(playbackSpeedProvider.notifier).set(next);
-  final barHeight =
-      PlayerShell.miniBarHeight + MediaQuery.viewPaddingOf(context).bottom;
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        margin: EdgeInsets.only(left: 24, right: 24, bottom: barHeight + 8),
-        shape: const StadiumBorder(),
-        content: Text('Playback speed ${_speedLabel(next)}'),
-        duration: const Duration(milliseconds: 1200),
-      ),
-    );
+  showPillToast(context, 'Playback speed ${_speedLabel(next)}');
 }
 
 /// The pill snackbar (radius 1000) shown on every mode cycle — anchored
@@ -1363,21 +1352,7 @@ void _cycleSpeed(BuildContext context, WidgetRef ref, double current) {
 /// strip's mode entry (M6b).
 void _cycleModeSnack(BuildContext context, WidgetRef ref) {
   final next = ref.read(playModeProvider.notifier).cycle();
-  final barHeight =
-      PlayerShell.miniBarHeight + MediaQuery.viewPaddingOf(context).bottom;
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(next.label),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(milliseconds: 1200),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(1000),
-        ),
-        margin: EdgeInsets.fromLTRB(16, 0, 16, barHeight + 12),
-      ),
-    );
+  showPillToast(context, next.label);
 }
 
 /// Bottom-strip hit target (dump `action_eq`/`action_list` boxes ≈40dp).
@@ -1858,9 +1833,7 @@ class _TrackSheetPanel extends ConsumerWidget {
       onTap: () {
         onClose();
         // Add to playlist - minimal implementation
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Add to playlist coming soon')),
-        );
+        showPillToast(context, 'Add to playlist coming soon');
       },
     ));
 
@@ -1893,9 +1866,7 @@ class _TrackSheetPanel extends ConsumerWidget {
       onTap: () {
         onClose();
         // Sleep timer - minimal
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Sleep timer coming soon')),
-        );
+        showPillToast(context, 'Sleep timer coming soon');
       },
     ));
 
@@ -1905,9 +1876,7 @@ class _TrackSheetPanel extends ConsumerWidget {
       onTap: () {
         onClose();
         // Power saving mode - minimal
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Power saving mode coming soon')),
-        );
+        showPillToast(context, 'Power saving mode coming soon');
       },
     ));
 
@@ -1917,9 +1886,7 @@ class _TrackSheetPanel extends ConsumerWidget {
         label: 'Hide from library',
         onTap: () {
           onClose();
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Hide coming soon')),
-          );
+          showPillToast(context, 'Hide coming soon');
         },
         color: theme.colorScheme.error,
       ));
@@ -1928,9 +1895,7 @@ class _TrackSheetPanel extends ConsumerWidget {
         label: 'Delete',
         onTap: () {
           onClose();
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Delete coming soon')),
-          );
+          showPillToast(context, 'Delete coming soon');
         },
         color: theme.colorScheme.error,
       ));

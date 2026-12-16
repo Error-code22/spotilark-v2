@@ -29,6 +29,7 @@ import '../../streaming/stream_models.dart';
 import '../../streaming/streaming_providers.dart';
 import '../data/video_engine.dart';
 import '../data/video_source_expiry.dart';
+import '../../../core/ui/app_toast.dart';
 import 'widgets/video_controls.dart';
 import 'widgets/video_more_sheet.dart';
 
@@ -515,11 +516,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   Future<void> _enterPictureInPicture() async {
     final ok = await ref.read(systemChannelProvider).enterPictureInPicture();
     if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Picture-in-picture not available on this device.'),
-        ),
-      );
+      showPillToast(context, 'Picture-in-picture not available on this device.');
     }
   }
 
@@ -619,11 +616,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     // Only a library video has a Track to hand to the music player; online and
     // downloaded-video playback have no Track row.
     if (widget.args.videos.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Audio-only mode is for library videos.'),
-        ),
-      );
+      showPillToast(context, 'Audio-only mode is for library videos.');
       return;
     }
     await playVideoAsAudio(ref, _current, from: _position);
@@ -774,8 +767,18 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
               onDoubleTapDown: (d) => _lastDoubleTap = d.localPosition,
               onDoubleTap: _onDoubleTap,
               child: _error == null
-                  ? _engine.buildSurface()
-                  : const ColoredBox(color: Colors.black),
+                  ? ClipRRect(
+                      borderRadius: BorderRadius.circular(
+                        videoSurfaceRadius(!_portrait),
+                      ),
+                      child: _engine.buildSurface(),
+                    )
+                  : ClipRRect(
+                      borderRadius: BorderRadius.circular(
+                        videoSurfaceRadius(!_portrait),
+                      ),
+                      child: const ColoredBox(color: Colors.black),
+                    ),
             ),
           ),
           if (!_ready && _error == null)
@@ -844,6 +847,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                 onSeekStart: _seekTo,
                 onSeekUpdate: _seekTo,
                 onSeekEnd: _seekTo,
+                isLandscape: !_portrait,
               ),
             ),
           ),

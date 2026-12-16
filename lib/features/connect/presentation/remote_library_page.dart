@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/ui/app_toast.dart';
 import '../../../../core/utils/format.dart';
 import '../../library/presentation/widgets/library_states.dart';
 import '../../playback/data/playback_providers.dart';
@@ -217,12 +218,7 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
     // Not connected — show connection lost message
     if (!clientState.isConnected) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Lost the connection.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      showPillToast(context, 'Lost the connection.');
       return;
     }
 
@@ -240,21 +236,11 @@ class _RemoteLibraryPageState extends ConsumerState<RemoteLibraryPage> {
 
       if (!mounted) return;
       if (!success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('The host refused the request. Reconnect.'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        showPillToast(context, 'The host refused the request. Reconnect.');
       }
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('The host refused the request. Reconnect.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      showPillToast(context, 'The host refused the request. Reconnect.');
     }
   }
 }
@@ -458,12 +444,7 @@ class _LibraryItemTile extends ConsumerWidget {
 
     if (token == null || token.isEmpty || host == null || host.isEmpty || port == null) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No valid media grant. Reconnect to save offline.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      showPillToast(context, 'No valid media grant. Reconnect to save offline.');
       return;
     }
 
@@ -477,23 +458,9 @@ class _LibraryItemTile extends ConsumerWidget {
     if (!context.mounted) return;
 
     if (result.success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Saved "${item.title}" for offline playback'),
-          behavior: SnackBarBehavior.floating,
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () => offlineNotifier.delete(item.id),
-          ),
-        ),
-      );
+      showPillToast(context, 'Saved "${item.title}" for offline playback');
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Failed to save: ${result.error ?? "Unknown error"}'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      showPillToast(context, 'Failed to save: ${result.error ?? "Unknown error"}');
     }
   }
 
@@ -544,12 +511,7 @@ class _LibraryItemTile extends ConsumerWidget {
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   offlineNotifier.delete(item.id);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Removed offline copy of "${item.title}"'),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
+                  showPillToast(context, 'Removed offline copy of "${item.title}"');
                 },
               ),
           ],

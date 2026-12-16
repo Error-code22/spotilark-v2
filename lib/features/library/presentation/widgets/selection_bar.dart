@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/db/app_database.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/ui/app_toast.dart';
 import '../../../../core/utils/format.dart';
 import '../../data/library_providers.dart';
 import '../../data/selection_providers.dart';
@@ -85,18 +86,13 @@ class SelectionBar extends ConsumerWidget {
     // Capture the notifier and messenger BEFORE the sheet: the bar is
     // unmounted as soon as the selection clears, and `ref` is unsafe then.
     final selectionController = ref.read(selectionProvider.notifier);
-    final messenger = ScaffoldMessenger.of(context);
     final added = await showAddToPlaylistSheet(context, selection);
     if (!added) return;
     selectionController.clear();
-    messenger.showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        content: Text(
-          'Added ${selection.length} '
-          '${selection.length == 1 ? 'song' : 'songs'} to the playlist',
-        ),
-      ),
+    showPillToast(
+      context,
+      'Added ${selection.length} '
+      '${selection.length == 1 ? 'song' : 'songs'} to the playlist',
     );
   }
 
@@ -109,18 +105,13 @@ class SelectionBar extends ConsumerWidget {
     final favorite = !selected.every((t) => t.isFavorite);
     final repo = ref.read(libraryRepositoryProvider);
     final selectionController = ref.read(selectionProvider.notifier);
-    final messenger = ScaffoldMessenger.of(context);
     selectionController.clear();
     await repo.setTracksFavorite(ids, favorite: favorite);
-    messenger.showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        content: Text(
-          favorite
-              ? '${ids.length} ${ids.length == 1 ? 'song' : 'songs'} added to Liked'
-              : '${ids.length} ${ids.length == 1 ? 'song' : 'songs'} removed from Liked',
-        ),
-      ),
+    showPillToast(
+      context,
+      favorite
+          ? '${ids.length} ${ids.length == 1 ? 'song' : 'songs'} added to Liked'
+          : '${ids.length} ${ids.length == 1 ? 'song' : 'songs'} removed from Liked',
     );
   }
 
@@ -135,24 +126,15 @@ class SelectionBar extends ConsumerWidget {
     // read from an unmounted Consumer throws (S18 "ref after dispose").
     final repo = ref.read(libraryRepositoryProvider);
     final selectionController = ref.read(selectionProvider.notifier);
-    final messenger = ScaffoldMessenger.of(context);
     selectionController.clear();
     try {
       await repo.setTracksHidden(ids);
     } catch (_) {
       return; // stream is still truth; nothing vanished
     }
-    messenger.showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        content: Text(
-          '${ids.length} ${ids.length == 1 ? 'song' : 'songs'} removed',
-        ),
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () => repo.setTracksHidden(ids, hidden: false),
-        ),
-      ),
+    showPillToast(
+      context,
+      '${ids.length} ${ids.length == 1 ? 'song' : 'songs'} removed',
     );
   }
 }

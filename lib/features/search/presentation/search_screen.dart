@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/ui/app_toast.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/text_input_dialog.dart';
 import '../../library/data/library_providers.dart';
@@ -307,9 +308,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    showPillToast(context, message);
   }
 
   bool get _isDesktop =>

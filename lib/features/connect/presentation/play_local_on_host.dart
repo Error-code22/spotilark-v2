@@ -31,6 +31,7 @@ import '../../library/data/library_providers.dart';
 import '../data/connect_providers.dart';
 import '../data/phone_media_server.dart';
 import '../../../../core/db/app_database.dart';
+import '../../../../core/ui/app_toast.dart';
 
 /// Plays a local track from the phone on the connected PC.
 ///
@@ -50,16 +51,13 @@ Future<void> playLocalTrackOnPc(
 
   // Capability gate: LAN only, not relay, and host must advertise play-local-track
   if (!clientState.canPlayTrackOnHost) {
-    _snack(
-      ScaffoldMessenger.of(context),
-      'Connect to your PC first — same Wi‑Fi, no data needed.',
-    );
+    showPillToast(context, 'Connect to your PC first — same Wi‑Fi, no data needed.');
     return;
   }
 
   // Build the local file path
   if (track.folderPath.isEmpty || track.fileName.isEmpty) {
-    _snack(ScaffoldMessenger.of(context), 'File not found on this device.');
+    showPillToast(context, 'File not found on this device.');
     return;
   }
 
@@ -67,7 +65,7 @@ Future<void> playLocalTrackOnPc(
   final file = File(path);
 
   if (!await file.exists()) {
-    _snack(ScaffoldMessenger.of(context), 'File not found on this device.');
+    showPillToast(context, 'File not found on this device.');
     return;
   }
 
@@ -101,7 +99,7 @@ Future<void> playLocalTrackOnPc(
   try {
     servedFile = await ref.read(phoneMediaServerProvider).serveFile(file);
   } catch (e) {
-    _snack(ScaffoldMessenger.of(context), 'Could not prepare file: $e');
+    showPillToast(context, 'Could not prepare file: $e');
     return;
   }
 
@@ -121,22 +119,9 @@ Future<void> playLocalTrackOnPc(
       .read(connectClientProvider.notifier)
       .playTrackOnHost(trackRef: trackRef);
 
-  // Capture messenger before any potential async gap (though none here)
-  final messenger = ScaffoldMessenger.of(context);
   if (sent) {
-    _snack(messenger, 'Sending to your PC…');
+    showPillToast(context, 'Sending to your PC…');
   } else {
-    _snack(messenger, 'Could not reach your PC');
+    showPillToast(context, 'Could not reach your PC');
   }
-}
-
-void _snack(ScaffoldMessengerState messenger, String text) {
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        content: Text(text),
-      ),
-    );
 }

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/db/app_database.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/ui/app_toast.dart';
 import '../../../../core/utils/format.dart';
 import '../../../connect/data/connect_providers.dart';
 import '../../../connect/presentation/play_local_on_host.dart';
@@ -77,7 +78,7 @@ class _TrackActionSheetState extends ConsumerState<_TrackActionSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _liked = !next);
-      _snack(context, 'Could not update Liked: $e');
+      showPillToast(context, 'Could not update Liked: $e');
     }
   }
 
@@ -151,7 +152,7 @@ class _TrackActionSheetState extends ConsumerState<_TrackActionSheet> {
                 close();
                 playNextTrack(ref, track).then((_) {
                   if (host.mounted) {
-                    _snack(host, 'Playing next: ${track.title}');
+                    showPillToast(host, 'Playing next: ${track.title}');
                   }
                 });
               },
@@ -164,7 +165,7 @@ class _TrackActionSheetState extends ConsumerState<_TrackActionSheet> {
                 close();
                 addTrackToQueue(ref, track).then((_) {
                   if (host.mounted) {
-                    _snack(host, 'Added to queue');
+                    showPillToast(host, 'Added to queue');
                   }
                 });
               },
@@ -225,7 +226,7 @@ class _TrackActionSheetState extends ConsumerState<_TrackActionSheet> {
                   try {
                     final status = await channel.setRingtone(track.id);
                     if (!host.mounted) return;
-                    _snack(host, switch (status) {
+                    showPillToast(host, switch (status) {
                       'ok' => 'Set as the default ringtone',
                       'permission' =>
                         'Allow Modify system settings, then try again',
@@ -233,7 +234,7 @@ class _TrackActionSheetState extends ConsumerState<_TrackActionSheet> {
                     });
                   } catch (e) {
                     if (host.mounted) {
-                      _snack(host, 'Could not set the ringtone: $e');
+                      showPillToast(host, 'Could not set the ringtone: $e');
                     }
                   }
                 },
@@ -283,13 +284,7 @@ class _TrackActionSheetState extends ConsumerState<_TrackActionSheet> {
   }
 }
 
-void _snack(BuildContext context, String text) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(behavior: SnackBarBehavior.floating, content: Text(text)),
-    );
-}
+// Toasts now go through showPillToast / toastProvider (see app_toast.dart).
 
 Future<void> _confirmHide(
   BuildContext context,

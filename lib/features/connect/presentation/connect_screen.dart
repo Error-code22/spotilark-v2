@@ -14,6 +14,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/auth/account_providers.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/ui/app_toast.dart';
 import '../../../core/utils/format.dart';
 import '../data/connect_providers.dart';
 import '../../identify/data/identify_settings.dart';
@@ -479,7 +480,7 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
                                 ClipboardData(text: state.pairingCode!),
                               );
                               if (context.mounted) {
-                                _snack(context, 'Pairing code copied');
+                                showPillToast(context, 'Pairing code copied');
                               }
                             },
                     ),
@@ -520,7 +521,7 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
                           ClipboardData(text: '$address:${state.port}'),
                         );
                         if (context.mounted) {
-                          _snack(context, 'Address copied');
+                          showPillToast(context, 'Address copied');
                         }
                       },
                     ),
@@ -968,7 +969,7 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
 
     final payload = ConnectQrPayload.tryParse(raw);
     if (payload == null) {
-      _snack(context, 'That QR code is not a Spotilark Connect code.');
+      showPillToast(context, 'That QR code is not a Spotilark Connect code.');
       return;
     }
 
@@ -978,11 +979,11 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
 
     if (payload.isExpired(ref.read(connectClockProvider)())) {
       _code.clear();
-      _snack(context, 'That QR code expired. Get a fresh code on the PC.');
+      showPillToast(context, 'That QR code expired. Get a fresh code on the PC.');
       return;
     }
 
-    _snack(
+    showPillToast(
       context,
       payload.relay != null
           ? 'Pairing with ${payload.host}:${payload.port}, then the relay…'
@@ -1615,13 +1616,7 @@ class _SecurityNote extends StatelessWidget {
   }
 }
 
-void _snack(BuildContext context, String text) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(behavior: SnackBarBehavior.floating, content: Text(text)),
-    );
-}
+// Toasts now go through showPillToast / toastProvider (see app_toast.dart).
 
 String _shortDate(DateTime value) {
   final local = value.toLocal();

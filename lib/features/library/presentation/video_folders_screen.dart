@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/ui/app_toast.dart';
 import '../data/library_providers.dart';
 import 'sort_sheet.dart';
 import 'widgets/album_art.dart';
@@ -128,18 +129,7 @@ class _VideoFolderCard extends ConsumerWidget {
               final controller =
                   ref.read(hiddenVideoFoldersProvider.notifier);
               controller.hide(folder.path);
-              final messenger = ScaffoldMessenger.of(context);
-              messenger
-                ..hideCurrentSnackBar()
-                ..showSnackBar(
-                  SnackBar(
-                    content: Text('Hidden "${folder.name}"'),
-                    action: SnackBarAction(
-                      label: 'Undo',
-                      onPressed: () => controller.show(folder.path),
-                    ),
-                  ),
-                );
+              showPillToast(context, 'Hidden "${folder.name}"');
             },
             child: const Text('Hide'),
           ),

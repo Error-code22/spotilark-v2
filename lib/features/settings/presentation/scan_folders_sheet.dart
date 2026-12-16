@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../library/data/library_providers.dart';
 import '../../library/data/scan_roots.dart';
+import '../../../core/ui/app_toast.dart';
 
 /// The "Music folders" sheet (Settings → Library → Music folders).
 class ScanFoldersSheet extends ConsumerWidget {
@@ -111,13 +112,9 @@ class ScanFoldersSheet extends ConsumerWidget {
     final added = await ref.read(scanRootsProvider.notifier).add(path);
     if (!added) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(
-            'That folder does not exist, or it is already in the list.',
-          ),
-        ),
+      showPillToast(
+        context,
+        'That folder does not exist, or it is already in the list.',
       );
       return;
     }

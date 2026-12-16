@@ -15,6 +15,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/ui/app_toast.dart';
 import '../../streaming/js_runtime.dart';
 import '../../streaming/streaming_providers.dart';
 import '../../streaming/yt_dlp_binary.dart';
@@ -316,9 +317,7 @@ class _YtDlpScreenState extends ConsumerState<YtDlpScreen> {
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    showPillToast(context, message);
   }
 }
 
