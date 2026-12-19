@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -24,23 +25,46 @@ class PlayingWave extends StatefulWidget {
   /// When false the bars hold their current heights (paused transport).
   final bool animate;
 
+  /// How often the bars step while playing. Deliberately much slower than the
+  /// display refresh: a 60 fps repeating ticker here keeps Flutter producing a
+  /// full window frame forever, which pegs integrated GPUs on Windows for a
+  /// tiny decorative indicator. 10 fps still reads as a lively bounce.
+  static const Duration tickInterval = Duration(milliseconds: 100);
+
+  /// One full bar cycle.
+  static const Duration cycle = Duration(milliseconds: 900);
+
   @override
   State<PlayingWave> createState() => _PlayingWaveState();
 }
 
-class _PlayingWaveState extends State<PlayingWave>
-    with SingleTickerProviderStateMixin {
-  // One bar cycle. 900 ms reads as "playing" without strobing; Lark's list
-  // indicator runs at a similar cadence.
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  );
+class _PlayingWaveState extends State<PlayingWave> {
+  Timer? _timer;
+  double _progress = 0;
+
+  void _start() {
+    if (_timer != null) return;
+    _timer = Timer.periodic(PlayingWave.tickInterval, (_) {
+      if (!mounted) return;
+      setState(() {
+        _progress =
+            (_progress +
+                PlayingWave.tickInterval.inMilliseconds /
+                    PlayingWave.cycle.inMilliseconds) %
+            1.0;
+      });
+    });
+  }
+
+  void _stop() {
+    _timer?.cancel();
+    _timer = null;
+  }
 
   @override
   void initState() {
     super.initState();
-    if (widget.animate) _controller.repeat();
+    if (widget.animate) _start();
   }
 
   @override
@@ -48,17 +72,17 @@ class _PlayingWaveState extends State<PlayingWave>
     super.didUpdateWidget(oldWidget);
     if (widget.animate == oldWidget.animate) return;
     if (widget.animate) {
-      _controller.repeat();
+      _start();
     } else {
-      // stop() keeps the current value: the bars freeze mid-bounce, exactly
-      // how a paused equalizer reads.
-      _controller.stop();
+      // Keep _progress: the bars freeze mid-bounce, exactly how a paused
+      // equalizer reads.
+      _stop();
     }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _stop();
     super.dispose();
   }
 
@@ -69,11 +93,8 @@ class _PlayingWaveState extends State<PlayingWave>
       child: SizedBox.square(
         dimension: widget.size,
         child: RepaintBoundary(
-          child: AnimatedBuilder(
-            animation: _controller,
-            builder: (context, _) => CustomPaint(
-              painter: _WavePainter(progress: _controller.value, color: color),
-            ),
+          child: CustomPaint(
+            painter: _WavePainter(progress: _progress, color: color),
           ),
         ),
       ),

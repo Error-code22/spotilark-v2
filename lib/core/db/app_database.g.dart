@@ -4387,6 +4387,808 @@ class PlayHistoryCompanion extends UpdateCompanion<PlayHistoryData> {
   }
 }
 
+class $FeedbackReportsTable extends FeedbackReports
+    with TableInfo<$FeedbackReportsTable, FeedbackReportRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $FeedbackReportsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _clientIdMeta = const VerificationMeta(
+    'clientId',
+  );
+  @override
+  late final GeneratedColumn<String> clientId = GeneratedColumn<String>(
+    'client_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _detailsMeta = const VerificationMeta(
+    'details',
+  );
+  @override
+  late final GeneratedColumn<String> details = GeneratedColumn<String>(
+    'details',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _contactMeta = const VerificationMeta(
+    'contact',
+  );
+  @override
+  late final GeneratedColumn<String> contact = GeneratedColumn<String>(
+    'contact',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _appVersionMeta = const VerificationMeta(
+    'appVersion',
+  );
+  @override
+  late final GeneratedColumn<String> appVersion = GeneratedColumn<String>(
+    'app_version',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _buildNumberMeta = const VerificationMeta(
+    'buildNumber',
+  );
+  @override
+  late final GeneratedColumn<String> buildNumber = GeneratedColumn<String>(
+    'build_number',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _platformMeta = const VerificationMeta(
+    'platform',
+  );
+  @override
+  late final GeneratedColumn<String> platform = GeneratedColumn<String>(
+    'platform',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _imagePathsMeta = const VerificationMeta(
+    'imagePaths',
+  );
+  @override
+  late final GeneratedColumn<String> imagePaths = GeneratedColumn<String>(
+    'image_paths',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  static const VerificationMeta _createdAtMsMeta = const VerificationMeta(
+    'createdAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtMs = GeneratedColumn<int>(
+    'created_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _syncedAtMsMeta = const VerificationMeta(
+    'syncedAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> syncedAtMs = GeneratedColumn<int>(
+    'synced_at_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastErrorMeta = const VerificationMeta(
+    'lastError',
+  );
+  @override
+  late final GeneratedColumn<String> lastError = GeneratedColumn<String>(
+    'last_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    clientId,
+    kind,
+    title,
+    details,
+    contact,
+    appVersion,
+    buildNumber,
+    platform,
+    imagePaths,
+    status,
+    createdAtMs,
+    syncedAtMs,
+    lastError,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'feedback_reports';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<FeedbackReportRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('client_id')) {
+      context.handle(
+        _clientIdMeta,
+        clientId.isAcceptableOrUnknown(data['client_id']!, _clientIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_clientIdMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    }
+    if (data.containsKey('details')) {
+      context.handle(
+        _detailsMeta,
+        details.isAcceptableOrUnknown(data['details']!, _detailsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_detailsMeta);
+    }
+    if (data.containsKey('contact')) {
+      context.handle(
+        _contactMeta,
+        contact.isAcceptableOrUnknown(data['contact']!, _contactMeta),
+      );
+    }
+    if (data.containsKey('app_version')) {
+      context.handle(
+        _appVersionMeta,
+        appVersion.isAcceptableOrUnknown(data['app_version']!, _appVersionMeta),
+      );
+    }
+    if (data.containsKey('build_number')) {
+      context.handle(
+        _buildNumberMeta,
+        buildNumber.isAcceptableOrUnknown(
+          data['build_number']!,
+          _buildNumberMeta,
+        ),
+      );
+    }
+    if (data.containsKey('platform')) {
+      context.handle(
+        _platformMeta,
+        platform.isAcceptableOrUnknown(data['platform']!, _platformMeta),
+      );
+    }
+    if (data.containsKey('image_paths')) {
+      context.handle(
+        _imagePathsMeta,
+        imagePaths.isAcceptableOrUnknown(data['image_paths']!, _imagePathsMeta),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('created_at_ms')) {
+      context.handle(
+        _createdAtMsMeta,
+        createdAtMs.isAcceptableOrUnknown(
+          data['created_at_ms']!,
+          _createdAtMsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMsMeta);
+    }
+    if (data.containsKey('synced_at_ms')) {
+      context.handle(
+        _syncedAtMsMeta,
+        syncedAtMs.isAcceptableOrUnknown(
+          data['synced_at_ms']!,
+          _syncedAtMsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_error')) {
+      context.handle(
+        _lastErrorMeta,
+        lastError.isAcceptableOrUnknown(data['last_error']!, _lastErrorMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  FeedbackReportRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return FeedbackReportRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      clientId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}client_id'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      details: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}details'],
+      )!,
+      contact: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}contact'],
+      ),
+      appVersion: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}app_version'],
+      )!,
+      buildNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}build_number'],
+      )!,
+      platform: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}platform'],
+      )!,
+      imagePaths: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}image_paths'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      createdAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_ms'],
+      )!,
+      syncedAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}synced_at_ms'],
+      ),
+      lastError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_error'],
+      ),
+    );
+  }
+
+  @override
+  $FeedbackReportsTable createAlias(String alias) {
+    return $FeedbackReportsTable(attachedDatabase, alias);
+  }
+}
+
+class FeedbackReportRow extends DataClass
+    implements Insertable<FeedbackReportRow> {
+  final int id;
+  final String clientId;
+
+  /// `bug` or `feature`.
+  final String kind;
+  final String title;
+  final String details;
+  final String? contact;
+  final String appVersion;
+  final String buildNumber;
+  final String platform;
+
+  /// JSON array of app-private image paths copied by the picker.
+  final String imagePaths;
+
+  /// `pending` or `synced`.
+  final String status;
+  final int createdAtMs;
+  final int? syncedAtMs;
+  final String? lastError;
+  const FeedbackReportRow({
+    required this.id,
+    required this.clientId,
+    required this.kind,
+    required this.title,
+    required this.details,
+    this.contact,
+    required this.appVersion,
+    required this.buildNumber,
+    required this.platform,
+    required this.imagePaths,
+    required this.status,
+    required this.createdAtMs,
+    this.syncedAtMs,
+    this.lastError,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['client_id'] = Variable<String>(clientId);
+    map['kind'] = Variable<String>(kind);
+    map['title'] = Variable<String>(title);
+    map['details'] = Variable<String>(details);
+    if (!nullToAbsent || contact != null) {
+      map['contact'] = Variable<String>(contact);
+    }
+    map['app_version'] = Variable<String>(appVersion);
+    map['build_number'] = Variable<String>(buildNumber);
+    map['platform'] = Variable<String>(platform);
+    map['image_paths'] = Variable<String>(imagePaths);
+    map['status'] = Variable<String>(status);
+    map['created_at_ms'] = Variable<int>(createdAtMs);
+    if (!nullToAbsent || syncedAtMs != null) {
+      map['synced_at_ms'] = Variable<int>(syncedAtMs);
+    }
+    if (!nullToAbsent || lastError != null) {
+      map['last_error'] = Variable<String>(lastError);
+    }
+    return map;
+  }
+
+  FeedbackReportsCompanion toCompanion(bool nullToAbsent) {
+    return FeedbackReportsCompanion(
+      id: Value(id),
+      clientId: Value(clientId),
+      kind: Value(kind),
+      title: Value(title),
+      details: Value(details),
+      contact: contact == null && nullToAbsent
+          ? const Value.absent()
+          : Value(contact),
+      appVersion: Value(appVersion),
+      buildNumber: Value(buildNumber),
+      platform: Value(platform),
+      imagePaths: Value(imagePaths),
+      status: Value(status),
+      createdAtMs: Value(createdAtMs),
+      syncedAtMs: syncedAtMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncedAtMs),
+      lastError: lastError == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastError),
+    );
+  }
+
+  factory FeedbackReportRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return FeedbackReportRow(
+      id: serializer.fromJson<int>(json['id']),
+      clientId: serializer.fromJson<String>(json['clientId']),
+      kind: serializer.fromJson<String>(json['kind']),
+      title: serializer.fromJson<String>(json['title']),
+      details: serializer.fromJson<String>(json['details']),
+      contact: serializer.fromJson<String?>(json['contact']),
+      appVersion: serializer.fromJson<String>(json['appVersion']),
+      buildNumber: serializer.fromJson<String>(json['buildNumber']),
+      platform: serializer.fromJson<String>(json['platform']),
+      imagePaths: serializer.fromJson<String>(json['imagePaths']),
+      status: serializer.fromJson<String>(json['status']),
+      createdAtMs: serializer.fromJson<int>(json['createdAtMs']),
+      syncedAtMs: serializer.fromJson<int?>(json['syncedAtMs']),
+      lastError: serializer.fromJson<String?>(json['lastError']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'clientId': serializer.toJson<String>(clientId),
+      'kind': serializer.toJson<String>(kind),
+      'title': serializer.toJson<String>(title),
+      'details': serializer.toJson<String>(details),
+      'contact': serializer.toJson<String?>(contact),
+      'appVersion': serializer.toJson<String>(appVersion),
+      'buildNumber': serializer.toJson<String>(buildNumber),
+      'platform': serializer.toJson<String>(platform),
+      'imagePaths': serializer.toJson<String>(imagePaths),
+      'status': serializer.toJson<String>(status),
+      'createdAtMs': serializer.toJson<int>(createdAtMs),
+      'syncedAtMs': serializer.toJson<int?>(syncedAtMs),
+      'lastError': serializer.toJson<String?>(lastError),
+    };
+  }
+
+  FeedbackReportRow copyWith({
+    int? id,
+    String? clientId,
+    String? kind,
+    String? title,
+    String? details,
+    Value<String?> contact = const Value.absent(),
+    String? appVersion,
+    String? buildNumber,
+    String? platform,
+    String? imagePaths,
+    String? status,
+    int? createdAtMs,
+    Value<int?> syncedAtMs = const Value.absent(),
+    Value<String?> lastError = const Value.absent(),
+  }) => FeedbackReportRow(
+    id: id ?? this.id,
+    clientId: clientId ?? this.clientId,
+    kind: kind ?? this.kind,
+    title: title ?? this.title,
+    details: details ?? this.details,
+    contact: contact.present ? contact.value : this.contact,
+    appVersion: appVersion ?? this.appVersion,
+    buildNumber: buildNumber ?? this.buildNumber,
+    platform: platform ?? this.platform,
+    imagePaths: imagePaths ?? this.imagePaths,
+    status: status ?? this.status,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+    syncedAtMs: syncedAtMs.present ? syncedAtMs.value : this.syncedAtMs,
+    lastError: lastError.present ? lastError.value : this.lastError,
+  );
+  FeedbackReportRow copyWithCompanion(FeedbackReportsCompanion data) {
+    return FeedbackReportRow(
+      id: data.id.present ? data.id.value : this.id,
+      clientId: data.clientId.present ? data.clientId.value : this.clientId,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      title: data.title.present ? data.title.value : this.title,
+      details: data.details.present ? data.details.value : this.details,
+      contact: data.contact.present ? data.contact.value : this.contact,
+      appVersion: data.appVersion.present
+          ? data.appVersion.value
+          : this.appVersion,
+      buildNumber: data.buildNumber.present
+          ? data.buildNumber.value
+          : this.buildNumber,
+      platform: data.platform.present ? data.platform.value : this.platform,
+      imagePaths: data.imagePaths.present
+          ? data.imagePaths.value
+          : this.imagePaths,
+      status: data.status.present ? data.status.value : this.status,
+      createdAtMs: data.createdAtMs.present
+          ? data.createdAtMs.value
+          : this.createdAtMs,
+      syncedAtMs: data.syncedAtMs.present
+          ? data.syncedAtMs.value
+          : this.syncedAtMs,
+      lastError: data.lastError.present ? data.lastError.value : this.lastError,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FeedbackReportRow(')
+          ..write('id: $id, ')
+          ..write('clientId: $clientId, ')
+          ..write('kind: $kind, ')
+          ..write('title: $title, ')
+          ..write('details: $details, ')
+          ..write('contact: $contact, ')
+          ..write('appVersion: $appVersion, ')
+          ..write('buildNumber: $buildNumber, ')
+          ..write('platform: $platform, ')
+          ..write('imagePaths: $imagePaths, ')
+          ..write('status: $status, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('syncedAtMs: $syncedAtMs, ')
+          ..write('lastError: $lastError')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    clientId,
+    kind,
+    title,
+    details,
+    contact,
+    appVersion,
+    buildNumber,
+    platform,
+    imagePaths,
+    status,
+    createdAtMs,
+    syncedAtMs,
+    lastError,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is FeedbackReportRow &&
+          other.id == this.id &&
+          other.clientId == this.clientId &&
+          other.kind == this.kind &&
+          other.title == this.title &&
+          other.details == this.details &&
+          other.contact == this.contact &&
+          other.appVersion == this.appVersion &&
+          other.buildNumber == this.buildNumber &&
+          other.platform == this.platform &&
+          other.imagePaths == this.imagePaths &&
+          other.status == this.status &&
+          other.createdAtMs == this.createdAtMs &&
+          other.syncedAtMs == this.syncedAtMs &&
+          other.lastError == this.lastError);
+}
+
+class FeedbackReportsCompanion extends UpdateCompanion<FeedbackReportRow> {
+  final Value<int> id;
+  final Value<String> clientId;
+  final Value<String> kind;
+  final Value<String> title;
+  final Value<String> details;
+  final Value<String?> contact;
+  final Value<String> appVersion;
+  final Value<String> buildNumber;
+  final Value<String> platform;
+  final Value<String> imagePaths;
+  final Value<String> status;
+  final Value<int> createdAtMs;
+  final Value<int?> syncedAtMs;
+  final Value<String?> lastError;
+  const FeedbackReportsCompanion({
+    this.id = const Value.absent(),
+    this.clientId = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.title = const Value.absent(),
+    this.details = const Value.absent(),
+    this.contact = const Value.absent(),
+    this.appVersion = const Value.absent(),
+    this.buildNumber = const Value.absent(),
+    this.platform = const Value.absent(),
+    this.imagePaths = const Value.absent(),
+    this.status = const Value.absent(),
+    this.createdAtMs = const Value.absent(),
+    this.syncedAtMs = const Value.absent(),
+    this.lastError = const Value.absent(),
+  });
+  FeedbackReportsCompanion.insert({
+    this.id = const Value.absent(),
+    required String clientId,
+    required String kind,
+    this.title = const Value.absent(),
+    required String details,
+    this.contact = const Value.absent(),
+    this.appVersion = const Value.absent(),
+    this.buildNumber = const Value.absent(),
+    this.platform = const Value.absent(),
+    this.imagePaths = const Value.absent(),
+    this.status = const Value.absent(),
+    required int createdAtMs,
+    this.syncedAtMs = const Value.absent(),
+    this.lastError = const Value.absent(),
+  }) : clientId = Value(clientId),
+       kind = Value(kind),
+       details = Value(details),
+       createdAtMs = Value(createdAtMs);
+  static Insertable<FeedbackReportRow> custom({
+    Expression<int>? id,
+    Expression<String>? clientId,
+    Expression<String>? kind,
+    Expression<String>? title,
+    Expression<String>? details,
+    Expression<String>? contact,
+    Expression<String>? appVersion,
+    Expression<String>? buildNumber,
+    Expression<String>? platform,
+    Expression<String>? imagePaths,
+    Expression<String>? status,
+    Expression<int>? createdAtMs,
+    Expression<int>? syncedAtMs,
+    Expression<String>? lastError,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (clientId != null) 'client_id': clientId,
+      if (kind != null) 'kind': kind,
+      if (title != null) 'title': title,
+      if (details != null) 'details': details,
+      if (contact != null) 'contact': contact,
+      if (appVersion != null) 'app_version': appVersion,
+      if (buildNumber != null) 'build_number': buildNumber,
+      if (platform != null) 'platform': platform,
+      if (imagePaths != null) 'image_paths': imagePaths,
+      if (status != null) 'status': status,
+      if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (syncedAtMs != null) 'synced_at_ms': syncedAtMs,
+      if (lastError != null) 'last_error': lastError,
+    });
+  }
+
+  FeedbackReportsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? clientId,
+    Value<String>? kind,
+    Value<String>? title,
+    Value<String>? details,
+    Value<String?>? contact,
+    Value<String>? appVersion,
+    Value<String>? buildNumber,
+    Value<String>? platform,
+    Value<String>? imagePaths,
+    Value<String>? status,
+    Value<int>? createdAtMs,
+    Value<int?>? syncedAtMs,
+    Value<String?>? lastError,
+  }) {
+    return FeedbackReportsCompanion(
+      id: id ?? this.id,
+      clientId: clientId ?? this.clientId,
+      kind: kind ?? this.kind,
+      title: title ?? this.title,
+      details: details ?? this.details,
+      contact: contact ?? this.contact,
+      appVersion: appVersion ?? this.appVersion,
+      buildNumber: buildNumber ?? this.buildNumber,
+      platform: platform ?? this.platform,
+      imagePaths: imagePaths ?? this.imagePaths,
+      status: status ?? this.status,
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      syncedAtMs: syncedAtMs ?? this.syncedAtMs,
+      lastError: lastError ?? this.lastError,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (clientId.present) {
+      map['client_id'] = Variable<String>(clientId.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (details.present) {
+      map['details'] = Variable<String>(details.value);
+    }
+    if (contact.present) {
+      map['contact'] = Variable<String>(contact.value);
+    }
+    if (appVersion.present) {
+      map['app_version'] = Variable<String>(appVersion.value);
+    }
+    if (buildNumber.present) {
+      map['build_number'] = Variable<String>(buildNumber.value);
+    }
+    if (platform.present) {
+      map['platform'] = Variable<String>(platform.value);
+    }
+    if (imagePaths.present) {
+      map['image_paths'] = Variable<String>(imagePaths.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (createdAtMs.present) {
+      map['created_at_ms'] = Variable<int>(createdAtMs.value);
+    }
+    if (syncedAtMs.present) {
+      map['synced_at_ms'] = Variable<int>(syncedAtMs.value);
+    }
+    if (lastError.present) {
+      map['last_error'] = Variable<String>(lastError.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FeedbackReportsCompanion(')
+          ..write('id: $id, ')
+          ..write('clientId: $clientId, ')
+          ..write('kind: $kind, ')
+          ..write('title: $title, ')
+          ..write('details: $details, ')
+          ..write('contact: $contact, ')
+          ..write('appVersion: $appVersion, ')
+          ..write('buildNumber: $buildNumber, ')
+          ..write('platform: $platform, ')
+          ..write('imagePaths: $imagePaths, ')
+          ..write('status: $status, ')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('syncedAtMs: $syncedAtMs, ')
+          ..write('lastError: $lastError')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -4402,6 +5204,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $RecognitionsTable recognitions = $RecognitionsTable(this);
   late final $PlayHistoryTable playHistory = $PlayHistoryTable(this);
+  late final $FeedbackReportsTable feedbackReports = $FeedbackReportsTable(
+    this,
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4415,6 +5220,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     resumePositions,
     recognitions,
     playHistory,
+    feedbackReports,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -7277,6 +8083,387 @@ typedef $$PlayHistoryTableProcessedTableManager =
       PlayHistoryData,
       PrefetchHooks Function({bool trackId})
     >;
+typedef $$FeedbackReportsTableCreateCompanionBuilder =
+    FeedbackReportsCompanion Function({
+      Value<int> id,
+      required String clientId,
+      required String kind,
+      Value<String> title,
+      required String details,
+      Value<String?> contact,
+      Value<String> appVersion,
+      Value<String> buildNumber,
+      Value<String> platform,
+      Value<String> imagePaths,
+      Value<String> status,
+      required int createdAtMs,
+      Value<int?> syncedAtMs,
+      Value<String?> lastError,
+    });
+typedef $$FeedbackReportsTableUpdateCompanionBuilder =
+    FeedbackReportsCompanion Function({
+      Value<int> id,
+      Value<String> clientId,
+      Value<String> kind,
+      Value<String> title,
+      Value<String> details,
+      Value<String?> contact,
+      Value<String> appVersion,
+      Value<String> buildNumber,
+      Value<String> platform,
+      Value<String> imagePaths,
+      Value<String> status,
+      Value<int> createdAtMs,
+      Value<int?> syncedAtMs,
+      Value<String?> lastError,
+    });
+
+class $$FeedbackReportsTableFilterComposer
+    extends Composer<_$AppDatabase, $FeedbackReportsTable> {
+  $$FeedbackReportsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get clientId => $composableBuilder(
+    column: $table.clientId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get details => $composableBuilder(
+    column: $table.details,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get contact => $composableBuilder(
+    column: $table.contact,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get appVersion => $composableBuilder(
+    column: $table.appVersion,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get buildNumber => $composableBuilder(
+    column: $table.buildNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get platform => $composableBuilder(
+    column: $table.platform,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get imagePaths => $composableBuilder(
+    column: $table.imagePaths,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncedAtMs => $composableBuilder(
+    column: $table.syncedAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$FeedbackReportsTableOrderingComposer
+    extends Composer<_$AppDatabase, $FeedbackReportsTable> {
+  $$FeedbackReportsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get clientId => $composableBuilder(
+    column: $table.clientId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get details => $composableBuilder(
+    column: $table.details,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get contact => $composableBuilder(
+    column: $table.contact,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get appVersion => $composableBuilder(
+    column: $table.appVersion,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get buildNumber => $composableBuilder(
+    column: $table.buildNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get platform => $composableBuilder(
+    column: $table.platform,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get imagePaths => $composableBuilder(
+    column: $table.imagePaths,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get syncedAtMs => $composableBuilder(
+    column: $table.syncedAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$FeedbackReportsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $FeedbackReportsTable> {
+  $$FeedbackReportsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get clientId =>
+      $composableBuilder(column: $table.clientId, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get details =>
+      $composableBuilder(column: $table.details, builder: (column) => column);
+
+  GeneratedColumn<String> get contact =>
+      $composableBuilder(column: $table.contact, builder: (column) => column);
+
+  GeneratedColumn<String> get appVersion => $composableBuilder(
+    column: $table.appVersion,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get buildNumber => $composableBuilder(
+    column: $table.buildNumber,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get platform =>
+      $composableBuilder(column: $table.platform, builder: (column) => column);
+
+  GeneratedColumn<String> get imagePaths => $composableBuilder(
+    column: $table.imagePaths,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAtMs => $composableBuilder(
+    column: $table.createdAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get syncedAtMs => $composableBuilder(
+    column: $table.syncedAtMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastError =>
+      $composableBuilder(column: $table.lastError, builder: (column) => column);
+}
+
+class $$FeedbackReportsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $FeedbackReportsTable,
+          FeedbackReportRow,
+          $$FeedbackReportsTableFilterComposer,
+          $$FeedbackReportsTableOrderingComposer,
+          $$FeedbackReportsTableAnnotationComposer,
+          $$FeedbackReportsTableCreateCompanionBuilder,
+          $$FeedbackReportsTableUpdateCompanionBuilder,
+          (
+            FeedbackReportRow,
+            BaseReferences<
+              _$AppDatabase,
+              $FeedbackReportsTable,
+              FeedbackReportRow
+            >,
+          ),
+          FeedbackReportRow,
+          PrefetchHooks Function()
+        > {
+  $$FeedbackReportsTableTableManager(
+    _$AppDatabase db,
+    $FeedbackReportsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$FeedbackReportsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$FeedbackReportsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$FeedbackReportsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> clientId = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> details = const Value.absent(),
+                Value<String?> contact = const Value.absent(),
+                Value<String> appVersion = const Value.absent(),
+                Value<String> buildNumber = const Value.absent(),
+                Value<String> platform = const Value.absent(),
+                Value<String> imagePaths = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<int> createdAtMs = const Value.absent(),
+                Value<int?> syncedAtMs = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+              }) => FeedbackReportsCompanion(
+                id: id,
+                clientId: clientId,
+                kind: kind,
+                title: title,
+                details: details,
+                contact: contact,
+                appVersion: appVersion,
+                buildNumber: buildNumber,
+                platform: platform,
+                imagePaths: imagePaths,
+                status: status,
+                createdAtMs: createdAtMs,
+                syncedAtMs: syncedAtMs,
+                lastError: lastError,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String clientId,
+                required String kind,
+                Value<String> title = const Value.absent(),
+                required String details,
+                Value<String?> contact = const Value.absent(),
+                Value<String> appVersion = const Value.absent(),
+                Value<String> buildNumber = const Value.absent(),
+                Value<String> platform = const Value.absent(),
+                Value<String> imagePaths = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                required int createdAtMs,
+                Value<int?> syncedAtMs = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+              }) => FeedbackReportsCompanion.insert(
+                id: id,
+                clientId: clientId,
+                kind: kind,
+                title: title,
+                details: details,
+                contact: contact,
+                appVersion: appVersion,
+                buildNumber: buildNumber,
+                platform: platform,
+                imagePaths: imagePaths,
+                status: status,
+                createdAtMs: createdAtMs,
+                syncedAtMs: syncedAtMs,
+                lastError: lastError,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$FeedbackReportsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $FeedbackReportsTable,
+      FeedbackReportRow,
+      $$FeedbackReportsTableFilterComposer,
+      $$FeedbackReportsTableOrderingComposer,
+      $$FeedbackReportsTableAnnotationComposer,
+      $$FeedbackReportsTableCreateCompanionBuilder,
+      $$FeedbackReportsTableUpdateCompanionBuilder,
+      (
+        FeedbackReportRow,
+        BaseReferences<_$AppDatabase, $FeedbackReportsTable, FeedbackReportRow>,
+      ),
+      FeedbackReportRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -7297,4 +8484,6 @@ class $AppDatabaseManager {
       $$RecognitionsTableTableManager(_db, _db.recognitions);
   $$PlayHistoryTableTableManager get playHistory =>
       $$PlayHistoryTableTableManager(_db, _db.playHistory);
+  $$FeedbackReportsTableTableManager get feedbackReports =>
+      $$FeedbackReportsTableTableManager(_db, _db.feedbackReports);
 }

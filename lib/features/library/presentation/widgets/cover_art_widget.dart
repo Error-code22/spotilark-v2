@@ -222,11 +222,10 @@ class CoverArt extends StatelessWidget {
       brandedPlaceholder: brandedPlaceholder,
     );
 
-    // Decode at display size ×2 (retina), clamped.
+    // Decode at display size ×2 (retina), clamped. Only the width is pinned
+    // so the image keeps its aspect ratio (cacheWidth+cacheHeight with the
+    // default exact ResizeImage policy stretches non-square art).
     final int? decodeWidth = size > 0
-        ? ((size * 2).round()).clamp(16, 512)
-        : null;
-    final int? decodeHeight = size > 0
         ? ((size * 2).round()).clamp(16, 512)
         : null;
 
@@ -244,7 +243,6 @@ class CoverArt extends StatelessWidget {
             height: noDecorations ? null : size,
             fit: fit,
             cacheWidth: decodeWidth,
-            cacheHeight: decodeHeight,
             errorBuilder: (_, __, ___) => _EmbeddedCoverArt(
               filePath: localFilePath,
               size: size,

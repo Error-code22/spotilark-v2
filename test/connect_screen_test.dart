@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,7 +10,9 @@ import 'package:supabase/supabase.dart';
 
 import 'package:spotilark/core/auth/account_gateway.dart';
 import 'package:spotilark/core/auth/account_providers.dart';
+import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/app_settings_store.dart';
+import 'package:spotilark/core/db/database_provider.dart';
 import 'package:spotilark/features/connect/data/connect_providers.dart';
 import 'package:spotilark/features/connect/data/connect_relay.dart';
 import 'package:spotilark/features/connect/data/connect_store.dart';
@@ -627,7 +630,9 @@ void main() {
     addTearDown(tester.view.reset);
 
     final transports = <_WidgetClientTransport>[];
-    final container = _clientContainer(store, transports);
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final container = _clientContainer(store, transports, database: db);
     addTearDown(container.dispose);
 
     await tester.pumpWidget(
@@ -673,7 +678,9 @@ void main() {
   ) async {
     final store = _MemoryConnectStore();
     final transports = <_WidgetClientTransport>[];
-    final container = _clientContainer(store, transports);
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final container = _clientContainer(store, transports, database: db);
     addTearDown(container.dispose);
 
     await tester.pumpWidget(
@@ -762,9 +769,11 @@ ProviderContainer _clientContainer(
   AccountGateway? account,
   ConnectRelayApi? relay,
   bool lanReachable = false,
+  AppDatabase? database,
 }) {
   return ProviderContainer(
     overrides: [
+      if (database != null) databaseProvider.overrideWithValue(database),
       connectStoreProvider.overrideWithValue(store),
       connectClientTransportFactoryProvider.overrideWithValue(() {
         final transport = _WidgetClientTransport();
@@ -873,6 +882,14 @@ class _MemoryConnectStore implements ConnectStore {
   @override
   Future<void> setAllowOfflineSaves(bool value) async {
     allowOfflineSaves = value;
+  }
+
+  @override
+  Future<bool> loadAllowRemoteFriends() async => false;
+
+  @override
+  Future<void> setAllowRemoteFriends(bool value) async {
+    // No-op for tests.
   }
 }
 

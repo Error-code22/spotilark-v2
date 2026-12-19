@@ -68,16 +68,15 @@ bool audioExceedsCap(MediaStream stream, AudioQuality quality) {
   return stream.bitrateKbps > quality.kbps + quality.kbps * audioCapTolerance;
 }
 
-/// Picks the tallest rendition at or below [quality].
+/// Picks the best rendition at or below [quality].
 ///
-/// At the same height, a muxed stream wins over video-only because it needs
-/// no second URL. For [VideoQuality.best], the tallest stream wins outright.
+/// For a concrete quality ceiling, the tallest available rendition wins, and
+/// at that height the highest-bitrate stream wins (video-only DASH is fine:
+/// the player attaches the separate audio stream). If nothing fits under the
+/// ceiling, the smallest over-cap rendition is used instead of failing.
 ///
-/// When a specific quality (not [VideoQuality.best]) is requested, muxed
-/// streams are preferred over taller video-only ones — a lower-resolution
-/// muxed stream plays with audio, while a taller video-only stream plays
-/// silently. This prevents YouTube DASH video-only renditions from being
-/// selected when a muxed alternative exists.
+/// For [VideoQuality.best], the tallest stream wins outright, preferring a
+/// muxed stream at the same height because it needs no second URL.
 MediaStream? selectVideoStream(
   Iterable<MediaStream> streams,
   VideoQuality quality,
@@ -87,51 +86,65 @@ MediaStream? selectVideoStream(
       .toList();
   if (candidates.isEmpty) return null;
 
-  // Separate muxed (video+audio in one URL) from video-only (DASH).
-  final muxed = candidates.where((s) => s.isMuxed).toList();
-
-  // For a specific quality ceiling, prefer a muxed stream at or below it.
-  // A lower-resolution muxed stream plays with audio; a taller video-only
-  // stream plays silently.
-  if (quality.height > 0) {
-    final muxedUnder =
-        muxed.where((s) => s.height > 0 && s.height <= quality.height).toList()
-          ..sort((a, b) => b.height.compareTo(a.height));
-    if (muxedUnder.isNotEmpty) return muxedUnder.first;
-
-    // No muxed stream at this quality — fall back to the best muxed at any
-    // height (lower resolution but has audio).
-    final muxedAny = muxed..sort((a, b) => b.height.compareTo(a.height));
-    if (muxedAny.isNotEmpty) return muxedAny.first;
+  if (quality.height == 0) {
+    candidates.sort(_compareBest);
+    return candidates.first;
   }
-
-  // Otherwise (best quality, or no muxed streams at all), pick tallest,
-  // preferring muxed at the same height.
-  candidates.sort((a, b) {
-    final byHeight = b.height.compareTo(a.height);
-    if (byHeight != 0) return byHeight;
-
-    final byMuxed = (b.isMuxed ? 1 : 0).compareTo(a.isMuxed ? 1 : 0);
-    if (byMuxed != 0) return byMuxed;
-
-    final byBitrate = b.bitrateKbps.compareTo(a.bitrateKbps);
-    if (byBitrate != 0) return byBitrate;
-
-    return a.formatId.compareTo(b.formatId);
-  });
-
-  if (quality.height == 0) return candidates.first;
 
   final withKnownHeight = candidates
       .where((stream) => stream.height > 0)
       .toList();
-  if (withKnownHeight.isEmpty) return candidates.first;
-
-  for (final stream in withKnownHeight) {
-    if (stream.height <= quality.height) return stream;
+  if (withKnownHeight.isEmpty) {
+    candidates.sort(_compareBest);
+    return candidates.first;
   }
 
-  return withKnownHeight.last;
+  final under = withKnownHeight
+      .where((stream) => stream.height <= quality.height)
+      .toList();
+  if (under.isNotEmpty) {
+    under.sort(_compareByHeightThenBitrate);
+    return under.first;
+  }
+
+  // Nothing at or below the requested ceiling: degrade to the smallest
+  // resolution above it, still picking the best bitrate at that height.
+  withKnownHeight.sort((a, b) {
+    final byHeight = a.height.compareTo(b.height);
+    if (byHeight != 0) return byHeight;
+    return _compareSameHeight(a, b);
+  });
+  return withKnownHeight.first;
+}
+
+/// Best overall (for [VideoQuality.best] or streams with no height metadata):
+/// tallest, then muxed, then highest bitrate, then stable format id.
+int _compareBest(MediaStream a, MediaStream b) {
+  final byHeight = b.height.compareTo(a.height);
+  if (byHeight != 0) return byHeight;
+
+  final byMuxed = (b.isMuxed ? 1 : 0).compareTo(a.isMuxed ? 1 : 0);
+  if (byMuxed != 0) return byMuxed;
+
+  return _compareSameHeight(a, b);
+}
+
+/// Within a concrete quality ceiling, resolution is fixed so quality comes
+/// down to bitrate; muxed only breaks an exact bitrate tie.
+int _compareByHeightThenBitrate(MediaStream a, MediaStream b) {
+  final byHeight = b.height.compareTo(a.height);
+  if (byHeight != 0) return byHeight;
+  return _compareSameHeight(a, b);
+}
+
+int _compareSameHeight(MediaStream a, MediaStream b) {
+  final byBitrate = b.bitrateKbps.compareTo(a.bitrateKbps);
+  if (byBitrate != 0) return byBitrate;
+
+  final byMuxed = (b.isMuxed ? 1 : 0).compareTo(a.isMuxed ? 1 : 0);
+  if (byMuxed != 0) return byMuxed;
+
+  return a.formatId.compareTo(b.formatId);
 }
 
 /// 0 = AAC/MP4, 1 = Opus/WebM, 2 = anything else.

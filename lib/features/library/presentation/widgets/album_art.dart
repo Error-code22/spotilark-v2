@@ -7,6 +7,15 @@ import '../../../../core/theme/app_theme.dart';
 import '../../data/art_cache.dart';
 import '../../data/library_providers.dart';
 
+/// Physical pixel extent to decode an image at for a [logical] dp box.
+///
+/// Flutter otherwise decodes covers at the file's full resolution (a 1400px
+/// JPEG is ~7.8 MB of RGBA) even for a 40dp row thumbnail, which is a major
+/// memory driver when browsing a large library. Render at display density
+/// (capped so huge player covers still stay crisp on high-DPI screens).
+int _decodeExtent(double logical, double devicePixelRatio) =>
+    (logical * devicePixelRatio).round().clamp(16, 2048);
+
 /// Album cover with a branded placeholder until bytes arrive.
 ///
 /// Songs without artwork use the Spotilark cover mark (`assets/images/
@@ -52,8 +61,10 @@ class AlbumArt extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final palette = Theme.of(context).extension<SpotilarkPalette>();
+    final theme = Theme.of(context);
+    final palette = theme.extension<SpotilarkPalette>();
     final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
+    final decode = _decodeExtent(size, MediaQuery.devicePixelRatioOf(context));
 
     // `??` short-circuits: the player's explicit radius never subscribes this
     // widget to the library setting (or its DB restore) — a trap for bare
@@ -80,6 +91,7 @@ class AlbumArt extends ConsumerWidget {
               width: size,
               height: size,
               fit: BoxFit.cover,
+              cacheWidth: decode,
               filterQuality: FilterQuality.medium,
               excludeFromSemantics: true,
               // A missing/broken asset must not produce a red error tile.
@@ -98,6 +110,7 @@ class AlbumArt extends ConsumerWidget {
             width: size,
             height: size,
             fit: BoxFit.cover,
+            cacheWidth: decode,
             errorBuilder: (_, _, _) => placeholder,
           ),
         );
@@ -113,8 +126,7 @@ class AlbumArt extends ConsumerWidget {
       );
     }
 
-    if (albumId == null) return placeholder;
-
+    if (albumId == null || albumId! <= 0) return placeholder;
     final art = ref.watch(albumArtProvider(albumId!)).value;
     if (art == null) return placeholder;
 
@@ -125,6 +137,7 @@ class AlbumArt extends ConsumerWidget {
         width: size,
         height: size,
         fit: BoxFit.cover,
+        cacheWidth: decode,
         // Decode errors (corrupt embedded art) fall back to the placeholder
         // rather than a red screen.
         errorBuilder: (_, _, _) => placeholder,
@@ -169,11 +182,16 @@ class _RemoteArtState extends State<_RemoteArt> {
     final url = _triedFallback ? widget.fallbackUrl : widget.primaryUrl;
     if (url == null || url.isEmpty) return widget.placeholder;
 
+    final decode = _decodeExtent(
+      widget.size,
+      MediaQuery.devicePixelRatioOf(context),
+    );
     return Image.network(
       url,
       width: widget.size,
       height: widget.size,
       fit: BoxFit.cover,
+      cacheWidth: decode,
       loadingBuilder: (_, child, progress) =>
           progress == null ? child : widget.placeholder,
       errorBuilder: (_, _, _) {
@@ -221,11 +239,16 @@ class VideoThumb extends ConsumerWidget {
     final thumb = ref.watch(videoThumbProvider(videoId)).value;
     if (thumb == null) return placeholder;
 
+    final decodeHeight = _decodeExtent(
+      height,
+      MediaQuery.devicePixelRatioOf(context),
+    );
     return Image.memory(
       thumb,
       width: width,
       height: height,
       fit: BoxFit.cover,
+      cacheHeight: decodeHeight,
       errorBuilder: (_, _, _) => placeholder,
     );
   }

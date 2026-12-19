@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
@@ -8,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../core/db/app_database.dart';
 import '../../core/db/app_settings_store.dart';
 import '../../core/db/database_provider.dart';
+import '../../../core/audio/media_item_track_id.dart';
 import '../../../features/playback/data/playback_providers.dart';
 import 'lrc_parser.dart';
 import 'lyrics_fetcher.dart';
@@ -47,7 +49,7 @@ final lyricsCacheDirProvider = FutureProvider<String?>((ref) async {
 /// never a crash surface.
 final lyricsForTrackProvider = FutureProvider.autoDispose
     .family<LrcDocument?, String>((ref, itemId) async {
-      final trackId = trackIdForItemId(itemId);
+      final trackId = trackIdForPlaybackItem(ref, itemId);
       if (trackId != null) {
         final db = ref.read(databaseProvider);
         final track = await (db.select(
@@ -64,7 +66,9 @@ final lyricsForTrackProvider = FutureProvider.autoDispose
 
         final cacheDir = await ref.read(lyricsCacheDirProvider.future);
         if (cacheDir != null) {
-          final legacy = await _readLyricsFile(p.join(cacheDir, '$trackId.lrc'));
+          final legacy = await _readLyricsFile(
+            p.join(cacheDir, '$trackId.lrc'),
+          );
           if (legacy != null) {
             await store.write(
               trackId: trackId,
@@ -95,31 +99,9 @@ final lyricsForTrackProvider = FutureProvider.autoDispose
         final mediaItem = ref.watch(mediaItemProvider).asData?.value;
         if (mediaItem == null || mediaItem.id != itemId) return null;
 
-        final track = Track(
-          id: 0,
-          title: mediaItem.title,
-          artist: mediaItem.artist ?? '',
-          album: '',
-          durationMs: mediaItem.duration?.inMilliseconds ?? 0,
-          sizeBytes: 0,
-          dateAddedSec: 0,
-          dateModifiedSec: 0,
-          mimeType: 'audio/mpeg',
-          isVideo: false,
-          folderPath: '',
-          fileName: '',
-          isHidden: false,
-          isUserHidden: false,
-          playCount: 0,
-          isFavorite: false,
-          favoritedAtMs: 0,
-          lastPlayedAtMs: 0,
-          listenedMs: 0,
-          isHiddenSuppressed: false,
-          isDeleted: false,
-        );
-
-        final result = await ref.read(lyricsFetcherProvider).fetch(track);
+        final result = await ref
+            .read(lyricsFetcherProvider)
+            .fetch(_trackForOnlineItem(mediaItem));
         if (result.status == LyricsFetchStatus.found &&
             result.lrcText != null) {
           return result.document;
@@ -130,12 +112,64 @@ final lyricsForTrackProvider = FutureProvider.autoDispose
       return null;
     });
 
+/// Builds the lyrics-lookup [Track] for an online (`youtube:`) item. There is
+/// no library row, so title/artist come from the item itself: playlist
+/// metadata carried in extras (e.g. clean Spotify names) wins over the
+/// YouTube video title and channel name.
+Track _trackForOnlineItem(MediaItem mediaItem) {
+  final extras = mediaItem.extras;
+  final hintTitle = extras?['lyricsTitle'];
+  final hintArtist = extras?['lyricsArtist'];
+  final title = hintTitle is String && hintTitle.trim().isNotEmpty
+      ? hintTitle.trim()
+      : mediaItem.title;
+  final artist = hintArtist is String && hintArtist.trim().isNotEmpty
+      ? hintArtist.trim()
+      : mediaItem.artist ?? '';
+  return Track(
+    id: 0,
+    title: title,
+    artist: artist,
+    album: '',
+    durationMs: mediaItem.duration?.inMilliseconds ?? 0,
+    sizeBytes: 0,
+    dateAddedSec: 0,
+    dateModifiedSec: 0,
+    mimeType: 'audio/mpeg',
+    isVideo: false,
+    folderPath: '',
+    fileName: '',
+    isHidden: false,
+    isUserHidden: false,
+    playCount: 0,
+    isFavorite: false,
+    favoritedAtMs: 0,
+    lastPlayedAtMs: 0,
+    listenedMs: 0,
+    isHiddenSuppressed: false,
+    isDeleted: false,
+  );
+}
+
 /// The trailing integer of a `content://media/.../<id>` MediaItem.id, or null
 /// when the id isn't a MediaStore URI (tests use arbitrary ids).
-int? trackIdForItemId(String itemId) {
-  final uri = Uri.tryParse(itemId);
-  if (uri == null || uri.pathSegments.isEmpty) return null;
-  return int.tryParse(uri.pathSegments.last);
+int? trackIdForItemId(String itemId) => trackIdFromPlaybackId(itemId);
+
+/// The library row behind [itemId]: prefers the `trackId` extra on the live
+/// [MediaItem] (desktop source ids are `file://` URIs ending in the file
+/// name, so parsing them cannot work), then falls back to the content-URI
+/// parse for items without extras.
+int? trackIdForPlaybackItem(Ref ref, String itemId) {
+  try {
+    final item = ref.read(mediaItemProvider).asData?.value;
+    if (item != null && item.id == itemId) {
+      final id = trackIdFromMediaItem(item);
+      if (id != null) return id;
+    }
+  } catch (_) {
+    // No audio handler in a plain harness — fall back to the URI parse.
+  }
+  return trackIdForItemId(itemId);
 }
 
 Future<({String text, LrcDocument document})?> _readLyricsFile(
@@ -220,8 +254,20 @@ class LyricsFetchController {
   final Ref _ref;
 
   Future<LyricsFetchResult> fetchFor(String itemId) async {
-    final trackId = trackIdForItemId(itemId);
-    if (trackId == null) return const LyricsFetchResult.notFound();
+    final trackId = trackIdForPlaybackItem(_ref, itemId);
+    if (trackId == null) {
+      // Online (`youtube:`) items have no library row to cache against, but
+      // the lyrics page still runs its auto/explicit online search on them.
+      if (itemId.startsWith('youtube:')) {
+        final mediaItem = _ref.read(mediaItemProvider).asData?.value;
+        if (mediaItem != null && mediaItem.id == itemId) {
+          return _ref
+              .read(lyricsFetcherProvider)
+              .fetch(_trackForOnlineItem(mediaItem));
+        }
+      }
+      return const LyricsFetchResult.notFound();
+    }
 
     final db = _ref.read(databaseProvider);
     final track = await (db.select(
@@ -247,7 +293,7 @@ class LyricsFetchController {
   /// SQLite rejects the write, so the page says "session only" instead of
   /// claiming a durable save.
   Future<bool> saveFor(String itemId, String text) async {
-    final trackId = trackIdForItemId(itemId);
+    final trackId = trackIdForPlaybackItem(_ref, itemId);
     if (trackId == null) return false;
     final ok = await _ref
         .read(lyricsStoreProvider)

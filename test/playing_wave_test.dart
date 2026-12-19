@@ -50,10 +50,20 @@ void main() {
     final wave = tester.widget<PlayingWave>(find.byType(PlayingWave));
     expect(wave.animate, isTrue);
     expect(find.byIcon(Icons.graphic_eq), findsNothing);
-    // A repeating ticker is scheduled — the bars are actually moving.
-    expect(tester.binding.transientCallbackCount, greaterThan(0));
+    // No continuous vsync ticker is scheduled (that forced 60 fps whole-window
+    // redraws on desktop); the bars advance on PlayingWave's low-frequency
+    // timer instead.
+    expect(tester.binding.transientCallbackCount, 0);
+    final wavePaint = find.descendant(
+      of: find.byType(PlayingWave),
+      matching: find.byType(CustomPaint),
+    );
+    final before = tester.widget<CustomPaint>(wavePaint).painter;
+    await tester.pump(PlayingWave.tickInterval + const Duration(milliseconds: 1));
+    final after = tester.widget<CustomPaint>(wavePaint).painter;
+    expect(identical(before, after), isFalse);
 
-    await tester.pumpWidget(const SizedBox()); // dispose the ticker
+    await tester.pumpWidget(const SizedBox()); // dispose the timer
   });
 
   testWidgets('paused row freezes the wave and schedules no frames', (

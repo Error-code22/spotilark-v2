@@ -26,6 +26,7 @@ abstract final class ConnectCapabilities {
   static const remoteLibrary = 'remote-library';
   static const playLocalTrack = 'play-local-track';
   static const openTrack = 'open-track';
+  static const liveRoom = 'live-room';
 
   /// All capabilities known to this build.
   static const all = <String>[
@@ -37,6 +38,7 @@ abstract final class ConnectCapabilities {
     remoteLibrary,
     playLocalTrack,
     openTrack,
+    liveRoom,
   ];
 
   /// The three capabilities every v1 build understands. Used as the fallback
@@ -114,6 +116,15 @@ sealed class ConnectMessage {
           payload,
         ),
         ConnectMediaGrant.typeName => ConnectMediaGrant.fromPayload(payload),
+        ConnectRoomJoin.typeName => ConnectRoomJoin.fromPayload(payload),
+        ConnectRoomWelcome.typeName => ConnectRoomWelcome.fromPayload(payload),
+        ConnectRoomState.typeName => ConnectRoomState.fromPayload(payload),
+        ConnectRoomClosed.typeName => ConnectRoomClosed.fromPayload(payload),
+        ConnectRoomLeave.typeName => ConnectRoomLeave.fromPayload(payload),
+        ConnectDiscoveryProbe.typeName =>
+            ConnectDiscoveryProbe.fromPayload(payload),
+        ConnectDiscoveryResponse.typeName =>
+            ConnectDiscoveryResponse.fromPayload(payload),
         _ => ConnectUnknown(type, payload),
       };
     } on ConnectProtocolException {
@@ -645,20 +656,30 @@ class ConnectPing extends ConnectMessage {
 }
 
 class ConnectPong extends ConnectMessage {
-  const ConnectPong({required this.sentAtMs});
+  const ConnectPong({required this.sentAtMs, this.serverTimeMs});
 
   static const typeName = 'pong';
 
   final int sentAtMs;
 
+  /// Host wall clock (ms since epoch) when the pong was built. Guests use it
+  /// to estimate clock offset. Null from older peers that don't send it.
+  final int? serverTimeMs;
+
   @override
   String get type => typeName;
 
   @override
-  Map<String, dynamic> get payload => {'sentAtMs': sentAtMs};
+  Map<String, dynamic> get payload => {
+    'sentAtMs': sentAtMs,
+    if (serverTimeMs != null) 'serverTimeMs': serverTimeMs,
+  };
 
   factory ConnectPong.fromPayload(Map<String, dynamic> json) {
-    return ConnectPong(sentAtMs: _int(json, 'sentAtMs', 0));
+    return ConnectPong(
+      sentAtMs: _lenientInt(json['sentAtMs'], 0),
+      serverTimeMs: _lenientIntOrNull(json['serverTimeMs']),
+    );
   }
 }
 
@@ -1031,6 +1052,450 @@ class ConnectMediaGrant extends ConnectMessage {
   @override
   String toString() =>
       'ConnectMediaGrant(token: ***, expiresAtMs: $expiresAtMs)';
+}
+
+/// One track announced in a room state frame. `local.id` is the host library
+/// track id (decimal string); `youtube.id` is the videoId. Never a file path.
+class RoomTrack {
+  const RoomTrack({
+    required this.source,
+    required this.id,
+    required this.title,
+    required this.artist,
+    required this.durationMs,
+    this.artUrl,
+  });
+
+  /// `'local'` or `'youtube'` in v1.
+  final String source;
+  final String id;
+  final String title;
+  final String artist;
+  final int durationMs;
+  final String? artUrl;
+
+  Map<String, dynamic> toJson() => {
+    'source': source,
+    'id': id,
+    'title': title,
+    'artist': artist,
+    'durationMs': durationMs,
+    if (artUrl != null) 'artUrl': artUrl,
+  };
+
+  factory RoomTrack.fromJson(Map<String, dynamic> json) {
+    return RoomTrack(
+      source: _lenientString(json['source'], 'local'),
+      id: _lenientString(json['id']),
+      title: _lenientString(json['title']),
+      artist: _lenientString(json['artist']),
+      durationMs: _lenientInt(json['durationMs']),
+      artUrl: _lenientStringOrNull(json['artUrl']),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is RoomTrack &&
+      other.source == source &&
+      other.id == id &&
+      other.title == title &&
+      other.artist == artist &&
+      other.durationMs == durationMs &&
+      other.artUrl == artUrl;
+
+  @override
+  int get hashCode =>
+      Object.hash(source, id, title, artist, durationMs, artUrl);
+}
+
+/// One listener in a room.
+class RoomListener {
+  const RoomListener({
+    required this.id,
+    required this.name,
+    required this.isHost,
+  });
+
+  final String id;
+  final String name;
+  final bool isHost;
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'isHost': isHost};
+
+  factory RoomListener.fromJson(Map<String, dynamic> json) {
+    return RoomListener(
+      id: _lenientString(json['id']),
+      name: _lenientString(json['name'], 'Listener'),
+      isHost: json['isHost'] as bool? ?? false,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is RoomListener &&
+      other.id == id &&
+      other.name == name &&
+      other.isHost == isHost;
+
+  @override
+  int get hashCode => Object.hash(id, name, isHost);
+}
+
+/// One room playback snapshot, embedded in `roomWelcome` and `roomState`.
+///
+/// `serverTimeMs` is the host wall clock when the snapshot was built and
+/// `positionMs` is the playhead at that instant. While playing, the guest
+/// target position at guest-local time `t` is
+/// `positionMs + ((t + offsetMs) - serverTimeMs)`.
+class RoomState {
+  const RoomState({
+    required this.roomId,
+    required this.seq,
+    required this.serverTimeMs,
+    required this.playing,
+    required this.positionMs,
+    required this.durationMs,
+    this.track,
+    required this.listeners,
+  });
+
+  final String roomId;
+  final int seq;
+  final int serverTimeMs;
+  final bool playing;
+  final int positionMs;
+  final int durationMs;
+  final RoomTrack? track;
+  final List<RoomListener> listeners;
+
+  Map<String, dynamic> toJson() => {
+    'roomId': roomId,
+    'seq': seq,
+    'serverTimeMs': serverTimeMs,
+    'playing': playing,
+    'positionMs': positionMs,
+    'durationMs': durationMs,
+    if (track != null) 'track': track!.toJson(),
+    'listeners': listeners.map((l) => l.toJson()).toList(growable: false),
+  };
+
+  factory RoomState.fromJson(Map<String, dynamic> json) {
+    return RoomState(
+      roomId: _lenientString(json['roomId']),
+      seq: _lenientInt(json['seq']),
+      serverTimeMs: _lenientInt(json['serverTimeMs']),
+      playing: json['playing'] as bool? ?? false,
+      positionMs: _lenientInt(json['positionMs']),
+      durationMs: _lenientInt(json['durationMs']),
+      track: json['track'] is Map
+          ? RoomTrack.fromJson(json['track'].cast<String, dynamic>())
+          : null,
+      listeners:
+          (json['listeners'] as List?)
+              ?.whereType<Map>()
+              .map((m) => RoomListener.fromJson(m.cast<String, dynamic>()))
+              .toList(growable: false) ??
+          const <RoomListener>[],
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is RoomState &&
+      other.roomId == roomId &&
+      other.seq == seq &&
+      other.serverTimeMs == serverTimeMs &&
+      other.playing == playing &&
+      other.positionMs == positionMs &&
+      other.durationMs == durationMs &&
+      other.track == track &&
+      _listenersEqual(other.listeners, listeners);
+
+  @override
+  int get hashCode => Object.hash(
+    roomId,
+    seq,
+    serverTimeMs,
+    playing,
+    positionMs,
+    durationMs,
+    track,
+    listeners,
+  );
+}
+
+bool _listenersEqual(List<RoomListener> a, List<RoomListener> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// Client → host: join a room by code. Sent over a fresh LAN WS (or the relay
+/// in L3) after `hello`.
+class ConnectRoomJoin extends ConnectMessage {
+  const ConnectRoomJoin({required this.code, required this.displayName});
+
+  static const typeName = 'roomJoin';
+
+  /// The 6-character room code, case-insensitive.
+  final String code;
+  final String displayName;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'code': code,
+    'displayName': displayName,
+  };
+
+  factory ConnectRoomJoin.fromPayload(Map<String, dynamic> json) {
+    return ConnectRoomJoin(
+      code: _lenientString(json['code']),
+      displayName: _lenientString(json['displayName'], 'Listener'),
+    );
+  }
+}
+
+/// Host → client: accepts a room join and carries the first snapshot.
+class ConnectRoomWelcome extends ConnectMessage {
+  const ConnectRoomWelcome({
+    required this.roomId,
+    required this.code,
+    required this.hostName,
+    required this.role, // 'host' | 'guest'
+    required this.listeners,
+    required this.state,
+  });
+
+  static const typeName = 'roomWelcome';
+
+  final String roomId;
+  final String code;
+  final String hostName;
+  final String role;
+  final List<RoomListener> listeners;
+  final RoomState state;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'roomId': roomId,
+    'code': code,
+    'hostName': hostName,
+    'role': role,
+    'listeners': listeners.map((l) => l.toJson()).toList(growable: false),
+    'state': state.toJson(),
+  };
+
+  factory ConnectRoomWelcome.fromPayload(Map<String, dynamic> json) {
+    return ConnectRoomWelcome(
+      roomId: _lenientString(json['roomId']),
+      code: _lenientString(json['code']),
+      hostName: _lenientString(json['hostName'], 'Host'),
+      role: _lenientString(json['role'], 'guest'),
+      listeners:
+          (json['listeners'] as List?)
+              ?.whereType<Map>()
+              .map((m) => RoomListener.fromJson(m.cast<String, dynamic>()))
+              .toList(growable: false) ??
+          const <RoomListener>[],
+      state: RoomState.fromJson(_map(json['state'])),
+    );
+  }
+}
+
+/// Host → client: the current room snapshot, broadcast on a tick and
+/// immediately on play/pause/seek/track/listener change.
+class ConnectRoomState extends ConnectMessage {
+  const ConnectRoomState({
+    required this.roomId,
+    required this.seq,
+    required this.serverTimeMs,
+    required this.playing,
+    required this.positionMs,
+    required this.durationMs,
+    this.track,
+    required this.listeners,
+  });
+
+  static const typeName = 'roomState';
+
+  final String roomId;
+  final int seq;
+  final int serverTimeMs;
+  final bool playing;
+  final int positionMs;
+  final int durationMs;
+  final RoomTrack? track;
+  final List<RoomListener> listeners;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'roomId': roomId,
+    'seq': seq,
+    'serverTimeMs': serverTimeMs,
+    'playing': playing,
+    'positionMs': positionMs,
+    'durationMs': durationMs,
+    if (track != null) 'track': track!.toJson(),
+    'listeners': listeners.map((l) => l.toJson()).toList(growable: false),
+  };
+
+  factory ConnectRoomState.fromPayload(Map<String, dynamic> json) {
+    return ConnectRoomState(
+      roomId: _lenientString(json['roomId']),
+      seq: _lenientInt(json['seq']),
+      serverTimeMs: _lenientInt(json['serverTimeMs']),
+      playing: json['playing'] as bool? ?? false,
+      positionMs: _lenientInt(json['positionMs']),
+      durationMs: _lenientInt(json['durationMs']),
+      track: json['track'] is Map
+          ? RoomTrack.fromJson(json['track'].cast<String, dynamic>())
+          : null,
+      listeners:
+          (json['listeners'] as List?)
+              ?.whereType<Map>()
+              .map((m) => RoomListener.fromJson(m.cast<String, dynamic>()))
+              .toList(growable: false) ??
+          const <RoomListener>[],
+    );
+  }
+}
+
+/// Host → client: the room has ended. `reason` is `ended`, `kicked`,
+/// `expired` or `hostLeft`.
+class ConnectRoomClosed extends ConnectMessage {
+  const ConnectRoomClosed({required this.reason});
+
+  static const typeName = 'roomClosed';
+
+  /// `ended`, `kicked`, `expired` or `hostLeft`.
+  final String reason;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {'reason': reason};
+
+  factory ConnectRoomClosed.fromPayload(Map<String, dynamic> json) {
+    return ConnectRoomClosed(reason: _lenientString(json['reason'], 'ended'));
+  }
+}
+
+/// Client → host: leave the room. Sent by a room guest to disconnect cleanly.
+class ConnectRoomLeave extends ConnectMessage {
+  const ConnectRoomLeave();
+
+  static const typeName = 'roomLeave';
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => const <String, dynamic>{};
+
+  factory ConnectRoomLeave.fromPayload(Map<String, dynamic> json) =>
+      ConnectRoomLeave();
+}
+
+/// Client → host: discovery probe over the Connect WebSocket on port 8787.
+///
+/// Used when UDP broadcast is blocked (e.g. mobile hotspot AP isolation).
+/// The host replies with [ConnectDiscoveryResponse] if a live room is open,
+/// then closes the session.
+class ConnectDiscoveryProbe extends ConnectMessage {
+  const ConnectDiscoveryProbe({this.code});
+
+  static const typeName = 'discoveryProbe';
+
+  /// Optional room code to probe. Null = wildcard probe for any open room.
+  final String? code;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    if (code != null) 'code': code,
+  };
+
+  factory ConnectDiscoveryProbe.fromPayload(Map<String, dynamic> json) {
+    return ConnectDiscoveryProbe(
+      code: _lenientStringOrNull(json['code']),
+    );
+  }
+}
+
+/// Host → client: discovery response carrying the open live room's info.
+class ConnectDiscoveryResponse extends ConnectMessage {
+  const ConnectDiscoveryResponse({
+    required this.roomId,
+    required this.code,
+    required this.hostName,
+    required this.port,
+    this.nowPlaying,
+    this.listeners = const [],
+  });
+
+  static const typeName = 'discoveryResponse';
+
+  /// Stable room id (opaque; never the code).
+  final String roomId;
+
+  /// The current 6-character invite code carried by discovery/QR.
+  final String code;
+
+  /// Human-readable host name advertised in discovery responses.
+  final String hostName;
+
+  /// LAN port the host listens on for room guest WebSockets.
+  final int port;
+
+  /// Currently playing track title, if any.
+  final String? nowPlaying;
+
+  /// Host first, then joined guests.
+  final List<RoomListener> listeners;
+
+  @override
+  String get type => typeName;
+
+  @override
+  Map<String, dynamic> get payload => {
+    'roomId': roomId,
+    'code': code,
+    'hostName': hostName,
+    'port': port,
+    if (nowPlaying != null) 'nowPlaying': nowPlaying,
+    'listeners': listeners.map((l) => l.toJson()).toList(growable: false),
+  };
+
+  factory ConnectDiscoveryResponse.fromPayload(Map<String, dynamic> json) {
+    return ConnectDiscoveryResponse(
+      roomId: _lenientString(json['roomId']),
+      code: _lenientString(json['code']),
+      hostName: _lenientString(json['hostName'], 'Host'),
+      port: _int(json, 'port', 8787),
+      nowPlaying: _lenientStringOrNull(json['nowPlaying']),
+      listeners:
+          (json['listeners'] as List?)
+              ?.whereType<Map>()
+              .map((m) => RoomListener.fromJson(m.cast<String, dynamic>()))
+              .toList(growable: false) ??
+          const <RoomListener>[],
+    );
+  }
 }
 
 /// A newer peer sent a type this build does not know. Services ignore it.

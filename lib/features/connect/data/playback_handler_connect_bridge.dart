@@ -10,6 +10,7 @@ import 'dart:math';
 import 'package:audio_service/audio_service.dart';
 
 import '../../../core/audio/audio_handler.dart';
+import '../../../core/audio/media_item_track_id.dart';
 import '../../../core/db/app_database.dart';
 import '../../playback/data/play_context.dart';
 import '../../streaming/online_playback.dart';
@@ -57,6 +58,7 @@ class PlaybackHandlerConnectBridge implements ConnectPlaybackBridge {
       positionMs: position.inMilliseconds,
       durationMs: duration.inMilliseconds,
       mediaId: item?.id,
+      trackId: item == null ? null : trackIdFromMediaItem(item),
       title: item?.title,
       artist: item?.artist,
       artUrl: item?.artUri?.toString(),

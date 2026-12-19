@@ -26,7 +26,6 @@ import 'package:spotilark/features/streaming/media_extractor.dart';
 import 'package:spotilark/features/streaming/online_search.dart';
 import 'package:spotilark/features/streaming/stream_models.dart';
 import 'package:spotilark/features/streaming/stream_resolver.dart';
-import 'dart:io';
 
 import 'package:spotilark/features/library/data/library_providers.dart'
     show libraryScannerProvider, playlistControllerProvider, PlaylistController;
@@ -34,6 +33,7 @@ import 'package:spotilark/features/streaming/media_availability.dart'
     show OnlineStatusController, OnlineStatus, onlineStatusProvider;
 import 'package:spotilark/features/streaming/online_playlist.dart';
 import 'package:spotilark/features/streaming/spotify_playlist.dart';
+import 'package:spotilark/features/streaming/spotify_url_importer.dart';
 import 'package:spotilark/features/streaming/streaming_providers.dart'
     show
         onlineSearchProvider,
@@ -348,42 +348,43 @@ void main() {
     await _closeDb(tester);
   });
 
-  testWidgets('a stale inline identify result does not follow you into search', (
-    tester,
-  ) async {
-    db = await _seededDb();
-    _mockMediaStore(tester);
+  testWidgets(
+    'a stale inline identify result does not follow you into search',
+    (tester) async {
+      db = await _seededDb();
+      _mockMediaStore(tester);
 
-    // Simulate a match that finished on a previous search visit: the flow is
-    // app-global, so its `done` state survives the route.
-    final flow = _StaleIdentifyFlow(
-      const IdentifyState(
-        status: IdentifyStatus.done,
-        result: RecognitionSuccess(
-          key: 'stale',
-          title: 'Stale Song',
-          artist: 'Stale Artist',
-          album: '',
-          score: 0.9,
-          matchedTrackId: null,
+      // Simulate a match that finished on a previous search visit: the flow is
+      // app-global, so its `done` state survives the route.
+      final flow = _StaleIdentifyFlow(
+        const IdentifyState(
+          status: IdentifyStatus.done,
+          result: RecognitionSuccess(
+            key: 'stale',
+            title: 'Stale Song',
+            artist: 'Stale Artist',
+            album: '',
+            score: 0.9,
+            matchedTrackId: null,
+          ),
         ),
-      ),
-    );
-    await _pumpApp(
-      tester,
-      db,
-      extraOverrides: [identifyFlowProvider.overrideWith(() => flow)],
-    );
+      );
+      await _pumpApp(
+        tester,
+        db,
+        extraOverrides: [identifyFlowProvider.overrideWith(() => flow)],
+      );
 
-    await tester.tap(find.byTooltip('Search'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pumpAndSettle();
 
-    expect(find.byType(SearchScreen), findsOneWidget);
-    expect(find.text('Stale Song'), findsNothing);
-    expect(find.text('Search everything'), findsOneWidget);
+      expect(find.byType(SearchScreen), findsOneWidget);
+      expect(find.text('Stale Song'), findsNothing);
+      expect(find.text('Search everything'), findsOneWidget);
 
-    await _closeDb(tester);
-  });
+      await _closeDb(tester);
+    },
+  );
 
   testWidgets('multi-token queries AND across fields; misses say so', (
     tester,
@@ -611,23 +612,21 @@ class _FakePlaylistImporter implements OnlinePlaylistImporter {
   }
 }
 
-/// Fake Spotify playlist importer (desktop only) - extends the real class.
-class _FakeSpotifyImporter extends YtDlpSpotifyPlaylistImporter {
-  _FakeSpotifyImporter()
-    : super(
-        binary: 'dummy',
-        runner: (_, _) async => ProcessResult(0, 0, '', ''),
-      );
-
+/// Fake Spotify playlist importer backed by the shared embed importer
+/// interface (all platforms).
+class _FakeSpotifyImporter implements SpotifyPlaylistImporter {
   @override
-  Future<List<SpotifyTrack>> importTracks(String url) async {
-    return const [
-      SpotifyTrack(
-        title: 'Test Spotify Track',
-        artist: 'Test Artist',
-        durationMs: 200000,
-      ),
-    ];
+  Future<ImportedPlaylist> importPlaylist(String url) async {
+    return const ImportedPlaylist(
+      title: 'Test Playlist',
+      tracks: [
+        SpotifyTrack(
+          title: 'Test Spotify Track',
+          artist: 'Test Artist',
+          durationMs: 200000,
+        ),
+      ],
+    );
   }
 }
 

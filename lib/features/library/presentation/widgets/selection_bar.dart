@@ -39,43 +39,40 @@ class SelectionBar extends ConsumerWidget {
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainerHigh,
       elevation: 8,
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 60,
-          child: Row(
-            children: [
-              _BarAction(
-                icon: Icons.playlist_add,
-                label: 'Add',
-                color: accent,
-                onTap: enabled ? () => _addToPlaylist(context, ref) : null,
-              ),
-              _BarAction(
-                icon: selected.every((t) => t.isFavorite)
-                    ? Icons.favorite
-                    : Icons.favorite_border,
-                label: selected.every((t) => t.isFavorite) ? 'Unlike' : 'Like',
-                color: accent,
-                onTap: enabled ? () => _like(context, ref, selected) : null,
-              ),
-              _BarAction(
-                icon: Icons.delete_outline,
-                label: 'Delete',
-                color: accent,
-                onTap: enabled ? () => _delete(context, ref, selected) : null,
-              ),
-              _BarAction(
-                icon: Icons.info_outline,
-                label: 'Info',
-                color: accent,
-                // Lark's info panel is a single-item view.
-                onTap: selected.length == 1
-                    ? () => showTrackInfoSheet(context, selected.single)
-                    : null,
-              ),
-            ],
-          ),
+      child: SizedBox(
+        height: 60,
+        child: Row(
+          children: [
+            _BarAction(
+              icon: Icons.playlist_add,
+              label: 'Add',
+              color: accent,
+              onTap: enabled ? () => _addToPlaylist(context, ref) : null,
+            ),
+            _BarAction(
+              icon: selected.every((t) => t.isFavorite)
+                  ? Icons.favorite
+                  : Icons.favorite_border,
+              label: selected.every((t) => t.isFavorite) ? 'Unlike' : 'Like',
+              color: accent,
+              onTap: enabled ? () => _like(context, ref, selected) : null,
+            ),
+            _BarAction(
+              icon: Icons.delete_outline,
+              label: 'Delete',
+              color: accent,
+              onTap: enabled ? () => _delete(context, ref, selected) : null,
+            ),
+            _BarAction(
+              icon: Icons.info_outline,
+              label: 'Info',
+              color: accent,
+              // Lark's info panel is a single-item view.
+              onTap: selected.length == 1
+                  ? () => showTrackInfoSheet(context, selected.single)
+                  : null,
+            ),
+          ],
         ),
       ),
     );
@@ -83,16 +80,20 @@ class SelectionBar extends ConsumerWidget {
 
   Future<void> _addToPlaylist(BuildContext context, WidgetRef ref) async {
     final selection = ref.read(selectionProvider).toList(growable: false);
-    // Capture the notifier and messenger BEFORE the sheet: the bar is
-    // unmounted as soon as the selection clears, and `ref` is unsafe then.
+    // Capture everything before awaiting: the bar is unmounted as soon as
+    // the selection clears, and `ref`/context are unsafe after that.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
     final selectionController = ref.read(selectionProvider.notifier);
     final added = await showAddToPlaylistSheet(context, selection);
     if (!added) return;
     selectionController.clear();
-    showPillToast(
-      context,
-      'Added ${selection.length} '
-      '${selection.length == 1 ? 'song' : 'songs'} to the playlist',
+    showPillToastCaptured(
+      container: container,
+      messenger: messenger,
+      text:
+          'Added ${selection.length} '
+          '${selection.length == 1 ? 'song' : 'songs'} to the playlist',
     );
   }
 
@@ -105,11 +106,14 @@ class SelectionBar extends ConsumerWidget {
     final favorite = !selected.every((t) => t.isFavorite);
     final repo = ref.read(libraryRepositoryProvider);
     final selectionController = ref.read(selectionProvider.notifier);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
     selectionController.clear();
     await repo.setTracksFavorite(ids, favorite: favorite);
-    showPillToast(
-      context,
-      favorite
+    showPillToastCaptured(
+      container: container,
+      messenger: messenger,
+      text: favorite
           ? '${ids.length} ${ids.length == 1 ? 'song' : 'songs'} added to Liked'
           : '${ids.length} ${ids.length == 1 ? 'song' : 'songs'} removed from Liked',
     );
@@ -121,20 +125,26 @@ class SelectionBar extends ConsumerWidget {
     List<Track> selected,
   ) async {
     final ids = selected.map((t) => t.id).toList(growable: false);
-    // Capture everything the snackbar will touch. The Undo action outlives
-    // this widget (the bar unmounts when the selection clears), and a `ref`
-    // read from an unmounted Consumer throws (S18 "ref after dispose").
+    // Capture everything the toast will touch. The Undo action outlives this
+    // widget (the bar unmounts when the selection clears), and a `ref` read
+    // from an unmounted Consumer throws (S18 "ref after dispose").
     final repo = ref.read(libraryRepositoryProvider);
     final selectionController = ref.read(selectionProvider.notifier);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
     selectionController.clear();
     try {
       await repo.setTracksHidden(ids);
     } catch (_) {
       return; // stream is still truth; nothing vanished
     }
-    showPillToast(
-      context,
-      '${ids.length} ${ids.length == 1 ? 'song' : 'songs'} removed',
+    // Delete needs an Undo action — delivered by the top pill toast.
+    showPillToastCaptured(
+      container: container,
+      messenger: messenger,
+      text: '${ids.length} ${ids.length == 1 ? 'song' : 'songs'} removed',
+      actionLabel: 'Undo',
+      onAction: () => repo.setTracksHidden(ids, hidden: false),
     );
   }
 }

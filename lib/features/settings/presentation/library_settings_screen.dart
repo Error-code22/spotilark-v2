@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../library/data/cover_art_providers.dart';
 import '../../library/data/library_providers.dart';
 
 /// Library settings: scan filter, links to related screens, and rescan action.
@@ -76,15 +77,20 @@ class LibrarySettingsScreen extends ConsumerWidget {
             title: const Text('Rescan library'),
             subtitle: const Text('Full scan of configured folders'),
             trailing: FilledButton.tonalIcon(
-              onPressed: () => ref.read(libraryControllerProvider.notifier).rescan(),
+              onPressed: () =>
+                  ref.read(libraryControllerProvider.notifier).rescan(),
               icon: const Icon(Icons.refresh, size: 18),
               label: const Text('Rescan'),
               style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
               ),
             ),
             onTap: () => ref.read(libraryControllerProvider.notifier).rescan(),
           ),
+          _FetchMissingCoversTile(accent: accent),
         ],
       ),
     );
@@ -97,6 +103,72 @@ class LibrarySettingsScreen extends ConsumerWidget {
       useSafeArea: true,
       builder: (sheetContext) => _ScanFilterSheet(),
     );
+  }
+}
+
+/// Maintenance action: look up online covers for albums with no local art.
+class _FetchMissingCoversTile extends ConsumerWidget {
+  const _FetchMissingCoversTile({required this.accent});
+
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(coverArtBackfillProvider);
+    final running = state.isRunning;
+    final subtitle = switch (state.status) {
+      CoverArtBackfillStatus.running =>
+        state.total > 0
+            ? 'Searching catalogs… ${state.processed}/${state.total}'
+            : 'Searching catalogs…',
+      CoverArtBackfillStatus.done => _summary(state),
+      CoverArtBackfillStatus.idle =>
+        'Looks up covers online for albums with no local art',
+    };
+
+    void start() =>
+        ref.read(libraryControllerProvider.notifier).fetchMissingCovers();
+
+    return ListTile(
+      key: const ValueKey('fetch-missing-covers'),
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(Icons.image_search_outlined, color: accent),
+      title: const Text('Fetch missing covers'),
+      subtitle: Text(subtitle),
+      trailing: running
+          ? const SizedBox(
+              key: ValueKey('fetch-missing-covers-progress'),
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : FilledButton.tonalIcon(
+              key: const ValueKey('fetch-missing-covers-button'),
+              onPressed: start,
+              icon: const Icon(Icons.download_rounded, size: 18),
+              label: const Text('Fetch'),
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+              ),
+            ),
+      onTap: running ? null : start,
+    );
+  }
+
+  static String _summary(CoverArtBackfillState state) {
+    if (state.offline) {
+      return 'Offline — ${state.added} added, ${state.failed} failed. '
+          'Try again later.';
+    }
+    final parts = <String>[];
+    if (state.added > 0) parts.add('${state.added} added');
+    if (state.notFound > 0) parts.add('${state.notFound} not found');
+    if (state.failed > 0) parts.add('${state.failed} failed');
+    if (parts.isEmpty) return 'All albums already have covers';
+    return 'Last run: ${parts.join(', ')}';
   }
 }
 
@@ -147,7 +219,8 @@ class _ScanFilterSheet extends ConsumerWidget {
 
   static const _options = [
     (0, 'Off', 'Include every audio file'),
-    (15000, '15 seconds', 'Skip voice notes and short effects'),
+    (10000, '10 seconds', 'Skip 2–5s game clips and short voice notes'),
+    (15000, '15 seconds', 'Skip voice notes and short effects (default)'),
     (30000, '30 seconds', 'Skip short clips and jingles'),
     (60000, '1 minute', 'Music-only libraries'),
     (120000, '2 minutes', 'Long-form libraries'),
@@ -196,6 +269,9 @@ class _ScanFilterSheet extends ConsumerWidget {
                 onTap: () {
                   ref.read(scanMinDurationProvider.notifier).set(option.$1);
                   Navigator.of(context).pop();
+                  // Apply immediately so short clips disappear (or return)
+                  // without making the user find "Rescan library" too.
+                  ref.read(libraryControllerProvider.notifier).rescan();
                 },
               ),
             const SizedBox(height: 8),

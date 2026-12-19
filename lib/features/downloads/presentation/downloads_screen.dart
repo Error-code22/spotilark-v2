@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/ui/app_toast.dart';
 import '../../../core/utils/format.dart';
 import '../../video/presentation/video_player_screen.dart';
 import '../data/download_models.dart';
@@ -70,73 +71,75 @@ class DownloadsScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.only(bottom: 24),
           children: [
-          ListTile(
-            leading: Icon(Icons.offline_pin_outlined, color: accent),
-            title: Text(
-              saved.isEmpty
-                  ? 'Nothing saved yet'
-                  : '${saved.length} '
-                        '${saved.length == 1 ? 'track' : 'tracks'} · '
-                        '${formatBytes(state.totalBytes)}',
-            ),
-            subtitle: const Text(
-              'Saved in this app\'s data folder, not in your music folders. '
-              'Deleting a download never removes the song from playlists.',
-            ),
-          ),
-          if (!ref.watch(downloadsSupportedProvider)) ...[
-            const Divider(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Text(
-                'Saving audio for offline is not supported on this platform.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.hintColor,
-                  height: 1.4,
-                ),
+            ListTile(
+              leading: Icon(Icons.offline_pin_outlined, color: accent),
+              title: Text(
+                saved.isEmpty
+                    ? 'Nothing saved yet'
+                    : '${saved.length} '
+                          '${saved.length == 1 ? 'track' : 'tracks'} · '
+                          '${formatBytes(state.totalBytes)}',
+              ),
+              subtitle: const Text(
+                'Saved in this app\'s data folder, not in your music folders. '
+                'Deleting a download never removes the song from playlists.',
               ),
             ),
-          ],
-          // Mobile opt-in gate.
-          if (isMobile) ...[
-            const Divider(),
-            _MobileOptInGate(manager: manager),
-          ],
-          if (active.isNotEmpty) ...[
-            const Divider(),
-            const _Section('Downloading'),
-            for (final job in active) _ActiveJobTile(job: job, manager: manager),
-          ],
-          if (finished.isNotEmpty) ...[
-            const Divider(),
-            const _Section('Finished'),
-            for (final job in finished) _FinishedJobTile(job: job, manager: manager),
-          ],
-          if (saved.isNotEmpty) ...[
-            const Divider(),
-            const _Section('Available offline'),
-            for (final track in saved) _SavedTrackTile(track: track),
-          ],
-          if (saved.isEmpty && active.isEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
-              child: Text(
-                isMobile
-                    ? 'Search YouTube, tap the ⋮ on a result and choose '
-                          '"Download for offline". The audio stream is saved '
-                          'as-is, cover included.'
-                    : 'Search YouTube, tap the ⋮ on a result and choose '
-                          '"Download audio" or "Download video". The cover is '
-                          'saved next to the file; videos above 720p need '
-                          'ffmpeg on PATH.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.hintColor,
-                  height: 1.5,
+            if (!ref.watch(downloadsSupportedProvider)) ...[
+              const Divider(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Text(
+                  'Saving audio for offline is not supported on this platform.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.hintColor,
+                    height: 1.4,
+                  ),
                 ),
               ),
-            ),
-        ],
-      ),
+            ],
+            // Mobile opt-in gate.
+            if (isMobile) ...[
+              const Divider(),
+              _MobileOptInGate(manager: manager),
+            ],
+            if (active.isNotEmpty) ...[
+              const Divider(),
+              const _Section('Downloading'),
+              for (final job in active)
+                _ActiveJobTile(job: job, manager: manager),
+            ],
+            if (finished.isNotEmpty) ...[
+              const Divider(),
+              const _Section('Finished'),
+              for (final job in finished)
+                _FinishedJobTile(job: job, manager: manager),
+            ],
+            if (saved.isNotEmpty) ...[
+              const Divider(),
+              const _Section('Available offline'),
+              for (final track in saved) _SavedTrackTile(track: track),
+            ],
+            if (saved.isEmpty && active.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
+                child: Text(
+                  isMobile
+                      ? 'Search YouTube, tap the ⋮ on a result and choose '
+                            '"Download for offline". The audio stream is saved '
+                            'as-is, cover included.'
+                      : 'Search YouTube, tap the ⋮ on a result and choose '
+                            '"Download audio" or "Download video". The cover is '
+                            'saved next to the file; videos above 720p need '
+                            'ffmpeg on PATH.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.hintColor,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -192,9 +195,7 @@ class _MobileOptInGateState extends State<_MobileOptInGate> {
         icon: const Icon(Icons.cloud_download_outlined),
         label: const Text('Enable YouTube audio downloads'),
         onPressed: _enable,
-        style: FilledButton.styleFrom(
-          minimumSize: const Size.fromHeight(48),
-        ),
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
       ),
     );
   }
@@ -317,9 +318,7 @@ class _SavedTrackTile extends ConsumerWidget {
         ? Uri.file(artwork).toString()
         : track.thumbnailUrl;
 
-    final storage = track.isVideo
-        ? TrackStorage.stream
-        : TrackStorage.local;
+    final storage = track.isVideo ? TrackStorage.stream : TrackStorage.local;
 
     return TrackTile(
       videoId: track.videoId,
@@ -345,12 +344,7 @@ class _SavedTrackTile extends ConsumerWidget {
           await playDownloadedTrack(ref, track);
         } catch (_) {
           if (!context.mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              behavior: SnackBarBehavior.floating,
-              content: Text('Could not play the saved file.'),
-            ),
-          );
+          showPillToast(context, 'Could not play the saved file.');
         }
       },
       trailing: [

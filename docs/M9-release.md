@@ -1,4 +1,4 @@
-# M9 — release build (signing, arm64, checklist)
+﻿# M9 — release build (signing, arm64, checklist)
 
 _Status: M0–M8 are code-complete; M9 is the only **v1 shipping** milestone
 left. The Gradle/signing configuration and the arm64 ABI filter are in the repo
@@ -39,17 +39,25 @@ notepad android\key.properties     # fill the four values
 ## 2. Build
 
 ```powershell
-flutter build apk --release
+flutter build apk --release --split-per-abi
 ```
 
-Output: `build\app\outputs\flutter-apk\app-release.apk`.
+Outputs: `build\app\outputs\flutter-apk\app-arm64-v8a-release.apk`,
+`app-armeabi-v7a-release.apk` and `app-x86_64-release.apk` (share the
+**arm64-v8a** one with modern phones; each is ~40-50 MB).
 
-- The APK contains **arm64-v8a only** (`ndk.abiFilters` in
-  `android/app/build.gradle.kts`). That is the v1 target; libmpv alone would
-  otherwise add ~40 MB per ABI.
+- **Do not add `ndk.abiFilters` to `android/app/build.gradle.kts`.** Android's
+  Gradle plugin rejects it when `--split-per-abi` sets ABI splits
+  (`Conflicting configuration : 'arm64-v8a' in ndk abiFilters cannot be present
+  when splits abi filters are set`). A plain universal `flutter build apk
+  --release` carries all three ABIs (~126 MB); the old arm64 filter did not
+  actually remove the other ABIs from the universal build. Removed 2026-12-18.
 - No minify/shrink in v1 (media_kit/audio_service keep rules would need device
   testing first).
-- `versionName`/`versionCode` come from `pubspec.yaml` (`version: 1.0.0+1`).
+- `versionName`/`versionCode` come from `pubspec.yaml` (currently `1.1.1+3`).
+  With `--split-per-abi`, Flutter offsets each APK's `versionCode` by ABI
+  (`1000`/`2000`/`4000 + build`), so installed arm64 `2003` reports
+  `buildNumber = 2003`; the updater strips that offset before comparing tags.
   Bump both for every distributed build.
 
 ## 3. Install
@@ -131,3 +139,77 @@ the signed release build, in this order:
 flutter analyze
 flutter test --concurrency=1   # 193/193, schema v9, resume included
 ```
+
+## 7. 1.1.0+2 addendum (2026-12-19)
+
+- **Live invite links:** `AndroidManifest.xml` declares an exported
+  `VIEW`/`DEFAULT`/`BROWSABLE` intent filter for `spotilark://live`; the router
+  maps `spotilark://live`, `spotilark://live/join`, `spotilark://join` and
+  legacy `/join` to `/live` with query parameters preserved. Reinstall the
+  rebuilt APK (not a Dart-only hot reload) before testing invite links.
+- **Windows firewall:** `installer/spotilark.iss` now creates an inbound
+  `netsh advfirewall` rule for TCP 8787 during installation, so normal users
+  do not configure Windows Firewall manually for Connect/Live LAN. The
+  portable `spotilark.exe` has no installer rule; only the setup adds it.
+- **Rebuild all artifacts after 1.1.0+2 fixes:** Windows release, split APKs
+  (`flutter build apk --release --split-per-abi`) and Inno Setup installer
+  (`iscc installer\spotilark.iss`). Source changes since the first 1.1.0
+  artifacts include cover-art guards, 15 s default scan filter, live QR/share
+  and deep links, audio+video search prefetch, online seek fix, collapsible
+  library search header, non-blocking notification artwork and the long-audio
+  resume-jump fix (`currentIndexStream` repeat filter + 2 s resume tolerance;
+  `test/long_form_resume_jump_test.dart`).
+- **Validation:** 209 targeted tests passed, plus 3 new resume-jump tests and
+  80 playback-suite tests; `flutter analyze --no-pub` has only accepted
+  info/warning noise plus pre-existing `remote_offline_download_test.dart`
+  `engine` errors. Device verification pending (phone disconnected).
+- **Artifacts rebuilt again 2026-12-19** after the long-audio resume-jump fix into
+  `build/release-upload/`: arm64-v8a 44.66 MB, armeabi-v7a 40.59 MB, x86_64
+  50.27 MB APKs; fresh Windows build (`data\app.so`, stub exe 0.14 MB);
+  `Spotilark-1.1.0-setup.exe` 26.41 MB with firewall rule. Draft `v1.1.0+2`
+  assets still need re-upload/publish and phone testing.
+
+## 8. 1.1.1+3 update-compatibility pass (2026-12-19)
+
+- **Version bump:** `pubspec.yaml` `1.1.0+2` → `1.1.1+3`; installer
+  `MyAppVersion` `1.1.1`; Android `versionName=1.1.1`, split versionCodes
+  `1003` (armeabi-v7a), `2003` (arm64-v8a), `4003` (x86_64); Windows
+  `FileVersion`/`ProductVersion` `1.1.1+3`. The semantic patch bump is required
+  for already-installed 1.1.0 apps to see the update: Android reports its
+  split `versionCode` (`2002` on arm64) as `buildNumber`, and the old release
+  code compares tag build directly (`v1.1.1+3` wins on patch, not build).
+- **Updater normalization:** new `normalizeInstalledBuild` in
+  `update_models.dart` strips Flutter's `--split-per-abi` ABI offset
+  (`1000`/`2000`/`4000`) on Android before comparing with the release tag, so
+  installed 1.1.1 split APKs (arm64 `2003` → `3`) are correctly up to date on
+  `v1.1.1+3` and still detect `v1.1.1+4`. Unit tests cover this in
+  `test/updater_models_client_test.dart`.
+- **GitHub upload (done 2026-12-19):** published release tagged
+  `v1.1.1+3` (not draft); attach
+  `Spotilark-1.1.1-arm64-v8a.apk`,
+  `Spotilark-1.1.1-armeabi-v7a.apk` and `Spotilark-1.1.1-setup.exe`
+  (Windows updater only selects `*setup*.exe`); repo `Error-code22/spotilark-v2`
+  is public (was private), so unauthenticated checks work. Published
+  `v1.1.1+3` with the two APKs and the setup exe; x86_64 was skipped
+  (emulator-only, and the updater's asset scoring never selects it). Shipped
+  1.1.1+3 still throttles auto-checks to once per 24 h; source now uses a 1 h
+  window for the next build. Manual
+  Settings → About → Check for updates works immediately.
+- **Artifacts rebuilt 2026-12-19** into `build/release-upload/` (only 1.1.1
+  files remain): arm64-v8a 44.66 MB, armeabi-v7a 40.59 MB, x86_64 50.27 MB
+  APKs, `Spotilark-1.1.1-setup.exe` 26.41 MB, runner stub exe 0.14 MB.
+
+## 9. 1.1.1+3 published + hourly check (2026-12-19)
+
+- **Release live:** `v1.1.1+3` published (not draft) on the now-public
+  `Error-code22/spotilark-v2` with `Spotilark-1.1.1-arm64-v8a.apk`,
+  `Spotilark-1.1.1-armeabi-v7a.apk` and `Spotilark-1.1.1-setup.exe`. Asset
+  sizes and SHA-256 digests match `build/release-upload/` byte-for-byte.
+- **End-to-end check:** the real `GithubReleaseClient`, unauthenticated, against
+  the public API resolves installed `1.1.0`/build `2002` (Android) to the
+  arm64 APK and installed `1.1.0`/build `2` (Windows) to the setup exe, both at
+  `1.1.1+3`.
+- **Cadence:** `UpdateController.throttleWindow` is now `1 h` (was `24 h`).
+  Installed 1.1.1+3/1.1.0+2 binaries keep the 24 h window until they install a
+  build made from this source. Unauthenticated GitHub API allows 60 requests
+  per hour per IP; one check is one request.

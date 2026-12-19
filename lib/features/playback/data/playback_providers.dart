@@ -7,12 +7,14 @@ import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/audio/audio_handler.dart';
+import '../../../core/audio/media_item_track_id.dart';
 import '../../../core/audio/track_source.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/db/app_settings_store.dart';
 import '../../../core/db/database_provider.dart';
 import '../../../core/platform/system_providers.dart';
 import '../../../core/router/app_router.dart';
+import '../../library/data/album_art_source.dart';
 import '../../library/data/library_providers.dart';
 import 'play_context.dart';
 
@@ -98,7 +100,7 @@ class QueueSessionController extends Notifier<int> {
 final currentTrackProvider = StreamProvider<Track?>((ref) {
   final item = ref.watch(mediaItemProvider).value;
   if (item == null) return Stream<Track?>.value(null);
-  final id = int.tryParse(Uri.tryParse(item.id)?.pathSegments.last ?? '');
+  final id = trackIdFromMediaItem(item);
   if (id == null) return Stream<Track?>.value(null);
   return ref.watch(libraryRepositoryProvider).watchTrack(id);
 });
@@ -294,6 +296,128 @@ class PlaybackSpeedController extends Notifier<double> {
   }
 }
 
+/// How long after the most recent play history still counts as "recent" at
+/// app relaunch. Past this window the mini-player returns to its
+/// "Tap to play" placeholder instead of restoring a stale queue.
+const kLastPlayedRestoreWindow = Duration(days: 7);
+
+/// Whether a track last played at [lastPlayedAtMs] (epoch ms) should be
+/// restored into the paused mini-player at [nowMs] (epoch ms).
+///
+/// Zero/negative timestamps mean "never played" and are not restored. A
+/// timestamp in the future (clock rollback) is treated as fresh. Exact
+/// boundary (`age == window`) counts as fresh.
+bool shouldRestoreLastPlayed({
+  required int lastPlayedAtMs,
+  required int nowMs,
+  Duration window = kLastPlayedRestoreWindow,
+}) {
+  if (lastPlayedAtMs <= 0 || nowMs <= 0) return false;
+  if (lastPlayedAtMs >= nowMs) return true;
+  return nowMs - lastPlayedAtMs <= window.inMilliseconds;
+}
+
+/// One-shot boot restore of the last-played song into the paused mini-player.
+///
+/// State is true once a paused queue was actually installed. The controller
+/// swallows storage/handler errors so a failed restore never breaks boot and
+/// simply leaves the "Tap to play" placeholder in place.
+final lastPlayedRestoreProvider =
+    NotifierProvider<LastPlayedRestoreController, bool>(
+      LastPlayedRestoreController.new,
+    );
+
+class LastPlayedRestoreController extends Notifier<bool> {
+  static const _limit = 50;
+
+  var _restored = false;
+
+  @override
+  bool build() => false;
+
+  /// Restores the recent-tracks queue once. Subsequent calls are no-ops.
+  Future<void> restore() async {
+    if (_restored) return;
+    _restored = true;
+    try {
+      final recent = await ref
+          .read(databaseProvider)
+          .fetchRecentlyPlayed(limit: _limit);
+      if (!ref.mounted || recent.isEmpty) return;
+
+      final latest = recent.first;
+      if (!shouldRestoreLastPlayed(
+        lastPlayedAtMs: latest.lastPlayedAtMs,
+        nowMs: DateTime.now().millisecondsSinceEpoch,
+      )) {
+        return;
+      }
+
+      final resolver = ref.read(trackSourceResolverProvider);
+      final items = recent
+          .map((track) => mediaItemForTrack(track, resolver: resolver))
+          .toList(growable: false);
+
+      final restored = await ref
+          .read(audioHandlerProvider)
+          .restorePausedQueue(items, startIndex: 0);
+      if (!ref.mounted) return;
+      if (restored) state = true;
+    } catch (_) {
+      // Storage unavailable or handler rejected: leave the placeholder.
+    }
+  }
+}
+
+/// Artwork style for the full-screen landscape player.
+enum NowPlayingCoverStyle { vinyl, square }
+
+/// Persisted choice between the spinning vinyl record and a plain square
+/// cover in the full-screen landscape player. Defaults to the vinyl mockup.
+final nowPlayingCoverStyleProvider =
+    NotifierProvider<NowPlayingCoverStyleController, NowPlayingCoverStyle>(
+      NowPlayingCoverStyleController.new,
+    );
+
+class NowPlayingCoverStyleController extends Notifier<NowPlayingCoverStyle> {
+  static const _key = 'settings.player.coverStyle';
+
+  var _restored = false;
+
+  @override
+  NowPlayingCoverStyle build() => NowPlayingCoverStyle.vinyl;
+
+  /// Reads the saved style once at boot; keeping it out of [build] means
+  /// render-only widget tests never open the database for a preference.
+  Future<void> restore() async {
+    if (_restored) return;
+    _restored = true;
+    try {
+      final raw = await AppSettingsStore(ref.read(databaseProvider)).get(_key);
+      for (final style in NowPlayingCoverStyle.values) {
+        if (style.name == raw) {
+          state = style;
+          return;
+        }
+      }
+    } catch (_) {
+      // Vinyl stands.
+    }
+  }
+
+  void set(NowPlayingCoverStyle style) {
+    if (style == state) return;
+    state = style;
+    try {
+      AppSettingsStore(
+        ref.read(databaseProvider),
+      ).set(_key, style.name).catchError((_) {});
+    } catch (_) {
+      // In-memory choice still applies this session.
+    }
+  }
+}
+
 /// Converts visible library tracks into [MediaItem]s and starts playback
 /// from [startIndex]. This is the one entry point the UI calls on tap.
 ///
@@ -317,20 +441,24 @@ Future<void> playTracks(
   PlayContextHolder.set(context);
 
   final handler = ref.read(audioHandlerProvider);
+  final resolver = ref.read(trackSourceResolverProvider);
+  final artSource = ref.read(albumArtSourceProvider);
   await handler.setShuffleMode(
     shuffle ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none,
   );
 
   final items = tracks
-      .map(
-        (track) => mediaItemForTrack(
-          track,
-          resolver: ref.read(trackSourceResolverProvider),
-        ),
-      )
+      .map((track) => mediaItemForTrack(track, resolver: resolver))
       .toList();
 
   await handler.setQueueAndPlay(items, startIndex: startIndex);
+
+  // Resolve cover art off the playback path so platform/file I/O can never
+  // hold the first note. The notification shows the generic placeholder until
+  // the URI lands, and stays that way if a cover is unreadable.
+  if (tracks.any((t) => t.albumId != null)) {
+    unawaited(_attachLocalArtwork(handler, artSource, tracks));
+  }
 
   // M8f — Android 13+: ask for POST_NOTIFICATIONS on the first play of an
   // install (audio_service never asks; a denied permission means no media
@@ -338,12 +466,55 @@ Future<void> playTracks(
   unawaited(ref.read(notificationPromptProvider).maybeRequest());
 }
 
+/// Copies each distinct album cover in [tracks] to a temp file and attaches
+/// the file URIs to [handler]'s queue. Best-effort: any failure is ignored.
+Future<void> _attachLocalArtwork(
+  PlaybackHandler handler,
+  AlbumArtSource source,
+  List<Track> tracks,
+) async {
+  try {
+    final albumIds = <int>{
+      for (final track in tracks)
+        if (track.albumId != null && track.albumId! > 0) track.albumId!,
+    };
+    if (albumIds.isEmpty) return;
+
+    final cacheDir = await getTemporaryDirectory();
+    final urisByAlbum = <int, Uri>{};
+    for (final albumId in albumIds) {
+      try {
+        final bytes = await source.albumArt(albumId);
+        if (bytes == null || bytes.isEmpty) continue;
+        final file = File('${cacheDir.path}/art_$albumId.jpg');
+        await file.writeAsBytes(bytes);
+        urisByAlbum[albumId] = Uri.file(file.path);
+      } catch (_) {
+        // Unreadable cover: leave that album with the placeholder.
+      }
+    }
+    if (urisByAlbum.isEmpty) return;
+
+    final artUris = <int, Uri>{
+      for (final track in tracks)
+        if (track.albumId != null && urisByAlbum[track.albumId] != null)
+          track.id: urisByAlbum[track.albumId]!,
+    };
+    handler.attachQueueArtwork(artUris);
+  } catch (_) {
+    // Artwork is a nicety; never surface it as a playback error.
+  }
+}
+
 /// Builds a [MediaItem] from a track row.
 ///
 /// The [MediaItem.id] is the playback source URI — the MediaStore content
 /// URI on Android, a `file://` URI on desktop. That is what just_audio
 /// actually plays, and it doubles as the stable key back to our track id.
-MediaItem mediaItemForTrack(Track track, {TrackSourceResolver? resolver}) {
+MediaItem mediaItemForTrack(
+  Track track, {
+  TrackSourceResolver? resolver,
+}) {
   final source = (resolver ?? defaultTrackSourceResolver()).resolve(
     id: track.id,
     folderPath: track.folderPath,
@@ -382,7 +553,10 @@ MediaItem mediaItemForTrack(Track track, {TrackSourceResolver? resolver}) {
 /// the player shell can show it as cover art (via `artUri` /
 /// `extras['artUrl']`).
 Future<MediaItem> videoAsAudioMediaItem(WidgetRef ref, Track track) async {
-  final extras = <String, dynamic>{};
+  final extras = <String, dynamic>{
+    'trackId': track.id,
+    if (track.albumId != null) 'albumId': track.albumId,
+  };
 
   // Fetch the video thumbnail from MediaStore and persist it to a temp file
   // so the player shell can display it as cover art.
@@ -415,7 +589,7 @@ Future<MediaItem> videoAsAudioMediaItem(WidgetRef ref, Track track) async {
     duration: track.durationMs > 0
         ? Duration(milliseconds: track.durationMs)
         : null,
-    extras: extras.isEmpty ? null : extras,
+    extras: extras,
   );
 }
 
@@ -475,10 +649,9 @@ final shellHiddenProvider = NotifierProvider<ShellHiddenController, bool>(
 ///
 /// Falls back to empty string when the router is unavailable (e.g. widget
 /// tests), so the player shell defaults to showing the pill.
-final routeLocationProvider =
-    NotifierProvider<RouteLocationController, String>(
-      RouteLocationController.new,
-    );
+final routeLocationProvider = NotifierProvider<RouteLocationController, String>(
+  RouteLocationController.new,
+);
 
 class RouteLocationController extends Notifier<String> {
   @override
@@ -502,7 +675,15 @@ class RouteLocationController extends Notifier<String> {
 
     void onChange() {
       final next = readLocation();
-      if (next != state) state = next;
+      if (next == state) return;
+      // GoRouter notifies its listeners synchronously while the Router is
+      // restoring its initial route inside a build/didChangeDependencies pass
+      // (the very first attach can run outside a scheduled frame, so checking
+      // SchedulerPhase is not reliable). Always defer the state write to a
+      // microtask so it can never mutate a provider during a widget build.
+      scheduleMicrotask(() {
+        if (ref.mounted && next != state) state = next;
+      });
     }
 
     delegate.addListener(onChange);

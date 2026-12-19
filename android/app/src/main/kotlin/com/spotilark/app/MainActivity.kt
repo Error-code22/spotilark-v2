@@ -25,6 +25,7 @@ import android.provider.Settings
 import android.util.Size
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -49,6 +50,7 @@ class MainActivity : AudioServiceActivity() {
     private val identifyMicChannelName = "spotilark/identify_mic"
     private val downloadChannelName = "spotilark/download"
     private val connectHostChannelName = "spotilark/connectHost"
+    private val updaterChannelName = "spotilark/updater"
     private val reqAudioPermission = 4242
     private val reqVideoPermission = 4243
     private val reqNotificationPermission = 4244
@@ -56,6 +58,7 @@ class MainActivity : AudioServiceActivity() {
     private val reqImportText = 4246
     private val reqPickCover = 4247
     private val reqRecordAudio = 4248
+    private val reqPickFeedbackImage = 4249
 
     /** Held while a permission dialog is on screen, resolved in the callback. */
     private var pendingAudioResult: MethodChannel.Result? = null
@@ -134,6 +137,7 @@ class MainActivity : AudioServiceActivity() {
                         "exportText" -> exportText(call.arguments as Map<*, *>, result)
                         "importText" -> importText(result)
                         "pickImageCopy" -> pickImageCopy(result)
+                        "pickFeedbackImageCopy" -> pickFeedbackImageCopy(result)
                         "openEmail" -> {
                             val args = call.arguments as Map<*, *>
                             openEmail(
@@ -215,7 +219,37 @@ class MainActivity : AudioServiceActivity() {
             }
         ConnectHostService.setFlutterEngine(flutterEngine)
 
-        // M6 — audio effects. Every mutating call returns the FULL info map,
+        // In-app updater: hand a downloaded APK to the system package installer
+        // (through a FileProvider URI) and open the release page in a browser.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, updaterChannelName)
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "installApk" -> {
+                            val args = call.arguments as? Map<*, *>
+                            val path = args?.get("path") as? String
+                            if (path.isNullOrBlank()) {
+                                result.error(
+                                    "missing_path",
+                                    "No APK path supplied",
+                                    null
+                                )
+                            } else {
+                                result.success(installUpdateApk(path))
+                            }
+                        }
+                        "openUrl" -> {
+                            openUrl(call.arguments as String)
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (t: Throwable) {
+                    result.error("updater_error", t.message, null)
+                }
+            }
+
+        // M6 - audio effects. Every mutating call returns the FULL info map,
         // so Dart re-syncs from one authoritative read instead of replaying
         // its own optimistic state.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, eqChannelName)
@@ -608,6 +642,16 @@ class MainActivity : AudioServiceActivity() {
         )
     }
 
+    private fun pickFeedbackImageCopy(result: MethodChannel.Result) {
+        beginFileIntent(
+            Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/*"),
+            reqPickFeedbackImage,
+            result
+        )
+    }
+
     override fun onActivityResult(
         requestCode: Int,
         resultCode: Int,
@@ -616,7 +660,8 @@ class MainActivity : AudioServiceActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != reqExportText &&
             requestCode != reqImportText &&
-            requestCode != reqPickCover
+            requestCode != reqPickCover &&
+            requestCode != reqPickFeedbackImage
         ) return
 
         val result = pendingFileResult
@@ -658,7 +703,7 @@ class MainActivity : AudioServiceActivity() {
                 }
             }.start()
 
-            reqPickCover -> Thread {
+            reqPickCover, reqPickFeedbackImage -> Thread {
                 try {
                     val mime = contentResolver.getType(uri) ?: "image/jpeg"
                     val ext = when {
@@ -667,13 +712,16 @@ class MainActivity : AudioServiceActivity() {
                         mime.contains("gif") -> "gif"
                         else -> "jpg"
                     }
-                    val dir = File(filesDir, "covers")
+                    val isFeedback = requestCode == reqPickFeedbackImage
+                    val folder = if (isFeedback) "feedback" else "covers"
+                    val prefix = if (isFeedback) "feedback" else "cover"
+                    val dir = File(filesDir, folder)
                     if (!dir.exists() && !dir.mkdirs()) {
-                        throw IllegalStateException("Cannot create cover folder.")
+                        throw IllegalStateException("Cannot create image folder.")
                     }
                     val file = File(
                         dir,
-                        "cover_${System.currentTimeMillis()}.$ext"
+                        "${prefix}_${System.currentTimeMillis()}.$ext"
                     )
                     contentResolver.openInputStream(uri)?.use { input ->
                         file.outputStream().use { output -> input.copyTo(output) }
@@ -706,6 +754,58 @@ class MainActivity : AudioServiceActivity() {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (_: Throwable) {
             // Best effort.
+        }
+    }
+
+    // In-app updater: install the downloaded APK through the package installer.
+    private fun installUpdateApk(path: String): String {
+        val file = File(path)
+        if (!file.exists()) {
+            throw IllegalStateException("The downloaded APK is missing.")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            openUnknownSourcesSettings()
+            return "permission"
+        }
+        val uri = FileProvider.getUriForFile(
+            this,
+            "$packageName.updates",
+            file
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(intent)
+        return "started"
+    }
+
+    private fun openUnknownSourcesSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+                return
+            } catch (_: Throwable) {
+                // Some OEM builds hide the per-app screen; fall back below.
+            }
+        }
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (_: Throwable) {
+            // No settings screen; the retry will surface the failure.
         }
     }
 
@@ -1131,6 +1231,12 @@ class MainActivity : AudioServiceActivity() {
      * null rather than an error, so the Dart side caches the miss.
      */
     private fun albumArt(result: MethodChannel.Result, albumId: Long) {
+        // album_id 0 is MediaStore's "no album"; untagged/voice recordings
+        // share it, and resolving it can surface an unrelated image as cover.
+        if (albumId <= 0L) {
+            result.success(null)
+            return
+        }
         Thread {
             try {
                 val uri = ContentUris.withAppendedId(

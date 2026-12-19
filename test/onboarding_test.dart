@@ -78,6 +78,24 @@ void main() {
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
     expect(find.text('Make it sound like yours'), findsOneWidget);
+    expect(find.text('Next'), findsOneWidget);
+
+    const extraTitles = [
+      'Stream it or save it',
+      'Lyrics that keep up',
+      'Videos, fully loaded',
+      'Phone and PC, together',
+    ];
+    for (final title in extraTitles) {
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(find.text(title), findsOneWidget);
+      expect(find.text('Start listening'), findsNothing);
+    }
+
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('Yours, backed up'), findsOneWidget);
     expect(find.text('Start listening'), findsOneWidget);
 
     await tester.tap(find.text('Start listening'));

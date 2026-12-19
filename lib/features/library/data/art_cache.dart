@@ -26,11 +26,32 @@ class ArtCache {
   final LinkedHashMap<int, Future<Uint8List?>> _album = LinkedHashMap();
   final LinkedHashMap<int, Future<Uint8List?>> _video = LinkedHashMap();
 
-  Future<Uint8List?> albumArt(int albumId) =>
-      _memo(_album, albumId, () => _source.albumArt(albumId));
+  Future<Uint8List?> albumArt(int albumId) {
+    // MediaStore uses 0 (and bogus negative ids) for untagged audio such as
+    // voice recordings; those ids are not real albums and must not be shared
+    // as a cache key or resolved as artwork.
+    if (albumId <= 0) return Future.value(null);
+    return _memo(_album, albumId, () => _source.albumArt(albumId));
+  }
 
   Future<Uint8List?> videoThumb(int videoId) =>
       _memo(_video, videoId, () => _source.videoThumb(videoId));
+
+  /// Drops the memoized album lookup so the next [albumArt] re-reads the
+  /// source. Call after the backing cover bytes change.
+  void evict(int albumId) {
+    _album.remove(albumId);
+  }
+
+  /// Seeds the memo with bytes that were just persisted, replacing a cached
+  /// miss, so the next [albumArt] returns them immediately.
+  void put(int albumId, Uint8List bytes) {
+    _album.remove(albumId);
+    _album[albumId] = Future<Uint8List?>.value(bytes);
+    if (_album.length > maxEntries) {
+      _album.remove(_album.keys.first);
+    }
+  }
 
   Future<Uint8List?> _memo(
     LinkedHashMap<int, Future<Uint8List?>> cache,

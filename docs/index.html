@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Spotilark — local-first music player. Download APK for Android and setup for Windows.">
+  <title>Spotilark — Download</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --accent: #00d4aa;
+      --bg: #0a0a0b;
+      --card: #141416;
+      --text: #f5f5f5;
+      --muted: #949494;
+      --line: #2a2a2e;
+    }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    .container { max-width: 640px; margin: 0 auto; padding: 0 20px; }
+    header {
+      padding: 48px 0 24px;
+      text-align: center;
+    }
+    .logo {
+      width: 72px;
+      height: 72px;
+      border-radius: 18px;
+      object-fit: cover;
+      display: block;
+      margin: 0 auto 16px;
+      box-shadow: 0 8px 24px rgba(0, 212, 170, 0.35);
+    }
+    h1 {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      margin-bottom: 8px;
+    }
+    .tagline {
+      color: var(--muted);
+      font-size: 15px;
+      margin-bottom: 32px;
+    }
+    .section-title {
+      font-size: 13px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 40px 0 16px;
+      font-weight: 600;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .card:last-child { margin-bottom: 0; }
+    .download-row {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .btn {
+      display: block;
+      text-decoration: none;
+      background: #1a1a1d;
+      border: 1px solid var(--line);
+      color: var(--text);
+      padding: 16px 20px;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 600;
+      text-align: left;
+      transition: transform 0.1s, border-color 0.2s;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:hover { border-color: var(--accent); }
+    .btn.accent { background: var(--accent); color: #002018; border-color: var(--accent); }
+    .btn.accent:active { transform: scale(0.98); }
+    .platform-badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      margin-right: 12px;
+    }
+    .badge-android { background: #3ddc84; color: #003b1e; }
+    .badge-windows { background: #0078d4; color: #ffffff; }
+    .sub {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 6px;
+      margin-left: 42px;
+    }
+    .notice {
+      background: rgba(255, 176, 0, 0.1);
+      border: 1px solid rgba(255, 176, 0, 0.25);
+      border-radius: 12px;
+      padding: 16px;
+      margin-top: 32px;
+      font-size: 13px;
+      color: #ffb000;
+    }
+    .notice b { color: #ffd266; }
+    footer {
+      margin: 56px 0 32px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+    .divider {
+      height: 1px;
+      background: var(--line);
+      margin: 32px 0;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <header>
+      <img src="logo.png" alt="Spotilark logo" class="logo">
+      <h1>Spotilark</h1>
+      <div class="tagline">Local-first music player · Library · Playback · Video · Lyrics · Live rooms</div>
+    </header>
+
+    <div class="section-title">Android (APK)</div>
+    <div class="card">
+      <div class="download-row">
+        <a href="https://github.com/Error-code22/spotilark-v2/releases/download/v1.1.0+2/Spotilark-1.1.0-arm64-v8a-release.apk" class="btn accent">
+          <span class="platform-badge badge-android">Android</span>
+          Spotilark 1.1.0 — arm64-v8a
+          <div class="sub">Recommended for most modern phones · 44.6 MB</div>
+        </a>
+        <a href="https://github.com/Error-code22/spotilark-v2/releases/download/v1.1.0+2/Spotilark-1.1.0-armeabi-v7a-release.apk" class="btn">
+          <span class="platform-badge badge-android">Android</span>
+          Spotilark 1.1.0 — armeabi-v7a
+          <div class="sub">Older 32-bit phones · 40.5 MB</div>
+        </a>
+        <a href="https://github.com/Error-code22/spotilark-v2/releases/download/v1.1.0+2/Spotilark-1.1.0-x86_64-release.apk" class="btn">
+          <span class="platform-badge badge-android">Android</span>
+          Spotilark 1.1.0 — x86_64
+          <div class="sub">x86 devices / emulators · 50.3 MB</div>
+        </a>
+      </div>
+    </div>
+
+    <div class="section-title">Windows</div>
+    <div class="card">
+      <div class="download-row">
+        <a href="https://github.com/Error-code22/spotilark-v2/releases/download/v1.1.0+2/Spotilark-1.1.0-setup.exe" class="btn accent">
+          <span class="platform-badge badge-windows">Windows</span>
+          Spotilark Setup 1.1.0
+          <div class="sub">Inno Setup installer · 26.4 MB</div>
+        </a>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="notice">
+      <b>Unsigned builds.</b> These are community release builds without code-signing certificates.<br>
+      <b>Android:</b> Play Protect may warn — tap "Install anyway" (safe, just not Play Store signed).<br>
+      <b>Windows:</b> SmartScreen may block — click "More info" → "Run anyway."
+    </div>
+
+    <footer>
+      Spotilark v1.1.0+2 · Built with Flutter ·
+      <a href="https://github.com/Error-code22/spotilark-v2/releases/tag/v1.1.0+2">View release on GitHub</a>
+    </footer>
+  </div>
+
+</body>
+</html>

@@ -4,6 +4,8 @@
 // Tap cover = play, tap row = select, long press = context menu.
 // Shows storage badge (LOC/YT/CD) and playing indicator overlay.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -221,59 +223,78 @@ class _PlayingIndicator extends StatefulWidget {
   State<_PlayingIndicator> createState() => _PlayingIndicatorState();
 }
 
-class _PlayingIndicatorState extends State<_PlayingIndicator>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
+class _PlayingIndicatorState extends State<_PlayingIndicator> {
+  // Low-frequency timer steps instead of a 60 fps repeating controller, so a
+  // single current row doesn't force the whole desktop window to redraw
+  // every vsync for a tiny equalizer glyph.
+  static const _tick = Duration(milliseconds: 100);
+  Timer? _timer;
+  double _value = 0;
+  bool _forward = true;
+
+  void _start() {
+    if (_timer != null) return;
+    _timer = Timer.periodic(_tick, (_) {
+      if (!mounted) return;
+      setState(() {
+        _value += (_forward ? 1 : -1) * (_tick.inMilliseconds / 800);
+        if (_value >= 1) {
+          _value = 1;
+          _forward = false;
+        } else if (_value <= 0) {
+          _value = 0;
+          _forward = true;
+        }
+      });
+    });
+  }
+
+  void _stop() {
+    _timer?.cancel();
+    _timer = null;
+  }
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 800),
-    );
-    if (widget.isPlaying) _controller.repeat(reverse: true);
+    if (widget.isPlaying) _start();
   }
 
   @override
   void didUpdateWidget(_PlayingIndicator oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.isPlaying && !_controller.isAnimating) {
-      _controller.repeat(reverse: true);
-    } else if (!widget.isPlaying && _controller.isAnimating) {
-      _controller.stop();
+    if (widget.isPlaying) {
+      _start();
+    } else {
+      _stop();
     }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _stop();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (_, __) => Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: List.generate(3, (i) {
-          final height = widget.isPlaying
-              ? 8.0 +
-                  (i % 2 == 0 ? _controller.value : 1 - _controller.value) * 8
-              : 8.0;
-          return Container(
-            width: 3,
-            height: height,
-            margin: const EdgeInsets.symmetric(horizontal: 1),
-            decoration: BoxDecoration(
-              color: widget.color,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          );
-        }),
-      ),
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: List.generate(3, (i) {
+        final height = widget.isPlaying
+            ? 8.0 + (i % 2 == 0 ? _value : 1 - _value) * 8
+            : 8.0;
+        return Container(
+          width: 3,
+          height: height,
+          margin: const EdgeInsets.symmetric(horizontal: 1),
+          decoration: BoxDecoration(
+            color: widget.color,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        );
+      }),
     );
   }
 }

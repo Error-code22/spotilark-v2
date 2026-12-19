@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/db/database_provider.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/ui/app_toast.dart';
 import '../../connect/data/connect_providers.dart';
 import '../../streaming/stream_models.dart';
 import '../../streaming/streaming_providers.dart';
@@ -400,12 +401,7 @@ class _ResultActions extends ConsumerWidget {
     if (state.error != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(state.error!),
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-          );
+          showPillToast(context, state.error!);
           ref.read(connectClientProvider.notifier).clearError();
         }
       });
@@ -452,8 +448,9 @@ class _ResultActions extends ConsumerWidget {
                   'This match has no title to search for.',
                 );
               }
-              final results =
-                  await ref.read(onlineSearchProvider).search(query);
+              final results = await ref
+                  .read(onlineSearchProvider)
+                  .search(query);
               final best = results.firstWhere(
                 (r) => isYouTubeVideoId(r.videoId),
                 orElse: () => OnlineTrack(videoId: '', title: ''),
@@ -466,30 +463,15 @@ class _ResultActions extends ConsumerWidget {
               await playOnlineVideo(ref, best.videoId, hint: best);
             }
             if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Playing on phone.'),
-                  backgroundColor: Colors.green,
-                ),
-              );
+              showPillToast(context, 'Playing on phone.');
             }
           } on StreamResolutionException catch (e) {
             if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Could not play on phone: ${e.message}'),
-                  backgroundColor: Theme.of(context).colorScheme.error,
-                ),
-              );
+              showPillToast(context, 'Could not play on phone: ${e.message}');
             }
           } catch (_) {
             if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Could not play on phone.'),
-                  backgroundColor: Colors.red,
-                ),
-              );
+              showPillToast(context, 'Could not play on phone.');
             }
           }
         },
@@ -533,7 +515,9 @@ class _ResultActions extends ConsumerWidget {
                       'artworkUrl': resolved.extraction.thumbnailUrl,
                     if (audio.headers.isNotEmpty) 'headers': audio.headers,
                   };
-                  return await controller.playTrackOnHost(trackRef: urlTrackRef);
+                  return await controller.playTrackOnHost(
+                    trackRef: urlTrackRef,
+                  );
                 }
               } catch (_) {
                 // Fall through to the youtube fallback below.
@@ -560,24 +544,16 @@ class _ResultActions extends ConsumerWidget {
             };
 
             try {
-              final sent =
-                  await controller.openTrack(trackRef: trackRef, target: 'host');
+              final sent = await controller.openTrack(
+                trackRef: trackRef,
+                target: 'host',
+              );
               if (sent && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Opening track on your PC.'),
-                    backgroundColor: Colors.green,
-                  ),
-                );
+                showPillToast(context, 'Opening track on your PC.');
               }
             } catch (_) {
               if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Failed to open track on PC.'),
-                    backgroundColor: Colors.red,
-                  ),
-                );
+                showPillToast(context, 'Failed to open track on PC.');
               }
             }
           },
@@ -636,12 +612,7 @@ class _PlayOnPcButtonState extends State<_PlayOnPcButton> {
       };
       final sent = await widget.onSend(trackRef);
       if (sent && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Sent to your PC.'),
-            backgroundColor: Colors.green,
-          ),
-        );
+        showPillToast(context, 'Sent to your PC.');
       }
     } finally {
       if (mounted) setState(() => _sending = false);

@@ -6,15 +6,36 @@
 // resolver overridden.
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:spotilark/core/audio/media_item_track_id.dart';
 import 'package:spotilark/core/db/app_database.dart';
 import 'package:spotilark/core/db/database_provider.dart';
+import 'package:spotilark/features/library/data/library_providers.dart';
+import 'package:spotilark/features/library/data/library_repository.dart';
+import 'package:spotilark/features/lyrics/lyrics_fetcher.dart';
 import 'package:spotilark/features/lyrics/lyrics_providers.dart';
+import 'package:spotilark/features/playback/data/playback_providers.dart';
+
+/// Only the track stream is used by [currentTrackProvider].
+class _TrackRepo implements LibraryRepository {
+  _TrackRepo(this.db);
+
+  final AppDatabase db;
+
+  @override
+  Stream<Track?> watchTrack(int id) => db.watchTrack(id);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// Fresh in-memory db + a cache dir override, wired into a container.
 /// No audio/session providers are needed: resolution touches only the db and
@@ -215,6 +236,168 @@ void main() {
       );
 
       await s.db.close();
+    },
+  );
+
+  test('desktop file:// items carry the track id in extras', () {
+    const desktopId = 'file:///C:/Music/Desktop%20Song.mp3';
+    expect(
+      trackIdFromMediaItem(
+        const MediaItem(id: desktopId, title: 'Song', extras: {'trackId': 42}),
+      ),
+      42,
+    );
+    expect(
+      trackIdFromMediaItem(
+        const MediaItem(
+          id: desktopId,
+          title: 'Song',
+          extras: {'trackId': '42'},
+        ),
+      ),
+      42,
+    );
+    // A desktop file URI without extras cannot be parsed back to an id.
+    expect(
+      trackIdFromMediaItem(const MediaItem(id: desktopId, title: 'Song')),
+      isNull,
+    );
+    // Android MediaStore URIs still parse without the extra.
+    expect(
+      trackIdFromMediaItem(
+        const MediaItem(
+          id: 'content://media/external/audio/media/42',
+          title: 'Song',
+        ),
+      ),
+      42,
+    );
+  });
+
+  test(
+    'desktop currentTrackProvider resolves the row through extras',
+    () async {
+      final t = await _tempDirs('desktop_current');
+      addTearDown(() => _deleteQuietly(t.dir));
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.applyScan([
+        TracksCompanion.insert(
+          id: const Value(7),
+          title: 'Desktop Song',
+          artist: const Value('Artist'),
+        ),
+      ]);
+      final desktopId = Uri.file(
+        p.join(t.dir.path, 'Desktop Song.mp3'),
+      ).toString();
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          libraryRepositoryProvider.overrideWithValue(_TrackRepo(db)),
+          mediaItemProvider.overrideWith(
+            (ref) => Stream.value(
+              MediaItem(
+                id: desktopId,
+                title: 'Desktop Song',
+                artist: 'Artist',
+                extras: const {'trackId': 7},
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      // Warm the stream like the player shell does before lyrics open.
+      final mediaSub = container.listen(mediaItemProvider, (_, _) {});
+      addTearDown(mediaSub.close);
+      await container.read(mediaItemProvider.future);
+      final trackSub = container.listen(currentTrackProvider, (_, _) {});
+      addTearDown(trackSub.close);
+      final track = await container
+          .read(currentTrackProvider.future)
+          .timeout(const Duration(seconds: 5));
+      expect(track?.id, 7);
+      expect(track?.title, 'Desktop Song');
+    },
+  );
+
+  test(
+    'desktop file:// item resolves, fetches and saves lyrics via extras',
+    () async {
+      final t = await _tempDirs('desktop_lyrics');
+      addTearDown(() => _deleteQuietly(t.dir));
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.applyScan([
+        TracksCompanion.insert(
+          id: const Value(7),
+          title: 'Desktop Song',
+          artist: const Value('Artist'),
+          folderPath: Value(t.dir.path),
+          fileName: const Value('Desktop Song.mp3'),
+        ),
+      ]);
+      // The desktop MediaItem.id is a file URI ending in the file NAME.
+      final desktopId = Uri.file(
+        p.join(t.dir.path, 'Desktop Song.mp3'),
+      ).toString();
+      final item = MediaItem(
+        id: desktopId,
+        title: 'Desktop Song',
+        artist: 'Artist',
+        extras: const {'trackId': 7},
+      );
+      final client = MockClient((request) async {
+        if (request.url.host == 'api.synclrc.dev') {
+          return http.Response(
+            '{"synced":"[00:01.00]online line"}',
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('{}', 404);
+      });
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          lyricsCacheDirProvider.overrideWith((ref) async => t.cacheDir),
+          mediaItemProvider.overrideWith((ref) => Stream.value(item)),
+          httpClientProvider.overrideWithValue(client),
+        ],
+      );
+      addTearDown(container.dispose);
+      final sub = container.listen(mediaItemProvider, (_, _) {});
+      addTearDown(sub.close);
+      await container.read(mediaItemProvider.future);
+
+      // Local sidecar resolution uses the extra's row id.
+      File(
+        p.join(t.dir.path, 'Desktop Song.lrc'),
+      ).writeAsStringSync('[00:05.00]local line\n');
+      final local = await container.read(
+        lyricsForTrackProvider(desktopId).future,
+      );
+      expect(local?.lines.single.text, 'local line');
+
+      // Online fetch resolves the track row and persists to SQLite.
+      final controller = container.read(lyricsFetchControllerProvider);
+      final result = await controller.fetchFor(desktopId);
+      expect(result.status, LyricsFetchStatus.found);
+      final fetched = await container.read(
+        lyricsForTrackProvider(desktopId).future,
+      );
+      expect(fetched?.lines.single.text, 'online line');
+
+      // User edits save against the same row despite the file:// id.
+      expect(
+        await controller.saveFor(desktopId, '[00:05.00]user line'),
+        isTrue,
+      );
+      final saved = await container.read(
+        lyricsForTrackProvider(desktopId).future,
+      );
+      expect(saved?.lines.single.text, 'user line');
     },
   );
 }

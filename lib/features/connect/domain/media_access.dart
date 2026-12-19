@@ -8,8 +8,16 @@ import 'dart:convert';
 import 'dart:math';
 
 /// A grant authorising one peer to stream media for up to 12 hours.
+///
+/// A grant is either *full* (M12 paired peers; [allowedTrackIds] is null,
+/// unchanged behaviour) or *room-scoped* (live-room guest; [allowedTrackIds]
+/// carries the library track ids the peer may fetch over `/media/`).
 class MediaGrant {
-  const MediaGrant({required this.token, required this.expiresAtMs});
+  const MediaGrant({
+    required this.token,
+    required this.expiresAtMs,
+    this.allowedTrackIds,
+  });
 
   /// 256-bit base64url token (43 chars, no padding).
   final String token;
@@ -17,17 +25,34 @@ class MediaGrant {
   /// Expiry as milliseconds since epoch (UTC).
   final int expiresAtMs;
 
+  /// When non-null, the peer may only stream track ids in this set.
+  /// Null means full access (existing M12 behaviour).
+  final Set<int>? allowedTrackIds;
+
+  /// Whether [trackId] is permitted by this grant. A full grant allows
+  /// everything; a room-scoped grant allows only listed ids.
+  bool allowsTrackId(int trackId) =>
+      allowedTrackIds == null || allowedTrackIds!.contains(trackId);
+
   @override
   bool operator ==(Object other) =>
       other is MediaGrant &&
       other.token == token &&
-      other.expiresAtMs == expiresAtMs;
+      other.expiresAtMs == expiresAtMs &&
+      _setsEqual(other.allowedTrackIds, allowedTrackIds);
 
   @override
-  int get hashCode => Object.hash(token, expiresAtMs);
+  int get hashCode => Object.hash(token, expiresAtMs, allowedTrackIds);
 
   @override
-  String toString() => 'MediaGrant(token: ***, expiresAtMs: $expiresAtMs)';
+  String toString() =>
+      'MediaGrant(token: ***, expiresAtMs: $expiresAtMs, scope: ${allowedTrackIds == null ? 'full' : 'room'})';
+}
+
+bool _setsEqual(Set<int>? a, Set<int>? b) {
+  if (a == null || b == null) return a == b;
+  if (a.length != b.length) return false;
+  return a.every(b.contains);
 }
 
 /// In-memory store for media access grants.
@@ -58,12 +83,20 @@ class MediaTokenStore {
   }
 
   /// Mints a new grant for [peerId], replacing any existing one.
-  MediaGrant mint(String peerId) {
+  ///
+  /// When [allowedTrackIds] is provided the grant is room-scoped: the peer may
+  /// only stream tracks whose id is in the set. Omit it (or pass null) for a
+  /// full grant, which preserves the existing M12 paired-peer behaviour.
+  MediaGrant mint(String peerId, {Set<int>? allowedTrackIds}) {
     final token = _tokenFactory();
     final expiresAtMs = _now()
         .add(const Duration(hours: 12))
         .millisecondsSinceEpoch;
-    final grant = MediaGrant(token: token, expiresAtMs: expiresAtMs);
+    final grant = MediaGrant(
+      token: token,
+      expiresAtMs: expiresAtMs,
+      allowedTrackIds: allowedTrackIds?.toSet(),
+    );
 
     // Revoke any existing grant for this peer
     final existing = _grantsByPeer[peerId];
@@ -74,6 +107,29 @@ class MediaTokenStore {
     _grantsByPeer[peerId] = grant;
     _grantsByToken[token] = grant;
     return grant;
+  }
+
+  /// Replaces the allowed-track set of [peerId]'s current grant without
+  /// changing its token or expiry. No-op when the peer has no grant.
+  void setAllowedTrackIds(String peerId, Set<int> allowedTrackIds) {
+    final grant = _grantsByPeer[peerId];
+    if (grant == null) return;
+    final newGrant = MediaGrant(
+      token: grant.token,
+      expiresAtMs: grant.expiresAtMs,
+      allowedTrackIds: allowedTrackIds.toSet(),
+    );
+    _grantsByPeer[peerId] = newGrant;
+    // Re-index by token (token unchanged, but grant object replaced).
+    _grantsByToken[grant.token] = newGrant;
+  }
+
+  /// The room-scoped allowed track ids for [peerId], or null when the peer has
+  /// no grant or a full grant. Used by [MediaRequestRouter] to enforce scope.
+  Set<int>? allowedTrackIdsForPeer(String peerId) {
+    final grant = _grantsByPeer[peerId];
+    if (grant == null) return null;
+    return grant.allowedTrackIds;
   }
 
   /// Returns true if [token] is valid, not expired, and bound to [peerId].

@@ -291,7 +291,7 @@ Future<void> _confirmHide(
   WidgetRef ref,
   Track track,
 ) async {
-  final messenger = ScaffoldMessenger.maybeOf(context);
+  final repo = ref.read(libraryRepositoryProvider);
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
@@ -314,20 +314,13 @@ Future<void> _confirmHide(
     ),
   );
   if (confirmed != true) return;
-  await ref.read(libraryRepositoryProvider).setTracksHidden([
-    track.id,
-  ], hidden: true);
-  messenger?.showSnackBar(
-    SnackBar(
-      behavior: SnackBarBehavior.floating,
-      content: const Text('Removed from library'),
-      action: SnackBarAction(
-        label: 'Undo',
-        onPressed: () => ref.read(libraryRepositoryProvider).setTracksHidden([
-          track.id,
-        ], hidden: false),
-      ),
-    ),
+  await repo.setTracksHidden([track.id], hidden: true);
+  if (!context.mounted) return;
+  showPillToast(
+    context,
+    'Removed from library',
+    actionLabel: 'Undo',
+    onAction: () => repo.setTracksHidden([track.id], hidden: false),
   );
 }
 

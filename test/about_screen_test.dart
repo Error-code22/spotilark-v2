@@ -58,8 +58,8 @@ void main() {
       _host(
         const AppInfo(
           appName: 'Spotilark',
-          version: '1.1.0',
-          buildNumber: '2',
+          version: '1.1.1',
+          buildNumber: '2003',
           packageName: 'com.spotilark.app',
         ),
       ),
@@ -76,12 +76,13 @@ void main() {
 
     // Verify the section header and at least one bullet from the latest release
     expect(find.text("What's new"), findsOneWidget);
-    expect(find.text('v1.1.0'), findsOneWidget);
-    expect(find.text('Dec 2026'), findsOneWidget);
-    // At least one bullet from the 1.1.0 entry should be visible
+    expect(find.text('v1.1.1'), findsOneWidget);
+    expect(find.text('Dec 2026'), findsWidgets);
+    // At least one bullet from the latest (1.1.1) entry should be visible.
     expect(
       find.text(
-        'Streaming URL cache + search preload — online tracks start faster',
+        'Long mixes and narrations (10+ min) no longer jump back to saved '
+        'checkpoints — online and offline',
       ),
       findsOneWidget,
     );

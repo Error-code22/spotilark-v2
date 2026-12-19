@@ -17,8 +17,10 @@ import '../../features/library/presentation/video_folders_screen.dart';
 import '../../features/library/presentation/smart_playlists_screen.dart';
 import '../../features/memories/presentation/memories_screen.dart';
 import '../../features/downloads/presentation/downloads_screen.dart';
+import '../../features/feedback/presentation/feedback_screen.dart';
 import '../../features/identify/presentation/identify_page.dart';
 import '../../features/identify/presentation/track_detail_page.dart';
+import '../../features/live/live_screen.dart';
 import '../../features/search/presentation/search_screen.dart';
 import '../../features/settings/presentation/about_screen.dart';
 import '../../features/settings/presentation/audio_effects_screen.dart';
@@ -42,9 +44,24 @@ import '../db/app_database.dart' show AlbumTracks, ArtistTracks, FolderTracks;
 /// M4: the six-tab host at /library plus the three group detail screens
 /// (Lark's artist/album/folder playlist fragments). Deep links map 1:1 to
 /// paths here, mirroring Lark's URI scheme.
+/// Maps custom-scheme deep links received from the OS (`spotilark://live?...`)
+/// onto the router's `/live` route. Flutter passes the raw intent URI as the
+/// initial platform route, whose `host` would otherwise be matched as `/`.
+String? spotilarkDeepLinkRedirect(Uri uri) {
+  if (uri.scheme != 'spotilark') return null;
+  final host = uri.host.toLowerCase();
+  final path = uri.path.toLowerCase();
+  if (host == 'live' || host == 'join' || path == '/live' || path == '/join') {
+    final query = uri.hasQuery ? '?${uri.query}' : '';
+    return '/live$query';
+  }
+  return '/library';
+}
+
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: '/library',
+    redirect: (_, state) => spotilarkDeepLinkRedirect(state.uri),
     routes: [
       GoRoute(
         path: '/library',
@@ -179,6 +196,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: IdentifyPage.routeName,
         builder: (_, _) => const IdentifyPage(),
       ),
+      // M13 — Live rooms: LAN Nearby list, one-tap join, host/guest views.
+      GoRoute(
+        path: '/live',
+        name: 'live',
+        builder: (_, _) => const LiveScreen(),
+      ),
+      // Deep link entry point for live invites (Android intent-filter for spotilark://live).
+      // Redirects to /live preserving query parameters (code, host, port, kind).
+      GoRoute(
+        path: '/join',
+        name: 'live-join',
+        redirect: (_, state) => '/live${state.uri.query.isEmpty ? '' : '?${state.uri.query}'}',
+      ),
       // M11 — Phone track detail page (from remote library or identify match).
       GoRoute(
         path: '/track/:id',
@@ -217,6 +247,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             path: 'about',
             name: 'settings-about',
             builder: (_, _) => const AboutScreen(),
+          ),
+          // Bug reports / feature requests with optional screenshots.
+          GoRoute(
+            path: 'feedback',
+            name: 'settings-feedback',
+            builder: (_, _) => const FeedbackScreen(),
           ),
           GoRoute(
             path: 'removed',

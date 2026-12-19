@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../playback/data/playback_providers.dart';
+import '../../../../core/ui/app_toast.dart';
 import '../../../lyrics/lrc_parser.dart';
 import '../../../lyrics/lyrics_fetcher.dart'
     show LyricsFetchResult, LyricsFetchStatus;
@@ -138,12 +139,8 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
     });
 
     if (result.status == LyricsFetchStatus.found) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('Lyrics found · ${result.source}'),
-        ),
-      );
+      if (!mounted) return;
+      showPillToast(context, 'Lyrics found · ${result.source}');
     }
   }
 
@@ -160,8 +157,10 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
     final viewport = _scroll.position.viewportDimension;
     final rowTop = _rowTops[index];
     final rowHeight = _rowHeights[index];
-    final target = (rowTop + rowHeight / 2 - viewport / 2)
-        .clamp(0.0, _scroll.position.maxScrollExtent);
+    final target = (rowTop + rowHeight / 2 - viewport / 2).clamp(
+      0.0,
+      _scroll.position.maxScrollExtent,
+    );
     _scroll.animateTo(
       target,
       duration: const Duration(milliseconds: 300),
@@ -204,12 +203,7 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
     if (_saving) return;
     final text = _editor.text.trim();
     if (text.isEmpty) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('Lyrics cannot be empty. Use Cancel to discard.'),
-        ),
-      );
+      showPillToast(context, 'Lyrics cannot be empty. Use Cancel to discard.');
       return;
     }
     setState(() => _saving = true);
@@ -223,15 +217,11 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
       _saving = false;
       _result = null;
     });
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        content: Text(
-          persisted
-              ? 'Lyrics saved'
-              : 'Lyrics updated for this session (storage unavailable)',
-        ),
-      ),
+    showPillToast(
+      context,
+      persisted
+          ? 'Lyrics saved'
+          : 'Lyrics updated for this session (storage unavailable)',
     );
   }
 
@@ -332,7 +322,7 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
     _rowHeights = rowHeights;
     _rowTops = rowTops;
 
-  // The panel surface IS the rows' Material (same pattern + rationale as
+    // The panel surface IS the rows' Material (same pattern + rationale as
     // QueuePanel): clips the rounded corners, gives the texts a background,
     // and accepts ink on the header buttons.
     return Material(
@@ -551,9 +541,8 @@ class _LyricsPageState extends ConsumerState<LyricsPage> {
                                           : FontWeight.w400,
                                       color: isActive
                                           ? theme.colorScheme.primary
-                                          : theme.colorScheme.onSurface.withValues(
-                                              alpha: 0.55,
-                                          ),
+                                          : theme.colorScheme.onSurface
+                                                .withValues(alpha: 0.55),
                                     ),
                                   ),
                                 ),

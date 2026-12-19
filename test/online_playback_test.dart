@@ -75,6 +75,10 @@ void main() {
       expect(item.extras?['streamHeaders'], {'Referer': 'https://youtube.com'});
       expect(item.extras?['artUrl'], 'https://img.test/thumb.jpg');
       expect(item.extras?['audioBitrateKbps'], 128);
+      // Playlist metadata rides along for lyrics matching even though the
+      // player shows the extracted YouTube title/uploader.
+      expect(item.extras?['lyricsTitle'], 'Search hint');
+      expect(item.extras?['lyricsArtist'], 'Search uploader');
     },
   );
 

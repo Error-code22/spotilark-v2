@@ -28,6 +28,9 @@ class MediaStoreAlbumArtSource implements AlbumArtSource {
 
   @override
   Future<Uint8List?> albumArt(int albumId) async {
+    // Invalid ids (0 / negative) are shared by untagged recordings; asking
+    // MediaStore for their albumart can return an unrelated image.
+    if (albumId <= 0) return null;
     try {
       return await _channel.getAlbumArt(albumId);
     } catch (_) {
@@ -46,6 +49,42 @@ class MediaStoreAlbumArtSource implements AlbumArtSource {
   }
 }
 
+/// Tries sources in order and returns the first non-empty image bytes.
+///
+/// Android uses this so catalog covers written to the app-data cache still
+/// show up for albums MediaStore has no embedded art for.
+class FallbackAlbumArtSource implements AlbumArtSource {
+  const FallbackAlbumArtSource(this._sources);
+
+  final List<AlbumArtSource> _sources;
+
+  @override
+  Future<Uint8List?> albumArt(int albumId) async {
+    for (final source in _sources) {
+      try {
+        final bytes = await source.albumArt(albumId);
+        if (bytes != null && bytes.isNotEmpty) return bytes;
+      } catch (_) {
+        // Try the next source.
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<Uint8List?> videoThumb(int videoId) async {
+    for (final source in _sources) {
+      try {
+        final bytes = await source.videoThumb(videoId);
+        if (bytes != null && bytes.isNotEmpty) return bytes;
+      } catch (_) {
+        // Try the next source.
+      }
+    }
+    return null;
+  }
+}
+
 /// Desktop: the app-data cover cache written by the filesystem scanner.
 class CachedAlbumArtSource implements AlbumArtSource {
   CachedAlbumArtSource(this._cache);
@@ -54,6 +93,7 @@ class CachedAlbumArtSource implements AlbumArtSource {
 
   @override
   Future<Uint8List?> albumArt(int albumId) async {
+    if (albumId <= 0) return null;
     try {
       return await _cache.read(albumId);
     } catch (_) {

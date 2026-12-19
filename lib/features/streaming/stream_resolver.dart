@@ -76,7 +76,7 @@ class StreamResolver {
     bool forceRefresh = false,
   }) async {
     final info = await extractionFor(videoId, forceRefresh: forceRefresh);
-    final video = selectVideoStream(info.videoStreams, quality);
+    var video = selectVideoStream(info.videoStreams, quality);
     if (video == null) {
       throw StreamResolutionException(
         'No playable video stream for '
@@ -88,8 +88,20 @@ class StreamResolver {
     var audioWasCapped = false;
     if (!video.isMuxed) {
       audio = selectAudioStream(info.audioStreams, audioQuality);
-      audioWasCapped = audio != null && audioExceedsCap(audio, audioQuality);
+      if (audio == null) {
+        // Video-only needs a separate audio stream to be watchable. If the
+        // extraction has none, fall back to the best muxed rendition rather
+        // than opening a silent video.
+        final muxed = selectVideoStream(
+          info.videoStreams.where((stream) => stream.isMuxed),
+          quality,
+        );
+        if (muxed != null) video = muxed;
+      } else {
+        audioWasCapped = audioExceedsCap(audio, audioQuality);
+      }
     }
+    if (video.isMuxed) audio = null;
 
     return info.toResolved(
       audio: audio,

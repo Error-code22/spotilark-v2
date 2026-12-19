@@ -64,6 +64,16 @@ long-form resume (narrations/podcasts) · YouTube streaming (NewPipe on Android,
 **v1 desktop — save for offline:** one audio-only file per track, saved as-is by yt-dlp — no ffmpeg,
 no re-encoding. Downloads live in app data, never in your music folders.
 
+**1.1.1 additions/fixes:** long mixes and narrations (10+ min) no longer jump back
+to saved checkpoints (online or offline), direct seek on online streams, cover-art
+eligibility guards, 15 s default scan filter (short clips hidden), audio+video
+search preload (desktop default on, Android off to save data), Live room
+`spotilark://live` invite links/QR sharing, and automatic Windows Firewall rule
+for Connect/Live LAN. Feedback reports and Live rooms landed in 1.1.0.
+
+**1.1.0 additions:** feedback reports (with optional recent error logs), Live rooms
+with LAN/online invites, QR sharing, cover-art fixes, and search preload.
+
 **v1 import:** Spotify and YouTube playlists by link; local `.m3u`/`.m3u8` files from your music folders
 (desktop).
 
@@ -119,10 +129,14 @@ keytool -genkey -v -keystore android\spotilark-release.jks `
   -keyalg RSA -keysize 2048 -validity 10000 -alias spotilark
 Copy-Item android\key.properties.example android\key.properties
 # fill in the four values, then:
-flutter build apk --release
+flutter build apk --release --split-per-abi
 ```
 
-Output: `build\app\outputs\flutter-apk\app-release.apk` (arm64-v8a only).
+Outputs: `build\app\outputs\flutter-apk\app-arm64-v8a-release.apk`,
+`app-armeabi-v7a-release.apk`, `app-x86_64-release.apk` (share the arm64-v8a
+build with modern phones). Do not add `ndk.abiFilters` to
+`android/app/build.gradle.kts`: Gradle rejects it together with
+`--split-per-abi`.
 Without `android/key.properties` the build still works but is signed with the
 debug key — fine for local testing, not for distribution.
 
@@ -144,6 +158,12 @@ Progress is logged append-only in [`PROGRESS.md`](PROGRESS.md) — entries are a
   fix: update there instead of reinstalling the app.
 - **Second launch does nothing.** That is the single-instance lock: two copies
   would open the same SQLite database. Only one runs at a time.
+- **Connect / Live LAN from another device cannot reach the PC.** The Windows
+  installer adds the inbound firewall rule for TCP 8787 automatically; no
+  manual Windows Firewall setup is needed after installing `Spotilark-1.1.1-setup.exe`.
+  If you run the portable build instead, allow Spotilark (or TCP 8787) once in
+  Windows Firewall, and keep both devices on the same Wi-Fi/hotspot and allow
+  client isolation if the router blocks peer-to-peer traffic.
 - **A download fails with "yt-dlp exited with code …" or "yt-dlp was not
   found".** Open Settings → Tools → YouTube engine: an old binary is the usual
   cause ("unable to extract"), and Update fixes it. Downloads are desktop-only

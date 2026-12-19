@@ -28,6 +28,7 @@ class ConnectStore {
   static const _relayHostKey = 'connect.relay.host';
   static const _shareLibraryKey = 'connect.host.shareLibrary';
   static const _allowOfflineSavesKey = 'connect.host.allowOfflineSaves';
+  static const _allowRemoteFriendsKey = 'connect.host.allowRemoteFriends';
 
   Future<ConnectClientPairing?> loadClientPairing() async {
     final raw = await _settings.get(_clientKey);
@@ -161,6 +162,21 @@ class ConnectStore {
 
   Future<void> setAllowOfflineSaves(bool value) =>
       _settings.set(_allowOfflineSavesKey, value ? 'true' : 'false');
+
+  /// Whether the host allows remote friends to join via Supabase relay.
+  ///
+  /// Defaults to `false` when unset (opt-in). Blank/garbage stored values fall back to `false`.
+  Future<bool> loadAllowRemoteFriends() async {
+    final raw = await _settings.get(_allowRemoteFriendsKey);
+    if (raw == null || raw.trim().isEmpty) return false;
+    final v = raw.trim();
+    if (v == 'true') return true;
+    if (v == 'false') return false;
+    return false; // garbage → default
+  }
+
+  Future<void> setAllowRemoteFriends(bool value) =>
+      _settings.set(_allowRemoteFriendsKey, value ? 'true' : 'false');
 }
 
 /// 256 bits of randomness, base64url. Used for device ids and bearer tokens.

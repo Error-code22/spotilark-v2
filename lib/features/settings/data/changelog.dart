@@ -23,13 +23,27 @@ class ReleaseEntry {
 /// only shows the latest entry expanded and the previous one collapsed.
 const List<ReleaseEntry> releaseNotes = [
   ReleaseEntry(
+    version: '1.1.1',
+    dateLabel: 'Dec 2026',
+    changes: [
+      'Long mixes and narrations (10+ min) no longer jump back to saved checkpoints — online and offline',
+      'Online seek stutter fix: seeking streams seeks directly without pause/re-buffer',
+      'Cover art fixes: no mismatched/gallery covers on untagged audio',
+      'Library scan filter defaults to skipping short clips (instant rescan on change)',
+      'Live rooms invite links: QR scan, copy/share spotilark://live links',
+      'Automatic Windows Firewall rule for Connect/Live LAN on port 8787',
+    ],
+  ),
+  ReleaseEntry(
     version: '1.1.0',
     dateLabel: 'Dec 2026',
     changes: [
       'Streaming URL cache + search preload — online tracks start faster',
+      'Live rooms — host a listening room, join by code or QR, and share invite links',
+      'Feedback reports with optional recent error logs; retry and status improvements',
+      'Cover art fixes: no mismatched/gallery covers on untagged audio; art in history',
       'Richer local play history with context and honest listened-time stats',
       '"Play on PC" — cast a phone-local file to the desktop over LAN',
-      'Smart playlists, search, and downloads improvements',
       'New Settings pages (Accent, Sleep timer, Vault PIN, Gapless)',
     ],
   ),

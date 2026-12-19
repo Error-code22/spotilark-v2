@@ -15,7 +15,7 @@ import '../../core/db/database_provider.dart';
 import 'media_extractor.dart';
 import 'online_playlist.dart';
 import 'online_search.dart';
-import 'spotify_playlist.dart';
+import 'spotify_url_importer.dart';
 import 'stream_cache_store.dart';
 import 'stream_resolver.dart';
 import 'stream_url_cache.dart';
@@ -162,18 +162,10 @@ final onlinePlaylistImporterProvider = Provider<OnlinePlaylistImporter>((ref) {
   );
 });
 
-/// Desktop-only Spotify playlist import via `yt-dlp` + YouTube matching.
-///
-/// Android throws: NewPipe has no Spotify extractor.
-final spotifyPlaylistImporterProvider = Provider<YtDlpSpotifyPlaylistImporter>((
+/// Spotify playlist metadata import via the public embed page, available on
+/// Android and desktop alike. Playback still resolves on YouTube.
+final spotifyPlaylistImporterProvider = Provider<SpotifyPlaylistImporter>((
   ref,
 ) {
-  if (_isDesktop) {
-    return YtDlpSpotifyPlaylistImporter(
-      binary: ref.watch(ytDlpBinaryProvider)?.path,
-    );
-  }
-  throw UnsupportedError(
-    'Spotify playlist import is not supported on ${Platform.operatingSystem}.',
-  );
+  return EmbedSpotifyPlaylistImporter();
 });

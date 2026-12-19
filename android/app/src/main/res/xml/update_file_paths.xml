@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- path_provider's getTemporaryDirectory() is context.cacheDir on
+         Android; the updater downloads APKs into <cacheDir>/updates/. -->
+    <cache-path name="updates" path="updates/" />
+</paths>

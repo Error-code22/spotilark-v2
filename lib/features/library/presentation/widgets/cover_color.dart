@@ -32,6 +32,12 @@ class _Bucket {
   int b = 0;
 }
 
+/// Width used to decode a small copy of cover art for colour extraction:
+/// dominant colour buckets are 4-bit/channel and sampled on a grid, so a
+/// 96px decode is plenty and avoids decoding/toByteData-ing a full 1400px
+/// cover (~7.8 MB) just to pick a tint.
+const int _colorDecodeWidth = 96;
+
 /// Extracts a dominant color from cover art [bytes] (JPEG or PNG).
 ///
 /// Pixels are sampled on a grid and grouped into 4-bit-per-channel buckets,
@@ -43,7 +49,10 @@ Future<Color?> extractDominantColor(Uint8List bytes) async {
   ui.Image? image;
   try {
     final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    final codec = await ui.instantiateImageCodecFromBuffer(buffer);
+    final codec = await ui.instantiateImageCodecFromBuffer(
+      buffer,
+      targetWidth: _colorDecodeWidth,
+    );
     final frame = await codec.getNextFrame();
     image = frame.image;
     codec.dispose();
@@ -132,12 +141,20 @@ Future<Color?> extractDominantColor(Uint8List bytes) async {
   }
 }
 
+/// Drops the memoized color for [albumId] after its cover changed.
+void evictCoverColor(int albumId) {
+  _coverColorCache.remove(albumId);
+}
+
 /// Provider that extracts the dominant color of an album's cover art.
 ///
 /// Keyed by album id. Reads through [artCacheProvider] so the same bytes that
 /// the UI already fetched are reused. Returns null when there is no cover art
 /// or no usable color.
-final coverColorProvider = FutureProvider.family<Color?, int>((ref, albumId) async {
+final coverColorProvider = FutureProvider.family<Color?, int>((
+  ref,
+  albumId,
+) async {
   final cached = _coverColorCache[albumId];
   if (cached != null) return cached;
 

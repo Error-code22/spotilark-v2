@@ -316,11 +316,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           _sourceResolvedAt = resolved.extraction.fetchedAt;
           _currentPath = video.url;
         });
-        await _engine.open(
-          video.url,
-          play: true,
-          headers: video.headers,
-        );
+        await _engine.open(video.url, play: true, headers: video.headers);
         // Wait for the new media to load before attaching external audio.
         // libmpv drops audio-add/select issued before the media is ready,
         // which left video-only (DASH) renditions silent (e.g. 480p).
@@ -516,7 +512,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   Future<void> _enterPictureInPicture() async {
     final ok = await ref.read(systemChannelProvider).enterPictureInPicture();
     if (!ok && mounted) {
-      showPillToast(context, 'Picture-in-picture not available on this device.');
+      showPillToast(
+        context,
+        'Picture-in-picture not available on this device.',
+      );
     }
   }
 
@@ -833,6 +832,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                 onPrevious: () => _skip(-1),
                 onNext: () => _skip(1),
                 onRateCycle: _cycleRate,
+                onPlayAsAudio: _playAsAudio,
                 onRotate: _toggleOrientation,
                 onMore: _openMore,
                 onLock: () => setState(() => _locked = true),

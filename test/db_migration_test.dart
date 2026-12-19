@@ -95,5 +95,14 @@ void main() {
         .customSelect('SELECT source_url FROM playlists WHERE id = 1')
         .getSingle();
     expect(playlist.readNullable<String>('source_url'), isNull);
+
+    // v14 adds the local feedback outbox table.
+    final feedbackTable = await db
+        .customSelect(
+          "SELECT name FROM sqlite_master "
+          "WHERE type = 'table' AND name = 'feedback_reports'",
+        )
+        .getSingleOrNull();
+    expect(feedbackTable, isNotNull);
   });
 }

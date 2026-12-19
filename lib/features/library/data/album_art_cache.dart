@@ -66,9 +66,9 @@ class AlbumArtCache {
   /// Writes [bytes] as the cover of [albumId], replacing an older one.
   ///
   /// The extension follows the MIME type so the common case is a real
-  /// `.jpg`/`.png` on disk.
-  Future<void> write(int albumId, Uint8List bytes, {String? mimeType}) async {
-    if (bytes.isEmpty) return;
+  /// `.jpg`/`.png` on disk. Returns true when the bytes were persisted.
+  Future<bool> write(int albumId, Uint8List bytes, {String? mimeType}) async {
+    if (bytes.isEmpty) return false;
     try {
       final dir = await folder();
       if (!await dir.exists()) {
@@ -85,8 +85,10 @@ class AlbumArtCache {
       if (_bytesSincePrune > _pruneAfterBytes) {
         await prune();
       }
+      return true;
     } catch (_) {
       // Cover art is a nicety — a failed write must not fail the scan.
+      return false;
     }
   }
 

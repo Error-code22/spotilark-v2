@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/ui/app_toast.dart';
 import '../../../core/utils/format.dart';
 import '../data/library_providers.dart';
 import 'widgets/album_art.dart';
@@ -166,14 +167,7 @@ Future<void> _editTags(BuildContext context, WidgetRef ref, Track track) async {
     builder: (_) => _TagEditorSheet(track: track),
   );
   if (saved == true && context.mounted) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('Library tags updated'),
-        ),
-      );
+    showPillToast(context, 'Library tags updated');
   }
 }
 

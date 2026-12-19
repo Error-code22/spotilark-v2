@@ -296,6 +296,9 @@ class _NetworkArtState extends State<_NetworkArt> {
   Widget build(BuildContext context) {
     final url = _triedFallback ? widget.fallbackUrl : widget.url;
     if (url == null || url.isEmpty) return widget.fallback;
+    final decode = (widget.size * MediaQuery.devicePixelRatioOf(context))
+        .round()
+        .clamp(16, 2048);
 
     return ClipRRect(
       borderRadius: widget.borderRadius,
@@ -304,6 +307,7 @@ class _NetworkArtState extends State<_NetworkArt> {
         width: widget.size,
         height: widget.size,
         fit: BoxFit.cover,
+        cacheWidth: decode,
         loadingBuilder: (_, child, progress) =>
             progress == null ? child : widget.fallback,
         errorBuilder: (_, _, _) {

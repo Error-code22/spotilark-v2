@@ -1,4 +1,4 @@
-# SPOTILARK — Progress Log
+﻿# SPOTILARK — Progress Log
 
 > ### 🔒 APPEND-ONLY RULE
 > **ADD, NEVER DELETE.**
@@ -2824,7 +2824,193 @@ the mic-denied copy.
 **Next.** After the device results: fix any defect it finds, then Save offline
 (M12 P4), then the two deferred result actions if the host API is worth adding.
 
+---
+
+## 2026-12-18 — Session 50: Feedback reports, split APKs, and the ABI-filter conflict
+
+**Built:**
+- Settings -> Feedback (`/settings/feedback`) with bug/feature toggle, title,
+  details, optional contact and up to 4 screenshots; Feedback card in Settings
+  and "Send feedback" in About. Reports are saved to Drift
+  `feedback_reports` (schema v14) and uploaded to Supabase with screenshots
+  when online (auto-retry 8 s after start, every 2 min, on screen open, and
+  manual Retry). Friends need no account.
+- Supabase migration `20261218130000_feedback_reports.sql` applied remotely:
+  insert-only RLS/grants on `public.feedback_reports`, private
+  `feedback-images` bucket with upload-only policy, 10 MB limit, image MIME
+  filters. Anon probe reached the table and was stopped only by the check
+  constraint (no test row written).
+- Release artifacts: split APKs for `arm64-v8a` (44.6 MB), `armeabi-v7a`
+  (40.5 MB) and `x86_64` (50.3 MB); Windows release + Inno Setup installer
+  `Spotilark-1.1.0-setup.exe` (26.4 MB). Draft GitHub release `v1.1.0+2`
+  created; asset uploads started (repo is still private).
+
+**Decisions:**
+- **Removed `defaultConfig.ndk.abiFilters` from
+  `android/app/build.gradle.kts` (2026-12-18).** Reason: Android's Gradle
+  plugin refuses to combine `ndk.abiFilters` with `splits.abi`, so
+  `flutter build apk --release --split-per-abi` failed with
+  `Conflicting configuration : 'arm64-v8a' in ndk abiFilters cannot be present
+  when splits abi filters are set`. The filter was only a packaging hint, not
+  NDK app code, and the universal APK actually still carried all three ABIs.
+  Release path is now `--split-per-abi` (share `arm64-v8a`). This supersedes
+  the M9 arm64-only filter decision in `PLAN.md` and `docs/M9-release.md`.
+- The 1.1.0 installer was built with a temporary `MyAppVersion "1.1.0"`
+  override; `installer/spotilark.iss` still hardcodes `1.0.0` (restored
+  untouched). Fix the script before the next installer build.
+
+**Learned:**
+- `ndk.abiFilters` vs `--split-per-abi` is an AGP configuration conflict, not
+  an app code error. The universal build with the filter still contained
+  `arm64-v8a`, `armeabi-v7a` and `x86_64`, so the filter was not delivering
+  the intended arm64-only size saving.
+- `test/settings_screen_test.dart` is stale against the current grid-based
+  Settings screen (it expects the old row layout); pre-existing, left
+  untouched.
+
+**Blocked on:** draft release uploads finishing; repo private means the
+in-app updater and friends need the repo/release public (or a token). Release
+APKs are debug-key signed because `android/key.properties` is absent.
+
+**Next:** confirm the four release assets uploaded, publish the draft when the
+repo is ready to be public, and test the arm64 APK on the phone.
+
+---
+
+## 2026-12-19 — Session 51: Error logger, Windows firewall rule, Flutter 3.50.3 upgrade
+
+**Completed:**
+- Added `lib/core/utils/error_logger.dart`: app-level error logger that writes uncaught Dart errors, Flutter framework errors, and async zone errors to an append-only `spotilark.log` in the app data directory. Log rotates at 4 MB; tail (200 lines) can be attached to feedback reports.
+- Wired `main.dart` to install the logger via `runZonedGuarded` before `runApp`, so crashes no longer vanish without a trace.
+- Added "Include recent error logs" checkbox to Settings → Feedback (off by default? no — on by default). When checked, the last 200 log lines are appended to the feedback details before submission.
+- `installer/spotilark.iss`: added Inno Setup firewall rule (`netsh advfirewall firewall add rule`) allowing Spotilark inbound on port 8787 so phone→PC Connect LAN works out of the box without manual firewall config. Fixed hardcoded `MyAppVersion "1.0.0"` → `"1.1.0"`.
+- Flutter SDK upgraded 3.50.0 → 3.50.3 (stable). Contains the D3D11 multithread-protection fix for flutter/flutter#196618 (the Windows crash on image decode while frames present). Dart SDK downloaded directly (curl) after BITS downloader stalled; engine stamps corrected.
+- `flutter analyze --no-pub`: clean except accepted Material deprecation noise.
+- `flutter test --no-pub test/feedback_*.dart`: all 21 tests pass.
+
+**Completed (builds done):**
+- Flutter SDK upgraded 3.50.0 → 3.50.3 (stable). Contains the D3D11 multithread-protection fix for flutter/flutter#196618 (the Windows crash on image decode while frames present). Dart SDK downloaded directly (curl) after BITS downloader stalled; engine stamps corrected.
+- `flutter build windows --release --no-pub`: built `build\windows\x64\runner\Release\spotilark.exe` with 3.50.3 engine, 0 warnings, 0 errors.
+- `flutter build apk --release --split-per-abi --no-pub`: built all three split APKs with 3.50.3 engine.
+- `iscc installer\spotilark.iss`: built `Spotilark-1.1.0-setup.exe` with firewall rule + version 1.1.0.
+- All outputs copied to `build\release-upload\`:
+  - Spotilark-1.1.0-arm64-v8a-release.apk (46.8 MB)
+  - Spotilark-1.1.0-armeabi-v7a-release.apk (42.5 MB)
+  - Spotilark-1.1.0-x86_64-release.apk (52.7 MB)
+  - Spotilark-1.1.0-windows-x64-release.exe
+  - Spotilark-1.1.0-setup.exe (27.7 MB)
+
+**Next:** test arm64 APK on phone `R9TNB003ALJ` (notification artwork, Settings → Feedback/Tools, Connect LAN over hotspot). Upload assets to draft `v1.1.0+2` when connection permits.
+
+---
+
+## 2026-12-19 — Session 52: Feedback-report fixes, cover guards, live sharing/QR/deep links
+
+**Triaged Supabase feedback reports (all 1.1.0+2, Android, status new):**
+1. **"mobile yt playing audio n video"** — `search_prefetch.dart` now warms both the audio and video renditions for the first online search result (`warmSearchResultInBackground` + `warmVideoSearchResultInBackground`) using the shared extraction cache so only one network extraction runs. Still gated by `settings.streaming.prefetchSearchResult`, which remains ON by default on desktop and OFF on Android to save mobile data; downloaded videos are skipped.
+2. **"these buttons don't work"** — triaged as deliberate placeholders: 4 of 8 track action-sheet actions (Sleep timer, Power saving, Hide, Delete) are visible "coming soon" items. No behavior change in 1.1.0.
+3. **"no covers"** — added `cover_art_eligibility.dart` and `cover_art_match.dart`: rejects invalid/placeholder metadata (albumId <= 0, placeholder tags, generated recorder names, plain-digit titles) before network lookup, filters iTunes hits by loose metadata matching, guards backfill jobs and missing-cover fetches, and stops `AlbumArtSource`/`ArtCache`/`album_id > 0` queries from resolving bogus album ids. Cover decode sizes no longer request unbounded `cacheHeight`.
+4. **"folders are showing up and they don't have songs"** — folder track queries only return visible tracks; default minimum scan duration is now 15 s (`ScanFilterController.defaultMinDurationMs = 15000`, options 10 s / 15 s / 30 s / 1 min / 2 min) with copy "Skip 2–5s game clips and short voice notes"; changing the filter triggers an automatic rescan so short clips/voice notes no longer appear as empty folders.
+5. **"sharing a song"** — design-only plan kept for post-1.1.0: future `https://spotilark.app/track/<videoId>` web landing / `spotilark://track/<videoId>` deep link, Play Store fallback, `/track/:videoId` route and track-sheet Share hook. Not implemented in 1.1.0.
+6. **"playing a long song/narration" (seek stutter)** — `PlaybackHandler.seek()` detects online vs local sources via `isOnlineMediaItem` / `shouldPauseAroundSeek`: online streams seek directly without pause/play re-buffering; playing local long files keep pause→seek→play. Rewritten meaningful tests in `test/features/player/seek_behavior_test.dart` (3) and `test/features/streaming/search_prefetch_video_test.dart` (2).
+
+**Ship fixes in this session:**
+- **Live rooms share/QR/deep links:** new `live_invite.dart` (`LiveInvite` LAN/online/bare-code parse + `spotilark://live?...` builder/share message), `live_qr_dialog.dart` (LAN + optional online QR cards, copy code, copy link, full-width Share via `FileChannel.shareText`), `live_qr_scanner.dart` (mobile QR scan), QR buttons/hints in host/home views, join-by-code handles invite links and bare codes (unmatched bare code explains host address needed). Router maps `spotilark://live`, `spotilark://live/join`, `spotilark://join` and legacy `/join` onto `/live` preserving query; `AndroidManifest.xml` adds VIEW/DEFAULT/BROWSABLE `spotilark://live` intent-filter. Tests: `test/live_deep_link_test.dart` (3), `test/features/live/live_invite_test.dart` (33).
+- **Navigation/search/changelog:** removed standalone Live header icon and Profile menu item; added "Live rooms" to the navigation popup; new collapsible `SearchSectionHeader` ("In your library (N)") resets on query change; About/release notes updated for 1.1.0.
+- **Notification artwork without blocking playback:** `playTracks` starts the queue first, then resolves cached album covers on a background path (`_attachLocalArtwork`, deduped per album) and calls `PlaybackHandler.attachQueueArtwork` to attach `artUri` to queued/current items. This fixed `search_screen_test.dart` "a tap plays the results", where awaiting `path_provider` before `setQueueAndPlay` stalled under fakeAsync; first tap latency no longer waits on cover I/O.
+- **Remote triage updated in Supabase:** reports #1, #3, #4, #6 set to `fixed` with fix notes; #2 set to `closed` (deliberate coming-soon placeholders); #5 set to `triaged` (post-1.1.0 sharing plan). All six had been `new`.
+- **Verification:** targeted suite of 209 tests passed (`cover_art_guard_test`, `image_decode_size_test`, `cover_art_service_test`, `cover_art_backfill_test`, `library_settings_covers_test`, `scan_filter_test`, `search_section_header_test`, `search_screen_test`, `main_screen_test`, `about_screen_test`, `live_deep_link_test`, `features/live/live_invite_test`, `features/player/seek_behavior_test`, `features/streaming/search_prefetch_video_test`, `library_groups_test`, `album_art_source_test`, `online_playback_test`, `playlists_screen_test`, `desktop_library_test`). `flutter analyze --no-pub`: 260 issues, all accepted info/warning noise or the pre-existing `test/remote_offline_download_test.dart` `engine` errors; no new errors/warnings from these changes.
+
+**Artifacts rebuilt and copied to `build/release-upload/`:**
+- Spotilark-1.1.0-arm64-v8a-release.apk (46.8 MB), armeabi-v7a (42.6 MB), x86_64 (52.7 MB) — built with `flutter build apk --release --split-per-abi --no-pub` (44.7 / 40.6 / 50.3 MB raw).
+- Spotilark-1.1.0-windows-x64-release.exe (`build\windows\x64\runner\Release`, fresh `data/app.so` from `flutter build windows --release --no-pub`).
+- Spotilark-1.1.0-setup.exe (27.7 MB) — `iscc installer\spotilark.iss` with version 1.1.0 + automatic TCP 8787 firewall rule.
+
+**Blocked/next:** device pass pending — phone `R9TNB003ALJ` disconnected; feedback screenshots could not be fetched through the Supabase CLI (storage API unsupported) and were triaged from report text/dashboard fields. GitHub Pages on hold; no commits/pushes made. Re-upload rebuilt assets to draft `v1.1.0+2` when network/connection permits.
 
 
 
 
+
+
+---
+
+## 2026-12-19 — Session 53: long-audio "jumping" fix (currentIndexStream repeats)
+
+**Report (new, via user):** "listening to a mix and after a while it starts jumping jumping" — audios longer than 10 minutes.
+
+**Root cause:** `just_audio` 0.10.6's `currentIndexStream` is backed by `sequenceStateStream` without `.distinct()`, and `AudioPlayer.java` broadcasts a playback event whenever the buffered position changes (~every 500 ms while streaming). `PlaybackHandler._bindPlayerToSession` listened to it as if every emission were a track switch, so `_handleIndexChange` → `_startResume` re-read the long-form checkpoint and `_applyResume` seeked back to it. Because resume is only active for tracks ≥10 min (`ResumePolicy.minTrackDuration`) and a checkpoint is only stored after 30 s (`minSavedPosition`), playback stayed normal briefly and then started repeatedly jumping back to the last checkpoint — matching the >10 min and "after a while" clues.
+
+**Fix:**
+- `lib/core/audio/audio_handler.dart`:
+  - new `distinctIndexChanges(Stream<int?>)` (`indexStream.distinct()`), applied to `_player.currentIndexStream`, so only real index changes announce/resume. Repeated playback events no longer call `_startResume` (and no longer re-add `mediaItem`).
+  - new `shouldSeekToResume({currentPosition, saved})`: do not seek when the player is already within 2 s of the checkpoint; `_applyResume` marks progress and returns instead (guards post-resume announcements / queue reload races).
+- New regression test `test/long_form_resume_jump_test.dart` (3 tests): repeated index emissions collapse to real changes; near-checkpoint positions skip the seek; drift beyond 2 s still seeks.
+
+**Verification:**
+- `flutter test --no-pub test/long_form_resume_jump_test.dart test/resume_playback_test.dart test/features/player/seek_behavior_test.dart` — 13 passed.
+- Playback regression set (resume, continue listening, online playback, last-played restore, player shell, mini player, now playing, playlist playback, position ticker, sleep timer, seek behavior) — 80 passed.
+- `flutter analyze --no-pub`: 260 issues, same accepted noise + pre-existing `remote_offline_download_test.dart` `engine` errors; nothing from `audio_handler.dart` or the new test.
+
+**Coverage / Supabase:** the jump bug was in the shared handler, so it affected **online and offline** (local/downloaded) long-form tracks ≥10 min equally; short tracks (<10 min) never enter the resume path, so they were never affected. Supabase `feedback_reports` still has the 6 prior reports: the "jumping/repeating" one is `playing a long song/narration` (id `44c8feae-…`, already `fixed`); its `developer_notes` was updated to record both causes (seek pause-cycle + repeated `currentIndexStream` resume seeks), covering online and offline tracks.
+
+**Artifacts rebuilt (Session 53):** `flutter build apk --release --split-per-abi --no-pub`, `flutter build windows --release --no-pub` (fresh `data\app.so`), and `iscc installer\spotilark.iss`, copied into `build/release-upload/`: `Spotilark-1.1.0-arm64-v8a-release.apk` 44.66 MB, `Spotilark-1.1.0-armeabi-v7a-release.apk` 40.59 MB, `Spotilark-1.1.0-x86_64-release.apk` 50.27 MB, `Spotilark-1.1.0-setup.exe` 26.41 MB, `Spotilark-1.1.0-windows-x64-release.exe` 0.14 MB (runner stub; full app data is in the installer). Re-upload to draft `v1.1.0+2` when network permits. Phone still disconnected — on-device check pending.
+
+---
+
+## 2026-12-19 — Session 54: release 1.1.1+3 build + updater version compatibility
+
+**Goal (user):** rebuild split APKs and the Windows exe/installer so that uploading them to GitHub makes the already-installed old app show the "new version available" prompt.
+
+**Key finding — old app version numbers:** Supabase feedback reports from the phone show `app_version=1.1.0`, `build_number=2002`. `--split-per-abi` makes Flutter set versionCode `ABI*1000 + pubspecBuild` (armv7 1003, arm64 2003, x86_64 4003), and package_info_plus reports that versionCode as `buildNumber`. The old app's updater compares the release tag build directly against `2002`, so a tag like `v1.1.0+3` would NOT trigger an update. Windows old app reports `1.1.0` + build `2`.
+
+**Changes:**
+- `pubspec.yaml`: `1.1.0+2` → `1.1.1+3` (semantic patch bump so old 1.1.0 apps detect it via patch comparison; build 3 for fresh/normal builds).
+- `installer/spotilark.iss`: `MyAppVersion` `1.1.0` → `1.1.1`.
+- `lib/features/settings/data/changelog.dart`: new 1.1.1 "What's new" entry (long-audio jump fix, online seek fix, covers, scan filter, live links, firewall); 1.1.0 entry kept.
+- `lib/features/updater/data/update_models.dart` + `github_release_client.dart`: new `normalizeInstalledBuild(build, platform)` strips Flutter split-ABI offset on Android (1003/2003/4003 → 3) before comparing to release tags. New split APKs are up to date on their own tag (`v1.1.1+3`) and detect future build bumps (`v1.1.1+4`).
+- Tests: `updater_models_client_test.dart` +3 tests (normalize offsets, old split APK sees 1.1.1+3, new split APK up to date on +3 / sees +4); `about_screen_test.dart` updated for 1.1.1 entry. Run: `flutter test --no-pub test/about_screen_test.dart test/updater_models_client_test.dart test/update_controller_test.dart test/update_section_test.dart` — 38 passed (plus 3 long-form resume-jump tests = 41 with that file).
+
+**Built (version 1.1.1+3):**
+- Split APKs: `Spotilark-1.1.1-arm64-v8a.apk` 44.66 MB (versionCode 2003), `Spotilark-1.1.1-armeabi-v7a.apk` 40.59 MB (1003), `Spotilark-1.1.1-x86_64.apk` 50.27 MB (4003); all versionName 1.1.1.
+- Windows: `spotilark.exe` FileVersion/ProductVersion `1.1.1+3`; `Spotilark-1.1.1-setup.exe` 26.41 MB via ISCC.
+- `build/release-upload/` cleared of old 1.1.0 files and repopulated with the five 1.1.1 files (incl. 0.14 MB runner stub `Spotilark-1.1.1-windows-x64-release.exe`).
+
+**To make the update prompt appear:**
+1. Create/publish a GitHub release tagged `v1.1.1+3` (the existing `v1.1.0+2` draft has no assets and cannot trigger an update for installed 1.1.0 builds).
+2. Upload `Spotilark-1.1.1-arm64-v8a.apk`, `Spotilark-1.1.1-armeabi-v7a.apk`, `Spotilark-1.1.1-x86_64.apk`, `Spotilark-1.1.1-setup.exe` (the updater only picks Windows assets with `setup` in the name).
+3. Repo `Error-code22/spotilark-v2` is still PRIVATE: the old app has no compiled GITHUB_TOKEN, so the public GitHub API returns 404 and the silent check fails. Make the repo/release public (or rebuild with `--dart-define=GITHUB_TOKEN=...`).
+4. Auto-check runs ~4 s after launch. The shipped 1.1.1+3 build (and the old 1.1.0+2) still throttle to once per 24 h because the window is compiled in; source now uses a 1 h window (Session 55) for the next build. If the old app already checked today, use Settings → About → Check for updates to see it immediately.
+
+**Verification:** `flutter analyze --no-pub` — no new issues from changed files (accepted noise + pre-existing `remote_offline_download_test.dart` `engine` errors only). Phone still disconnected; no commits/pushes; remote draft untouched.
+
+---
+
+## 2026-12-19 - Session 55: hourly update check + live release verification
+
+**Change:** `UpdateController.throttleWindow` `24 h` -> `1 h`
+(`lib/features/updater/data/update_providers.dart`). Auto-check still fires 4 s
+after launch and stays silent on failure; only the minimum gap between
+automatic checks changed. `test/update_controller_test.dart` updated: the
+throttle test now proves a 59 min gap is skipped and 1 h 1 min re-checks, and
+the persisted-recent-check test uses a 30 min old timestamp. 35 updater tests
+pass.
+
+**Why it does not affect installed apps yet:** the window is compiled into the
+binary. Shipped `1.1.1+3` and `1.1.0+2` keep checking at most once a day until
+they install a build made from this source (next tag, e.g. `v1.1.1+4`).
+
+**Rate limits:** the unauthenticated GitHub API allows 60 requests/hour per IP;
+one check is a single `GET /releases` call, so hourly is 1/60 of the budget per
+device. Shared NAT (carrier CGNAT, office Wi-Fi) pools that 60 across devices;
+failures stay silent.
+
+**Live verification of the published release (repo now public):**
+`v1.1.1+3` is published (not draft), all three assets `state=uploaded` with
+sizes/digests identical to `build/release-upload/`. A throwaway probe using the
+real `GithubReleaseClient` against the public API (no token) returned
+`1.1.1+3` for installed `1.1.0`/build `2002` on Android (asset
+`Spotilark-1.1.1-arm64-v8a.apk`) and installed `1.1.0`/build `2` on Windows
+(asset `Spotilark-1.1.1-setup.exe`); the probe file was deleted afterwards.
+The x86_64 APK was deliberately not uploaded (emulator-only, and the updater
+would never select it).

@@ -77,9 +77,119 @@ void main() {
     expect(await source.videoThumb(99), isNull);
   });
 
+  test('FallbackAlbumArtSource uses the first non-empty source', () async {
+    final primaryBytes = Uint8List.fromList([1, 2, 3]);
+    final fallbackBytes = Uint8List.fromList([4, 5, 6]);
+    final calls = <String>[];
+    final source = FallbackAlbumArtSource([
+      _StubAlbumArtSource(
+        'primary',
+        calls: calls,
+        album: {1: primaryBytes, 2: Uint8List(0), 3: null},
+        video: {
+          1: Uint8List.fromList([7, 8]),
+        },
+      ),
+      _StubAlbumArtSource(
+        'cache',
+        calls: calls,
+        album: {1: fallbackBytes, 2: fallbackBytes, 3: fallbackBytes},
+        video: {
+          1: Uint8List.fromList([9, 9]),
+        },
+      ),
+    ]);
+
+    expect(await source.albumArt(1), primaryBytes);
+    expect(calls, ['primary']);
+
+    calls.clear();
+    expect(await source.albumArt(2), fallbackBytes);
+    expect(calls, ['primary', 'cache']);
+
+    calls.clear();
+    expect(await source.albumArt(3), fallbackBytes);
+    expect(calls, ['primary', 'cache']);
+
+    calls.clear();
+    expect(await source.videoThumb(1), Uint8List.fromList([7, 8]));
+    expect(calls, ['primary']);
+  });
+
+  test('FallbackAlbumArtSource skips a throwing source', () async {
+    final fallbackBytes = Uint8List.fromList([4, 5, 6]);
+    final source = FallbackAlbumArtSource([
+      _StubAlbumArtSource('broken', throws: true),
+      _StubAlbumArtSource(
+        'cache',
+        album: {1: fallbackBytes},
+        video: {
+          2: Uint8List.fromList([8]),
+        },
+      ),
+    ]);
+
+    expect(await source.albumArt(1), fallbackBytes);
+    expect(await source.videoThumb(2), Uint8List.fromList([8]));
+  });
+
+  test(
+    'FallbackAlbumArtSource returns null when every source misses',
+    () async {
+      final calls = <String>[];
+      final source = FallbackAlbumArtSource([
+        _StubAlbumArtSource('primary', calls: calls, album: {1: null}),
+        _StubAlbumArtSource(
+          'cache',
+          calls: calls,
+          album: {1: Uint8List(0)},
+          video: {1: null},
+        ),
+      ]);
+
+      expect(await source.albumArt(1), isNull);
+      expect(calls, ['primary', 'cache']);
+      calls.clear();
+
+      expect(await source.videoThumb(1), isNull);
+      expect(calls, ['primary', 'cache']);
+    },
+  );
+
   test('MediaStoreAlbumArtSource treats a broken channel as a miss', () async {
     final source = MediaStoreAlbumArtSource(_BrokenMediaStoreChannel());
     expect(await source.albumArt(1), isNull);
     expect(await source.videoThumb(1), isNull);
   });
+}
+
+/// In-memory [AlbumArtSource] that records which source was asked.
+class _StubAlbumArtSource implements AlbumArtSource {
+  _StubAlbumArtSource(
+    this.name, {
+    this.album = const {},
+    this.video = const {},
+    this.calls,
+    this.throws = false,
+  });
+
+  final String name;
+  final Map<int, Uint8List?> album;
+  final Map<int, Uint8List?> video;
+  final List<String>? calls;
+  final bool throws;
+
+  @override
+  Future<Uint8List?> albumArt(int albumId) async {
+    calls?.add(name);
+    if (throws) throw StateError('source failed');
+    return album[albumId];
+  }
+
+  @override
+  Future<Uint8List?> videoThumb(int videoId) async {
+    calls?.add(name);
+    if (throws) throw StateError('source failed');
+    return video[videoId];
+  }
 }

@@ -50,6 +50,42 @@ Track _video(int id, String fileName) => Track(
 
 final _videos = [_video(1, 'a.mp4'), _video(2, 'b.mkv'), _video(3, 'c.avi')];
 
+const _brightnessChannel = MethodChannel(
+  'github.com/aaassseee/screen_brightness',
+);
+
+/// Mock for screen_brightness 2.1.11's application-brightness channel.
+class FakeScreenBrightness {
+  FakeScreenBrightness({this.current = 0.5});
+
+  double current;
+  final sets = <double>[];
+  int resets = 0;
+
+  void install(WidgetTester tester) {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_brightnessChannel, (call) async {
+      switch (call.method) {
+        case 'getApplicationScreenBrightness':
+          return current;
+        case 'setApplicationScreenBrightness':
+          final args = call.arguments as Map;
+          final value = (args['brightness'] as num).toDouble();
+          sets.add(value);
+          current = value;
+          return null;
+        case 'resetApplicationScreenBrightness':
+          resets++;
+          return null;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(_brightnessChannel, null),
+    );
+  }
+}
+
 class FakeVideoEngine implements VideoEngine {
   final opened = <String>[];
   final openPlay = <bool>[];
@@ -168,7 +204,9 @@ class FakeVideoEngine implements VideoEngine {
   /// immediately (never blocks tests). Completes synchronously so tests can
   // assert on external-audio calls right after pump.
   @override
-  Future<void> waitForReady({Duration timeout = const Duration(seconds: 10)}) async {
+  Future<void> waitForReady({
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
     if (duration > Duration.zero) return;
     // Complete on the next microtask without scheduling a timer.
     await Future<void>.microtask(() {});
@@ -516,6 +554,114 @@ void main() {
     // Flush the auto-hide timer the drag end re-armed (and any gesture
     // deadline) so the teardown invariant sees no pending timers.
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets(
+    'left-edge vertical drag adjusts app brightness with an indicator',
+    (tester) async {
+      final engine = FakeVideoEngine();
+      final handler = FakeAudioHandler();
+      final brightness = FakeScreenBrightness(current: 0.5);
+      brightness.install(tester);
+      await _pumpScreen(tester, engine: engine, handler: handler);
+
+      final size = tester.getSize(find.byKey(const ValueKey('fake-surface')));
+      final gesture = await tester.startGesture(
+        Offset(size.width * 0.05, size.height * 0.5),
+      );
+      // Win the drag arena and let the async brightness baseline resolve
+      // before the meaningful movement.
+      await gesture.moveBy(const Offset(0, -20));
+      await tester.pump();
+      await tester.pump();
+
+      // Left edge: drag up = brighter.
+      await gesture.moveBy(const Offset(0, -100));
+      await tester.pump();
+      expect(brightness.sets, isNotEmpty);
+      final up = brightness.sets.last;
+      expect(up, greaterThan(0.5), reason: 'drag up = brighter');
+      expect(find.byIcon(Icons.brightness_high), findsOneWidget);
+      expect(find.text('${(up * 100).round()}%'), findsOneWidget);
+
+      // Drag down past the start point = dimmer.
+      await gesture.moveBy(const Offset(0, 250));
+      await tester.pump();
+      final down = brightness.sets.last;
+      expect(down, lessThan(0.5), reason: 'drag below start = dimmer');
+      expect(down, lessThan(up));
+      expect(find.text('${(down * 100).round()}%'), findsOneWidget);
+
+      await gesture.up();
+      await tester.pump();
+      expect(find.byIcon(Icons.brightness_high), findsNothing);
+      expect(find.text('${(down * 100).round()}%'), findsNothing);
+
+      await tester.pump(const Duration(seconds: 5)); // auto-hide timer
+      await tester.pumpWidget(const SizedBox()); // dispose resets brightness
+      await tester.pump();
+      expect(brightness.resets, 1);
+    },
+  );
+
+  testWidgets('left-edge brightness clamps to the 0..1 range', (tester) async {
+    final engine = FakeVideoEngine();
+    final handler = FakeAudioHandler();
+    final brightness = FakeScreenBrightness(current: 0.5);
+    brightness.install(tester);
+    await _pumpScreen(tester, engine: engine, handler: handler);
+
+    final size = tester.getSize(find.byKey(const ValueKey('fake-surface')));
+    final gesture = await tester.startGesture(
+      Offset(size.width * 0.05, size.height * 0.5),
+    );
+    await gesture.moveBy(const Offset(0, -20));
+    await tester.pump();
+    await tester.pump();
+
+    await gesture.moveBy(const Offset(0, -1000));
+    await tester.pump();
+    expect(brightness.sets.last, 1.0);
+    expect(find.text('100%'), findsOneWidget);
+
+    await gesture.moveBy(const Offset(0, 2000));
+    await tester.pump();
+    expect(brightness.sets.last, 0.0);
+    expect(find.text('0%'), findsOneWidget);
+
+    await gesture.up();
+    await tester.pump();
+    expect(find.text('0%'), findsNothing);
+    await tester.pump(const Duration(seconds: 5)); // auto-hide timer
+  });
+
+  testWidgets('locked video blocks left-edge brightness gestures', (
+    tester,
+  ) async {
+    final engine = FakeVideoEngine();
+    final handler = FakeAudioHandler();
+    final brightness = FakeScreenBrightness(current: 0.5);
+    brightness.install(tester);
+    await _pumpScreen(tester, engine: engine, handler: handler);
+
+    await tester.tap(find.byKey(const ValueKey('video-lock')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('video-unlock')), findsOneWidget);
+
+    final size = tester.getSize(find.byKey(const ValueKey('fake-surface')));
+    final gesture = await tester.startGesture(
+      Offset(size.width * 0.05, size.height * 0.5),
+    );
+    await gesture.moveBy(const Offset(0, -120));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, -120));
+    await tester.pump();
+    expect(brightness.sets, isEmpty, reason: 'locked blocks brightness');
+    expect(find.byIcon(Icons.brightness_high), findsNothing);
+
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5)); // auto-hide timer
   });
 
   testWidgets('empty args (deep link without extra): error state, no engine', (
@@ -872,9 +1018,7 @@ void main() {
             ? 'https://example.test/video-only-720.mp4'
             : 'https://example.test/muxed-480.mp4',
         isMuxed: call == 1 ? false : true,
-        audioUrl: call == 1
-            ? 'https://example.test/audio-128.mp4'
-            : null,
+        audioUrl: call == 1 ? 'https://example.test/audio-128.mp4' : null,
         ttl: Duration.zero,
       ),
     );
@@ -889,8 +1033,9 @@ void main() {
     await tester.pump();
 
     // Initial open: video-only → setExternalAudio called with audio URL.
-    expect(engine.setExternalAudioCalls,
-        ['https://example.test/audio-128.mp4']);
+    expect(engine.setExternalAudioCalls, [
+      'https://example.test/audio-128.mp4',
+    ]);
     expect(engine.clearExternalAudioCalls, isEmpty);
 
     // Settle for quality switch.
@@ -916,10 +1061,16 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(engine.setExternalAudioCalls.length, 1,
-        reason: 'setExternalAudio not called for muxed rendition');
-    expect(engine.clearExternalAudioCalls.length, 1,
-        reason: 'clearExternalAudio called when switching to muxed');
+    expect(
+      engine.setExternalAudioCalls.length,
+      1,
+      reason: 'setExternalAudio not called for muxed rendition',
+    );
+    expect(
+      engine.clearExternalAudioCalls.length,
+      1,
+      reason: 'clearExternalAudio called when switching to muxed',
+    );
 
     await tester.pump(const Duration(seconds: 5)); // auto-hide timer
     await tester.pumpWidget(const SizedBox()); // cancels the auto-pause timer

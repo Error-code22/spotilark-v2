@@ -622,6 +622,14 @@ class _MemoryConnectStore implements ConnectStore {
   Future<void> setAllowOfflineSaves(bool value) async {
     allowOfflineSaves = value;
   }
+
+  @override
+  Future<bool> loadAllowRemoteFriends() async => false;
+
+  @override
+  Future<void> setAllowRemoteFriends(bool value) async {
+    // No-op for tests.
+  }
 }
 
 /// Minimal in-memory [AppSettingsStore] so widget tests never open drift.

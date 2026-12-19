@@ -45,6 +45,17 @@ class FileChannel {
     }
   }
 
+  /// Picks a screenshot for a bug report/feature request and copies it into
+  /// the app-private `feedback/` folder. Returns null on cancel or when the
+  /// current platform has no picker.
+  Future<String?> pickFeedbackImageCopy() async {
+    try {
+      return await _channel.invokeMethod<String>('pickFeedbackImageCopy');
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> openEmail({
     required String to,
     required String subject,

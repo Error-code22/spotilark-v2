@@ -145,6 +145,14 @@ class MediaRequestRouter {
       return;
     }
 
+    // Room-scoped grant: only allow track ids currently in the room's queue.
+    // A full grant (M12 paired peers) has allowedTrackIds == null and passes.
+    final allowed = _tokens.allowedTrackIdsForPeer(peerId);
+    if (allowed != null && !allowed.contains(trackId)) {
+      _send403(request);
+      return;
+    }
+
     if (isArtwork) {
       // Artwork path: no concurrent stream slot, no Range, simple 200 with bytes.
       final artworkLookup = artwork;
@@ -244,17 +252,29 @@ class MediaRequestRouter {
       return 'image/jpeg';
     }
     // PNG: 89 50 4E 47
-    if (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47) {
+    if (bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
       return 'image/png';
     }
     // GIF: GIF8 (GIF87a or GIF89a)
-    if (bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x38) {
+    if (bytes[0] == 0x47 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x38) {
       return 'image/gif';
     }
     // WebP: RIFF....WEBP (RIFF + size + WEBP)
     if (bytes.length >= 12 &&
-        bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 &&
-        bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50) {
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
       return 'image/webp';
     }
 
@@ -269,7 +289,11 @@ class MediaRequestRouter {
 
   /// Checks the artwork request rate for [peerId] against its own window.
   bool _checkArtworkRate(String peerId) {
-    return _checkRate(_artworkRequestTimes, peerId, maxArtworkRequestsPerWindow);
+    return _checkRate(
+      _artworkRequestTimes,
+      peerId,
+      maxArtworkRequestsPerWindow,
+    );
   }
 
   bool _checkRate(

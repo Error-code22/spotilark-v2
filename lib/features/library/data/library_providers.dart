@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'dart:io';
@@ -17,6 +18,7 @@ import '../../streaming/online_search.dart';
 import '../../streaming/stream_models.dart';
 import 'album_art_cache.dart';
 import 'album_art_source.dart';
+import 'cover_art_eligibility.dart';
 import 'cover_art_providers.dart';
 import 'file_system_scanner.dart';
 import 'library_repository.dart';
@@ -61,7 +63,12 @@ final libraryScannerProvider = Provider<LibraryScanner>((ref) {
 /// filesystem scanner filled while it walked the folders.
 final albumArtSourceProvider = Provider<AlbumArtSource>((ref) {
   if (Platform.isAndroid) {
-    return MediaStoreAlbumArtSource(ref.watch(mediaStoreChannelProvider));
+    // MediaStore first; catalog covers backfilled into the app-data cache
+    // are the fallback for albums with no embedded MediaStore art.
+    return FallbackAlbumArtSource([
+      MediaStoreAlbumArtSource(ref.watch(mediaStoreChannelProvider)),
+      CachedAlbumArtSource(ref.watch(albumArtCacheProvider)),
+    ]);
   }
   return CachedAlbumArtSource(ref.watch(albumArtCacheProvider));
 });
@@ -114,13 +121,20 @@ class LibraryController extends Notifier<LibraryStatus> {
       // very first launch scan honors an existing filter.
       final minMs = await ref.read(scanMinDurationProvider.notifier).load();
       final outcome = await repo.rescan(minAudioDurationMs: minMs);
-      state = switch (outcome) {
-        ScanOutcome.success => LibraryStatus.idle,
-        ScanOutcome.empty => LibraryStatus.empty,
-        ScanOutcome.noRoots => LibraryStatus.noFolders,
-        ScanOutcome.permissionDenied => ScanOutcome.permissionDenied,
-        ScanOutcome.error => ScanOutcome.error,
-      } as LibraryStatus;
+      state =
+          switch (outcome) {
+                ScanOutcome.success => LibraryStatus.idle,
+                ScanOutcome.empty => LibraryStatus.empty,
+                ScanOutcome.noRoots => LibraryStatus.noFolders,
+                ScanOutcome.permissionDenied => ScanOutcome.permissionDenied,
+                ScanOutcome.error => ScanOutcome.error,
+              }
+              as LibraryStatus;
+      if (outcome == ScanOutcome.success) {
+        // Covers are a background nicety: never hold the scan status open on
+        // the network. No-ops quickly when every album is already cached.
+        unawaited(fetchMissingCovers());
+      }
     } catch (_) {
       state = LibraryStatus.error;
     }
@@ -131,28 +145,45 @@ class LibraryController extends Notifier<LibraryStatus> {
   /// Returns the number of covers successfully fetched and cached.
   /// Never throws — failures are swallowed so the UI stays stable.
   Future<int> fetchMissingCovers() async {
-    final repo = ref.read(libraryRepositoryProvider);
-    final cache = ref.read(albumArtCacheProvider);
-    final backfill = ref.read(coverArtBackfillProvider.notifier);
+    try {
+      final repo = ref.read(libraryRepositoryProvider);
+      final cache = ref.read(albumArtCacheProvider);
+      final backfill = ref.read(coverArtBackfillProvider.notifier);
 
-    final albums = await repo.fetchAlbumsWithArtId();
-    if (albums.isEmpty) return 0;
+      final albums = await repo.fetchAlbumsWithArtId();
+      if (albums.isEmpty) return 0;
 
-    // Filter to only albums missing cached art
-    final jobs = <AlbumArtJob>[];
-    for (final album in albums) {
-      final existing = await cache.read(album.albumId);
-      if (existing == null) {
-        jobs.add(AlbumArtJob(
+      // Filter to only albums missing cached art, skipping untagged rows
+      // (albumId <= 0, placeholder tags, voice recordings) that would pull a
+      // random catalog image onto a clip.
+      final jobs = <AlbumArtJob>[];
+      for (final album in albums) {
+        if (!isEligibleCoverArtJob(
           albumId: album.albumId,
           album: album.album,
-          artist: album.artist.isEmpty ? null : album.artist,
-        ));
+          artist: album.artist,
+          title: album.sampleTitle,
+        )) {
+          continue;
+        }
+        final existing = await cache.read(album.albumId);
+        if (existing == null || existing.isEmpty) {
+          jobs.add(
+            AlbumArtJob(
+              albumId: album.albumId,
+              album: album.album,
+              artist: album.artist.isEmpty ? null : album.artist,
+              trackTitle: album.sampleTitle.isEmpty ? null : album.sampleTitle,
+            ),
+          );
+        }
       }
-    }
 
-    if (jobs.isEmpty) return 0;
-    return backfill.backfill(jobs);
+      if (jobs.isEmpty) return 0;
+      return await backfill.backfill(jobs);
+    } catch (_) {
+      return 0;
+    }
   }
 }
 
@@ -186,8 +217,8 @@ enum LibraryTab { video, music, playlists, folder, artists, albums }
 /// blocked list (M6 EQ pattern).
 final tabSortProvider =
     NotifierProvider<TabSortController, Map<LibraryTab, LibrarySort>>(
-  TabSortController.new,
-);
+      TabSortController.new,
+    );
 
 class TabSortController extends Notifier<Map<LibraryTab, LibrarySort>> {
   static const _keyPrefix = 'settings.sort.';
@@ -235,14 +266,21 @@ class TabSortController extends Notifier<Map<LibraryTab, LibrarySort>> {
   }
 }
 
-/// Minimum audio duration admitted by the scanner. Zero (off) is the default.
+/// Minimum audio duration admitted by the scanner.
+///
+/// Defaults to 15 s so 2–5 s game/voice clips and short memos stay out of the
+/// music library on a fresh install. Zero (off) is still a selectable choice.
 /// Stored in milliseconds so the Kotlin filter and the Dart filter agree.
 class ScanFilterController extends Notifier<int> {
   static const _key = 'settings.scan.minDurationMs';
+
+  /// Default minimum duration: hides short clips unless the user opts out.
+  static const defaultMinDurationMs = 15000;
+
   var _restored = false;
 
   @override
-  int build() => 0;
+  int build() => defaultMinDurationMs;
 
   Future<void> restore() async {
     if (_restored) return;
@@ -381,8 +419,8 @@ const videoFolderSortOptions = [
 /// `settings.sort.videoFolders`.
 final videoFolderSortProvider =
     NotifierProvider<VideoFolderSortController, LibrarySort>(
-  VideoFolderSortController.new,
-);
+      VideoFolderSortController.new,
+    );
 
 class VideoFolderSortController extends Notifier<LibrarySort> {
   static const _key = 'settings.sort.videoFolders';
@@ -496,8 +534,8 @@ class HiddenVideoFoldersController extends Notifier<Set<String>> {
 
 final hiddenVideoFoldersProvider =
     NotifierProvider<HiddenVideoFoldersController, Set<String>>(
-  HiddenVideoFoldersController.new,
-);
+      HiddenVideoFoldersController.new,
+    );
 
 /// Video quality for online YouTube playback. Stored as `settings.videoQuality`
 /// (one of the `VideoQuality` names) so it survives restarts and is applied
@@ -536,14 +574,14 @@ class VideoQualityController extends Notifier<VideoQuality> {
 
 final videoQualityProvider =
     NotifierProvider<VideoQualityController, VideoQuality>(
-  VideoQualityController.new,
-);
+      VideoQualityController.new,
+    );
 
 /// Live videos inside one folder. autoDispose — only the open detail matters.
 final videoFolderTracksProvider = StreamProvider.autoDispose
     .family<List<Track>, String>((ref, path) {
-  return ref.watch(libraryRepositoryProvider).watchVideoFolderTracks(path);
-});
+      return ref.watch(libraryRepositoryProvider).watchVideoFolderTracks(path);
+    });
 
 final artistsProvider = StreamProvider<List<ArtistGroup>>((ref) {
   final sort = ref.watch(tabSortProvider.select((s) => s[LibraryTab.artists]));
@@ -570,8 +608,8 @@ final foldersProvider = StreamProvider<List<FolderGroup>>((ref) {
 /// autoDispose — the query only matters while its screen is on top.
 final groupTracksProvider = StreamProvider.autoDispose
     .family<List<Track>, GroupQuery>((ref, query) {
-  return ref.watch(libraryRepositoryProvider).watchGroupTracks(query);
-});
+      return ref.watch(libraryRepositoryProvider).watchGroupTracks(query);
+    });
 
 /// Whether the Videos tab may query MediaStore video (Android 13+ needs its
 /// own grant). The tab calls `ref.invalidate(videoPermissionProvider)` after
@@ -596,19 +634,19 @@ final playlistsProvider = StreamProvider<List<PlaylistWithCount>>((ref) {
 /// [playlistEntriesProvider].
 final playlistTracksProvider = StreamProvider.autoDispose
     .family<List<Track>, int>((ref, playlistId) {
-  return ref
-      .watch(libraryRepositoryProvider)
-      .watchPlaylistTracks(playlistId);
-});
+      return ref
+          .watch(libraryRepositoryProvider)
+          .watchPlaylistTracks(playlistId);
+    });
 
 /// Detail feed: local + online rows in display order. autoDispose — only the
 /// open detail screen cares.
 final playlistEntriesProvider = StreamProvider.autoDispose
     .family<List<PlaylistEntry>, int>((ref, playlistId) {
-  return ref
-      .watch(libraryRepositoryProvider)
-      .watchPlaylistEntries(playlistId);
-});
+      return ref
+          .watch(libraryRepositoryProvider)
+          .watchPlaylistEntries(playlistId);
+    });
 
 /// Playlist mutations (M8b). Held by a plain Provider — it's an action
 /// holder, not state. Every method swallows failures: the drift streams
@@ -664,10 +702,15 @@ class PlaylistController {
   /// [LibraryRepository.setPlaylistCover]. Falls back to the first track's
   /// thumbnail when the playlist has no cover of its own. All failures are
   /// swallowed — a missing cover is never a reason to fail an import.
-  Future<void> _persistPlaylistCover(int playlistId, OnlinePlaylist playlist) async {
+  Future<void> _persistPlaylistCover(
+    int playlistId,
+    OnlinePlaylist playlist,
+  ) async {
     final coverUrl =
         playlist.thumbnailUrl ??
-        (playlist.tracks.isNotEmpty ? playlist.tracks.first.thumbnailUrl : null);
+        (playlist.tracks.isNotEmpty
+            ? playlist.tracks.first.thumbnailUrl
+            : null);
     if (coverUrl == null || coverUrl.isEmpty) return;
 
     try {

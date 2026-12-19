@@ -20,7 +20,7 @@
 ;     %APPDATA%/LOCALAPPDATA, not {app}, so upgrades and uninstalls keep it.
 
 #define MyAppName "Spotilark"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.1"
 #define MyAppPublisher "Spotilark"
 #define MyAppExeName "spotilark.exe"
 
@@ -55,7 +55,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "downloadytdlp"; Description: "Download yt-dlp now (YouTube search and offline downloads)"; GroupDescription: "YouTube engine:"
-Name: "rtss"; Description: "Exclude Spotilark from the MSI Afterburner overlay (RTSS)"; GroupDescription: "Overlay:"; Flags: unchecked
+Name: "rtss"; Description: "Exclude Spotilark from the MSI Afterburner overlay (RTSS) — restart Spotilark after install"; GroupDescription: "Overlay:"; Flags: unchecked
 
 [Files]
 ; Flutter's Release folder: spotilark.exe, flutter_windows.dll, data\, plugins.
@@ -91,6 +91,15 @@ Filename: "powershell.exe"; \
   Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tool\rtss-exclude.ps1"" -NoElevate"; \
   StatusMsg: "Adding the RTSS exclusion..."; \
   Flags: runhidden waituntilterminated; Tasks: rtss
+
+; Allow Spotilark to accept inbound LAN connections (phone → PC on port 8787).
+; If the installer is not elevated this silently fails and Windows will prompt
+; the user the first time Spotilark listens — either way the user never has to
+; open Advanced Firewall manually.
+Filename: "netsh"; \
+  Parameters: "advfirewall firewall add rule name=""Spotilark Connect"" dir=in action=allow program=""{app}\{#MyAppExeName}"" enable=yes profile=any"; \
+  StatusMsg: "Allowing Spotilark through Windows Firewall..."; \
+  Flags: runhidden waituntilterminated skipifdoesntexist
 
 Filename: "{app}\{#MyAppExeName}"; \
   Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; \

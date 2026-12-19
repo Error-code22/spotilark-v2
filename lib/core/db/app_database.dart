@@ -243,8 +243,9 @@ class PlayHistory extends Table {
   IntColumn get id => integer().autoIncrement()();
 
   /// References `tracks.id`. Cascade on delete.
-  IntColumn get trackId =>
-      integer().customConstraint('NOT NULL REFERENCES tracks(id) ON DELETE CASCADE')();
+  IntColumn get trackId => integer().customConstraint(
+    'NOT NULL REFERENCES tracks(id) ON DELETE CASCADE',
+  )();
 
   /// Epoch ms when the track started playing.
   IntColumn get playedAtMs => integer()();
@@ -265,6 +266,37 @@ class PlayHistory extends Table {
   TextColumn get ctxThumb => text().withDefault(const Constant(''))();
 }
 
+/// Bug reports and feature requests (schema v14).
+///
+/// A row is written as soon as the user taps Send, so feedback is never lost
+/// when the phone is offline. [status] is `pending` until the Supabase upload
+/// (screenshots + row) succeeds, then `synced`. [clientId] is generated on the
+/// device and is also the unique key in Supabase, making retries idempotent.
+@DataClassName('FeedbackReportRow')
+class FeedbackReports extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get clientId => text().unique()();
+
+  /// `bug` or `feature`.
+  TextColumn get kind => text()();
+  TextColumn get title => text().withDefault(const Constant(''))();
+  TextColumn get details => text()();
+  TextColumn get contact => text().nullable()();
+
+  TextColumn get appVersion => text().withDefault(const Constant(''))();
+  TextColumn get buildNumber => text().withDefault(const Constant(''))();
+  TextColumn get platform => text().withDefault(const Constant(''))();
+
+  /// JSON array of app-private image paths copied by the picker.
+  TextColumn get imagePaths => text().withDefault(const Constant('[]'))();
+
+  /// `pending` or `synced`.
+  TextColumn get status => text().withDefault(const Constant('pending'))();
+  IntColumn get createdAtMs => integer()();
+  IntColumn get syncedAtMs => integer().nullable()();
+  TextColumn get lastError => text().nullable()();
+}
+
 @DriftDatabase(
   tables: [
     Tracks,
@@ -275,6 +307,7 @@ class PlayHistory extends Table {
     ResumePositions,
     Recognitions,
     PlayHistory,
+    FeedbackReports,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -295,9 +328,10 @@ class AppDatabase extends _$AppDatabase {
   /// records an imported playlist's source URL. v11 adds the `recognitions`
   /// table for Identify history (M11 R5). v12 adds `play_history` for
   /// Memories ("On this day"). v13 adds context columns to play_history
-  /// (ctxKind, ctxId, ctxTitle, ctxThumb) for Stats screen grouping.
+  /// (ctxKind, ctxId, ctxTitle, ctxThumb) for Stats screen grouping. v14 adds
+  /// the local `feedback_reports` outbox for bug reports/feature requests.
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -402,6 +436,11 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(playHistory, playHistory.ctxTitle);
             await m.addColumn(playHistory, playHistory.ctxThumb);
           }
+        }
+        if (from < 14) {
+          // M14 - additive: local feedback outbox. Existing installs simply
+          // start with an empty queue.
+          await m.createTable(feedbackReports);
         }
       }
     },
@@ -884,10 +923,7 @@ class AppDatabase extends _$AppDatabase {
     await customUpdate(
       'UPDATE tracks SET play_count = play_count + 1, '
       'last_played_at_ms = ? WHERE id = ?',
-      variables: [
-        Variable.withInt(nowMs),
-        Variable.withInt(trackId),
-      ],
+      variables: [Variable.withInt(nowMs), Variable.withInt(trackId)],
       updates: {tracks},
       updateKind: UpdateKind.update,
     );
@@ -940,21 +976,20 @@ class AppDatabase extends _$AppDatabase {
       GROUP BY ph.track_id
       ORDER BY MAX(ph.played_at_ms) DESC
       ''',
-      variables: [
-        Variable.withString(monthStr),
-        Variable.withString(dayStr),
-      ],
+      variables: [Variable.withString(monthStr), Variable.withString(dayStr)],
       readsFrom: {tracks, playHistory},
     ).get();
-    return data.map((row) {
-      return PlayOnThisDayRow(
-        trackId: row.read<int>('track_id'),
-        playedAtMs: row.read<int>('played_at_ms'),
-        title: row.read<String>('title'),
-        artist: row.read<String>('artist'),
-        playCount: row.read<int>('play_count'),
-      );
-    }).toList(growable: false);
+    return data
+        .map((row) {
+          return PlayOnThisDayRow(
+            trackId: row.read<int>('track_id'),
+            playedAtMs: row.read<int>('played_at_ms'),
+            title: row.read<String>('title'),
+            artist: row.read<String>('artist'),
+            playCount: row.read<int>('play_count'),
+          );
+        })
+        .toList(growable: false);
   }
 
   /// Adds actual audible playback time (v7). Negative/zero deltas are ignored
@@ -977,20 +1012,22 @@ class AppDatabase extends _$AppDatabase {
     try {
       await transaction(() async {
         // Fetch track duration to compute the cap.
-        final trackRow = await (select(tracks)
-              ..where((t) => t.id.equals(trackId))
-              ..limit(1))
-            .getSingleOrNull();
+        final trackRow =
+            await (select(tracks)
+                  ..where((t) => t.id.equals(trackId))
+                  ..limit(1))
+                .getSingleOrNull();
         if (trackRow == null) return;
         final durationMs = trackRow.durationMs;
         final capMs = durationMs > 0 ? durationMs : 21600000; // 6 hours
 
         // Find the newest play_history row for this track.
-        final historyRow = await (select(playHistory)
-              ..where((ph) => ph.trackId.equals(trackId))
-              ..orderBy([(ph) => OrderingTerm.desc(ph.playedAtMs)])
-              ..limit(1))
-            .getSingleOrNull();
+        final historyRow =
+            await (select(playHistory)
+                  ..where((ph) => ph.trackId.equals(trackId))
+                  ..orderBy([(ph) => OrderingTerm.desc(ph.playedAtMs)])
+                  ..limit(1))
+                .getSingleOrNull();
         if (historyRow == null) return;
 
         final currentListened = historyRow.listenedMs;
@@ -1035,21 +1072,23 @@ class AppDatabase extends _$AppDatabase {
       readsFrom: {tracks, playHistory},
     ).get();
     return rows
-        .map((row) => RecentPlayRow(
-              id: row.read<int>('id'),
-              trackId: row.read<int>('track_id'),
-              playedAtMs: row.read<int>('played_at_ms'),
-              listenedMs: row.read<int>('listened_ms'),
-              ctxKind: row.read<String>('ctx_kind'),
-              ctxId: row.read<String>('ctx_id'),
-              ctxTitle: row.read<String>('ctx_title'),
-              ctxThumb: row.read<String>('ctx_thumb'),
-              title: row.read<String>('title'),
-              artist: row.read<String>('artist'),
-              album: row.read<String>('album'),
-              durationMs: row.read<int>('duration_ms'),
-              albumId: row.readNullable<int>('album_id'),
-            ))
+        .map(
+          (row) => RecentPlayRow(
+            id: row.read<int>('id'),
+            trackId: row.read<int>('track_id'),
+            playedAtMs: row.read<int>('played_at_ms'),
+            listenedMs: row.read<int>('listened_ms'),
+            ctxKind: row.read<String>('ctx_kind'),
+            ctxId: row.read<String>('ctx_id'),
+            ctxTitle: row.read<String>('ctx_title'),
+            ctxThumb: row.read<String>('ctx_thumb'),
+            title: row.read<String>('title'),
+            artist: row.read<String>('artist'),
+            album: row.read<String>('album'),
+            durationMs: row.read<int>('duration_ms'),
+            albumId: row.readNullable<int>('album_id'),
+          ),
+        )
         .toList(growable: false);
   }
 
@@ -1126,24 +1165,26 @@ class AppDatabase extends _$AppDatabase {
       readsFrom: {tracks, playHistory},
     ).get();
 
-    final topSongs = topSongsRows.map((row) {
-      final trackListenedMs = row.read<int>('listened_ms');
-      final trackDurationMs = row.read<int>('duration_ms');
-      final playCount = row.read<int>('play_count');
-      final seconds = trackListenedMs > 0
-          ? (trackListenedMs / 1000).round()
-          : ((playCount * trackDurationMs) / 1000).round();
-      return TopSong(
-        trackId: row.read<int>('track_id'),
-        title: row.read<String>('title'),
-        artist: row.read<String>('artist'),
-        album: row.read<String>('album'),
-        durationMs: trackDurationMs,
-        albumId: row.readNullable<int>('album_id'),
-        plays: playCount,
-        seconds: seconds,
-      );
-    }).toList(growable: false);
+    final topSongs = topSongsRows
+        .map((row) {
+          final trackListenedMs = row.read<int>('listened_ms');
+          final trackDurationMs = row.read<int>('duration_ms');
+          final playCount = row.read<int>('play_count');
+          final seconds = trackListenedMs > 0
+              ? (trackListenedMs / 1000).round()
+              : ((playCount * trackDurationMs) / 1000).round();
+          return TopSong(
+            trackId: row.read<int>('track_id'),
+            title: row.read<String>('title'),
+            artist: row.read<String>('artist'),
+            album: row.read<String>('album'),
+            durationMs: trackDurationMs,
+            albumId: row.readNullable<int>('album_id'),
+            plays: playCount,
+            seconds: seconds,
+          );
+        })
+        .toList(growable: false);
 
     // Top 8 artists: name + plays + seconds + representative thumb/track id.
     final topArtistsRows = await customSelect(
@@ -1170,21 +1211,23 @@ class AppDatabase extends _$AppDatabase {
       readsFrom: {tracks, playHistory},
     ).get();
 
-    final topArtists = topArtistsRows.map((row) {
-      final artistListenedMs = row.read<int>('listened_ms');
-      final artistDurationMs = row.read<int>('duration_ms');
-      final playCount = row.read<int>('play_count');
-      final seconds = artistListenedMs > 0
-          ? (artistListenedMs / 1000).round()
-          : ((playCount * artistDurationMs) / 1000).round();
-      return TopArtist(
-        artist: row.read<String>('artist'),
-        plays: playCount,
-        seconds: seconds,
-        albumId: row.readNullable<int>('album_id'),
-        trackId: row.readNullable<int>('track_id'),
-      );
-    }).toList(growable: false);
+    final topArtists = topArtistsRows
+        .map((row) {
+          final artistListenedMs = row.read<int>('listened_ms');
+          final artistDurationMs = row.read<int>('duration_ms');
+          final playCount = row.read<int>('play_count');
+          final seconds = artistListenedMs > 0
+              ? (artistListenedMs / 1000).round()
+              : ((playCount * artistDurationMs) / 1000).round();
+          return TopArtist(
+            artist: row.read<String>('artist'),
+            plays: playCount,
+            seconds: seconds,
+            albumId: row.readNullable<int>('album_id'),
+            trackId: row.readNullable<int>('track_id'),
+          );
+        })
+        .toList(growable: false);
 
     // Buckets: one query, bucketed in Dart. SQLite date functions on a
     // millisecond column are easy to get subtly wrong across platforms, and
@@ -1210,11 +1253,7 @@ class AppDatabase extends _$AppDatabase {
     ).get();
 
     final nowLocal = DateTime.now();
-    final todayStart = DateTime(
-      nowLocal.year,
-      nowLocal.month,
-      nowLocal.day,
-    );
+    final todayStart = DateTime(nowLocal.year, nowLocal.month, nowLocal.day);
     for (final row in bucketRows) {
       final playedAtMs = row.read<int>('played_at_ms');
       final listenedMs = row.read<int>('listened_ms');
@@ -1222,9 +1261,7 @@ class AppDatabase extends _$AppDatabase {
       final seconds = listenedMs > 0
           ? (listenedMs / 1000).round()
           : (trackDurationMs / 1000).round();
-      final played = DateTime.fromMillisecondsSinceEpoch(
-        playedAtMs,
-      ).toLocal();
+      final played = DateTime.fromMillisecondsSinceEpoch(playedAtMs).toLocal();
       final playedStart = DateTime(played.year, played.month, played.day);
       final offset = todayStart.difference(playedStart).inDays;
       if (offset >= 0 && offset < dayBuckets) {
@@ -1250,7 +1287,11 @@ class AppDatabase extends _$AppDatabase {
   /// the first play of the day).
   Future<int> listeningStreak() async {
     final now = DateTime.now();
-    final todayStart = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
+    final todayStart = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).millisecondsSinceEpoch;
     final yesterdayStart = todayStart - 86400000;
 
     // Check if there's any play today.
@@ -1259,7 +1300,10 @@ class AppDatabase extends _$AppDatabase {
       'JOIN tracks t ON t.id = ph.track_id '
       'WHERE t.is_deleted = 0 AND t.is_video = 0 AND t.is_user_hidden = 0 '
       'AND ph.played_at_ms >= ? AND ph.played_at_ms < ?',
-      variables: [Variable.withInt(todayStart), Variable.withInt(todayStart + 86400000)],
+      variables: [
+        Variable.withInt(todayStart),
+        Variable.withInt(todayStart + 86400000),
+      ],
       readsFrom: {tracks, playHistory},
     ).getSingle();
     final hasToday = todayPlays.read<int>('c') > 0;
@@ -1270,7 +1314,10 @@ class AppDatabase extends _$AppDatabase {
       'JOIN tracks t ON t.id = ph.track_id '
       'WHERE t.is_deleted = 0 AND t.is_video = 0 AND t.is_user_hidden = 0 '
       'AND ph.played_at_ms >= ? AND ph.played_at_ms < ?',
-      variables: [Variable.withInt(yesterdayStart), Variable.withInt(todayStart)],
+      variables: [
+        Variable.withInt(yesterdayStart),
+        Variable.withInt(todayStart),
+      ],
       readsFrom: {tracks, playHistory},
     ).getSingle();
     final hasYesterday = yesterdayPlays.read<int>('c') > 0;
@@ -1452,23 +1499,37 @@ class AppDatabase extends _$AppDatabase {
     return query.watch();
   }
 
+  /// Visibility + play-history predicate shared by the recently-played watch
+  /// and one-shot queries.
+  Expression<bool> _recentlyPlayedWhere(Tracks t) =>
+      t.isDeleted.equals(false) &
+      t.isVideo.equals(false) &
+      t.isUserHidden.equals(false) &
+      (t.isHidden.equals(false) | t.isHiddenSuppressed.equals(true)) &
+      t.lastPlayedAtMs.isBiggerThanValue(0);
+
+  OrderingTerm _recentlyPlayedOrder(Tracks t) =>
+      OrderingTerm(expression: t.lastPlayedAtMs, mode: OrderingMode.desc);
+
   /// Recently played smart list, one row per track, most recent first.
   Stream<List<Track>> watchRecentlyPlayed({int limit = 100}) {
     final query = select(tracks)
-      ..where(
-        (t) =>
-            t.isDeleted.equals(false) &
-            t.isVideo.equals(false) &
-            t.isUserHidden.equals(false) &
-            (t.isHidden.equals(false) | t.isHiddenSuppressed.equals(true)) &
-            t.lastPlayedAtMs.isBiggerThanValue(0),
-      )
-      ..orderBy([
-        (t) =>
-            OrderingTerm(expression: t.lastPlayedAtMs, mode: OrderingMode.desc),
-      ])
+      ..where((t) => _recentlyPlayedWhere(t))
+      ..orderBy([(t) => _recentlyPlayedOrder(t)])
       ..limit(limit);
     return query.watch();
+  }
+
+  /// One-shot recently-played read for boot-time queue restore.
+  ///
+  /// Uses the same visibility and ordering rules as [watchRecentlyPlayed] so
+  /// hidden/video/deleted rows never reach the restored mini-player.
+  Future<List<Track>> fetchRecentlyPlayed({int limit = 50}) {
+    final query = select(tracks)
+      ..where((t) => _recentlyPlayedWhere(t))
+      ..orderBy([(t) => _recentlyPlayedOrder(t)])
+      ..limit(limit);
+    return query.get();
   }
 
   /// Scanner-hidden files (the "hidden vault"). These are shown on their own
@@ -1631,26 +1692,33 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  /// Returns all distinct albums that have an albumId, with a sample artist.
+  /// Returns all distinct albums that have an albumId, with a sample artist
+  /// and track title.
   ///
-  /// Used by the cover art backfill to find albums that might need art.
+  /// Used by the cover art backfill to find albums that might need art. Groups
+  /// by `album_id` (the scanner's stable key) rather than the album text, so
+  /// two artists' albums with the same name stay separate and the id written
+  /// to the cache is the one the UI reads back.
   Future<List<AlbumInfo>> fetchAlbumsWithArtId() async {
     const where =
         'is_deleted = 0 AND (is_hidden = 0 OR is_hidden_suppressed = 1) '
-        'AND is_user_hidden = 0 AND is_video = 0 AND album_id IS NOT NULL';
+        'AND is_user_hidden = 0 AND is_video = 0 AND album_id IS NOT NULL '
+        'AND album_id > 0';
     final rows = await customSelect(
-      'SELECT MAX(album_id) AS album_id, album, MAX(artist) AS artist '
-      'FROM tracks WHERE $where GROUP BY album',
+      'SELECT album_id AS album_id, MAX(album) AS album, '
+      'MAX(artist) AS artist, MAX(title) AS sample_title '
+      'FROM tracks WHERE $where GROUP BY album_id',
       readsFrom: {tracks},
     ).get();
     return rows.map(_readAlbumInfo).toList();
   }
 
   static AlbumInfo _readAlbumInfo(QueryRow row) => AlbumInfo(
-        albumId: row.read<int>('album_id'),
-        album: row.read<String>('album'),
-        artist: row.read<String>('artist'),
-      );
+    albumId: row.read<int>('album_id'),
+    album: row.read<String>('album'),
+    artist: row.read<String>('artist'),
+    sampleTitle: row.read<String>('sample_title'),
+  );
 
   // ── M8b: playlists ──────────────────────────────────────────────────────
 
@@ -2065,11 +2133,16 @@ class AlbumInfo {
     required this.albumId,
     required this.album,
     required this.artist,
+    this.sampleTitle = '',
   });
 
   final int albumId;
   final String album;
   final String artist;
+
+  /// One track title from the album, used for song-level cover lookups when
+  /// the album name is missing or does not match the catalogs.
+  final String sampleTitle;
 }
 
 /// One row of the Folder tab.

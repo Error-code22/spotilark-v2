@@ -138,16 +138,41 @@ void main() {
       expect(selectVideoStream(streams, VideoQuality.best)?.height, 1080);
     });
 
-    test('prefers a muxed stream at the same height', () {
+    test(
+      'prefers higher bitrate at the same height over muxed convenience',
+      () {
+        final streams = [
+          _video(720, bitrateKbps: 2500),
+          _video(720, muxed: true, bitrateKbps: 1800),
+        ];
+        final picked = selectVideoStream(streams, VideoQuality.p720);
+        expect(picked?.bitrateKbps, 2500);
+        expect(picked?.isMuxed, isFalse);
+      },
+    );
+
+    test('prefers muxed on an exact height and bitrate tie', () {
       final streams = [
         _video(720, bitrateKbps: 2500),
-        _video(720, muxed: true, bitrateKbps: 1800),
+        _video(720, muxed: true, bitrateKbps: 2500),
       ];
       expect(selectVideoStream(streams, VideoQuality.p720)?.isMuxed, isTrue);
     });
 
+    test('720p picks adaptive 720 over a muxed 360 fallback', () {
+      // Typical YouTube layout: muxed 360 (itag 18) plus video-only DASH 720.
+      final streams = [
+        _video(360, muxed: true, bitrateKbps: 600),
+        _video(720, bitrateKbps: 2500),
+        _video(1080, bitrateKbps: 4500),
+      ];
+      final picked = selectVideoStream(streams, VideoQuality.p720);
+      expect(picked?.height, 720);
+      expect(picked?.isMuxed, isFalse);
+    });
+
     test('falls back to the lowest stream above the target', () {
-      final streams = [_video(720), _video(1080)];
+      final streams = [_video(1080), _video(720)];
       expect(selectVideoStream(streams, VideoQuality.p360)?.height, 720);
     });
   });
@@ -192,6 +217,55 @@ void main() {
       expect(media.video?.height, 720);
       expect(media.video?.isMuxed, isFalse);
       expect(media.audio?.isAudioOnly, isTrue);
+    });
+
+    test('adaptive 720p returns separate audio alongside muxed 360p', () async {
+      final extractor = _FakeExtractor(
+        MediaExtraction(
+          videoId: 'dQw4w9WgXcQ',
+          title: 'Test',
+          fetchedAt: DateTime.now(),
+          audioStreams: [_audio(128)],
+          videoStreams: [
+            _video(360, muxed: true, bitrateKbps: 600),
+            _video(720, bitrateKbps: 2500),
+          ],
+        ),
+      );
+      final resolver = StreamResolver(extractor);
+
+      final media = await resolver.resolveVideo(
+        'dQw4w9WgXcQ',
+        quality: VideoQuality.p720,
+      );
+
+      expect(media.video?.height, 720);
+      expect(media.video?.isMuxed, isFalse);
+      expect(media.audio?.isAudioOnly, isTrue);
+    });
+
+    test('falls back to muxed when video-only has no separate audio', () async {
+      final extractor = _FakeExtractor(
+        MediaExtraction(
+          videoId: 'dQw4w9WgXcQ',
+          title: 'Test',
+          fetchedAt: DateTime.now(),
+          videoStreams: [
+            _video(360, muxed: true, bitrateKbps: 600),
+            _video(720, bitrateKbps: 2500),
+          ],
+        ),
+      );
+      final resolver = StreamResolver(extractor);
+
+      final media = await resolver.resolveVideo(
+        'dQw4w9WgXcQ',
+        quality: VideoQuality.p720,
+      );
+
+      expect(media.video?.height, 360);
+      expect(media.video?.isMuxed, isTrue);
+      expect(media.audio, isNull);
     });
 
     test('muxed video does not request a second stream', () async {

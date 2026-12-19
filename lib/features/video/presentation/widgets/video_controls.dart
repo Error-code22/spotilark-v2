@@ -1,10 +1,10 @@
 // M7 — Lark-style video control layer (Screen-Spec §7.1), re-skinned to the
 // rounded-surface player from Image 1:
 //
-//   cl_head_bar    : iv_back + tv_title + [cast / settings / list] top-right
+//   cl_head_bar    : iv_back + tv_title + [cast / settings / rotate] top-right
 //   center cluster : iv_play_previous / iv_play / iv_play_next (large pills)
 //   video_ope_group: pgs_current + seekbar + pgs_total at bottom
-//   bottom row     : headphones / speed / lock / playlist (circular buttons)
+//   bottom row     : audio / speed / lock / playlist (the single lock control)
 //
 // The video surface itself gets rounded corners (ClipRRect) — portrait keeps
 // a modest radius, landscape goes near-full-bleed.
@@ -24,8 +24,7 @@ String videoSpeedLabel(double rate) =>
 
 /// Radius for the rounded video surface. Portrait: modest card radius.
 /// Landscape: wider, near-full-bleed (handled by the screen via [borderRadius]).
-double videoSurfaceRadius(bool isLandscape) =>
-    isLandscape ? 12.0 : 20.0;
+double videoSurfaceRadius(bool isLandscape) => isLandscape ? 12.0 : 20.0;
 
 class VideoControlsOverlay extends StatelessWidget {
   const VideoControlsOverlay({
@@ -43,6 +42,7 @@ class VideoControlsOverlay extends StatelessWidget {
     required this.onPrevious,
     required this.onNext,
     required this.onRateCycle,
+    required this.onPlayAsAudio,
     required this.onRotate,
     required this.onMore,
     required this.onLock,
@@ -68,6 +68,10 @@ class VideoControlsOverlay extends StatelessWidget {
   final VoidCallback onPrevious;
   final VoidCallback onNext;
   final VoidCallback onRateCycle;
+
+  /// Bottom "Audio" action — hand the video's audio to the music player so it
+  /// keeps playing in the background.
+  final VoidCallback onPlayAsAudio;
 
   /// Lark's `ll_switch_orientation` — portrait ↔ landscape.
   final VoidCallback onRotate;
@@ -205,20 +209,6 @@ class VideoControlsOverlay extends StatelessWidget {
                         icon: Icons.screen_rotation,
                         onPressed: onRotate,
                       ),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        key: const ValueKey('video-lock'),
-                        onPressed: onLock,
-                        icon: const Icon(
-                          Icons.lock_outline,
-                          color: Colors.white,
-                          size: 24,
-                        ),
-                        constraints: const BoxConstraints.tightFor(
-                          width: 40,
-                          height: 40,
-                        ),
-                      ),
                     ],
                   ),
                 ),
@@ -260,7 +250,9 @@ class VideoControlsOverlay extends StatelessWidget {
                                 inactiveTrackColor: Colors.white24,
                                 activeTrackColor: Colors.white,
                                 thumbColor: Colors.white,
-                                overlayColor: Colors.white.withValues(alpha: 0.2),
+                                overlayColor: Colors.white.withValues(
+                                  alpha: 0.2,
+                                ),
                               ),
                               child: Slider(
                                 key: const ValueKey('video-seek'),
@@ -300,7 +292,7 @@ class VideoControlsOverlay extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 14),
-                      // Bottom action row: headphones / speed / lock / playlist
+                      // Bottom action row: audio / speed / lock / playlist
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -308,7 +300,7 @@ class VideoControlsOverlay extends StatelessWidget {
                             key: const ValueKey('video-headphones'),
                             icon: Icons.headphones,
                             label: 'Audio',
-                            onTap: onRateCycle,
+                            onTap: onPlayAsAudio,
                           ),
                           const SizedBox(width: 20),
                           _BottomAction(
@@ -319,7 +311,7 @@ class VideoControlsOverlay extends StatelessWidget {
                           ),
                           const SizedBox(width: 20),
                           _BottomAction(
-                            key: const ValueKey('video-lock-bottom'),
+                            key: const ValueKey('video-lock'),
                             icon: Icons.lock,
                             label: 'Lock',
                             onTap: onLock,
@@ -377,11 +369,7 @@ class VideoControlsOverlay extends StatelessWidget {
 
 /// Small top-right icon button (cast / settings / list).
 class _TopAction extends StatelessWidget {
-  const _TopAction({
-    super.key,
-    required this.icon,
-    required this.onPressed,
-  });
+  const _TopAction({super.key, required this.icon, required this.onPressed});
 
   final IconData icon;
   final VoidCallback onPressed;
@@ -445,7 +433,11 @@ Widget _TransportButton({
   return IconButton(
     key: key,
     onPressed: enabled ? onPressed : null,
-    icon: Icon(icon, color: enabled ? Colors.white : Colors.white38, size: isLarge ? 28 : 22),
+    icon: Icon(
+      icon,
+      color: enabled ? Colors.white : Colors.white38,
+      size: isLarge ? 28 : 22,
+    ),
     style: IconButton.styleFrom(
       backgroundColor: Colors.black54,
       shape: const CircleBorder(),

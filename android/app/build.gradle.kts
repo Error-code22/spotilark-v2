@@ -40,13 +40,10 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
-        // M9 — arm64 only. libmpv (media_kit) ships ~40 MB of native libs per
-        // ABI; the v1 phone is arm64, so the universal release APK carries one
-        // ABI instead of four. Android 4.x/x86 devices are out of scope by
-        // PLAN §2.7 (Flutter's engine floor is API 24 anyway).
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
+        // Do not set ndk.abiFilters here: Android's Gradle plugin rejects it
+        // when `flutter build apk --release --split-per-abi` enables ABI
+        // splits. Build per-ABI APKs with --split-per-abi instead (arm64-v8a
+        // is the phone target); a plain universal build carries all ABIs.
     }
 
     signingConfigs {

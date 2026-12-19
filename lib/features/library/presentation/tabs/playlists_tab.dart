@@ -9,6 +9,7 @@ import '../../../../core/platform/system_providers.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/lark_tokens.dart';
 import '../../data/library_providers.dart';
+import '../../data/online_favorites.dart';
 import '../../data/smart_playlist.dart';
 import '../widgets/library_card.dart';
 import '../widgets/library_states.dart';
@@ -32,7 +33,9 @@ class PlaylistsTab extends ConsumerWidget {
       data: (list) {
         final palette = Theme.of(context).extension<SpotilarkPalette>();
         final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
-        final likedCount = ref.watch(favoriteTracksProvider).value?.length ?? 0;
+        final likedCount =
+            (ref.watch(favoriteTracksProvider).value?.length ?? 0) +
+            ref.watch(onlineFavoritesProvider).length;
         final recentCount = ref.watch(recentTracksProvider).value?.length ?? 0;
         final continueCount = ref.watch(continueListeningCountProvider);
         final smartCount = ref.watch(smartPlaylistControllerProvider).length;

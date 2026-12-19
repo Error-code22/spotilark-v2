@@ -208,7 +208,15 @@ class SongsTab extends ConsumerWidget {
         return Column(
           children: [
             Expanded(child: listView),
-            SelectionBar(tracks: list),
+            // Lift the selection bar above the floating mini-player pill.
+            // The list still runs full-height behind the pill; the injected
+            // bottom padding is the exact shell strip height.
+            Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(context).bottom,
+              ),
+              child: SelectionBar(tracks: list),
+            ),
           ],
         );
       },

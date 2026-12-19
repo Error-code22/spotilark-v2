@@ -80,6 +80,37 @@ Future<void> warmSearchResult(
   }
 }
 
+/// Warms the video stream cache for [videoId] when pre-fetching is enabled.
+/// Resolves both video and audio streams so the video player can start faster.
+///
+/// Fire-and-forget; errors are swallowed. Only runs when audio pre-fetch is
+/// enabled (same setting) and the track isn't already downloaded as video.
+Future<void> warmVideoSearchResult(
+  String videoId,
+  StreamResolver resolver,
+  DownloadState downloads,
+  AppDatabase db, {
+  VideoQuality quality = VideoQuality.p720,
+}) async {
+  final normalized = normalizeVideoId(videoId);
+  if (normalized.isEmpty) return;
+
+  final enabled = await _enabledFor(db);
+  if (!enabled) return;
+
+  // A saved video file plays offline; warming would only waste a request.
+  final downloaded = downloads.trackFor(normalized);
+  if (downloaded != null && downloaded.isVideo) return;
+
+  try {
+    // Resolve video (which also fetches audio for DASH renditions) to warm
+    // the full extraction cache used by the video player.
+    await resolver.resolveVideo(normalized, quality: quality);
+  } catch (_) {
+    // Silent: the tap path resolves again and can report its own error.
+  }
+}
+
 /// Convenience wrapper that captures the providers for the caller.
 ///
 /// Fire-and-forget: the caller never awaits the extraction.
@@ -89,6 +120,15 @@ void warmSearchResultInBackground(WidgetRef ref, String videoId) {
   final db = ref.read(databaseProvider);
   // ignore: discarded_futures
   warmSearchResult(videoId, resolver, downloads, db);
+}
+
+/// Convenience wrapper for video pre-fetch.
+void warmVideoSearchResultInBackground(WidgetRef ref, String videoId) {
+  final resolver = ref.read(streamResolverProvider);
+  final downloads = ref.read(activeDownloadStateProvider);
+  final db = ref.read(databaseProvider);
+  // ignore: discarded_futures
+  warmVideoSearchResult(videoId, resolver, downloads, db);
 }
 
 /// Resets the in-memory "last warmed" guard. For tests only.

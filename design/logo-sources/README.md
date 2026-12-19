@@ -18,8 +18,11 @@ Derived, committed assets:
 | No-cover placeholder | `assets/images/cover_placeholder.png` (512×512) |
 | Adaptive foreground | `android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png` (432×432) |
 | Legacy icons | `android/app/src/main/res/mipmap-*/ic_launcher.png` (48–192 px) |
+| Windows icon | `windows/runner/resources/app_icon.ico` (16–256 px, mark cropped/scaled to ~78% width) |
 
 The adaptive-icon background is `#000000` (`android/app/src/main/res/values/colors.xml`).
+The Windows icon uses tighter framing than the 1024 master: the dark padding is
+removed and the mark is scaled up so it reads at taskbar sizes next to other apps.
 
 ## Other files
 

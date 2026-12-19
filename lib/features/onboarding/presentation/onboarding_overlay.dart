@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../data/onboarding_providers.dart';
 
-/// Three-card first-run guide. It sits above the library route, not in the
+/// Multi-card first-run guide. It sits above the library route, not in the
 /// router, so it can appear after the asynchronous "seen" flag is restored
 /// without changing deep links or the back stack.
 class OnboardingOverlay extends ConsumerStatefulWidget {
@@ -39,6 +39,46 @@ class _OnboardingOverlayState extends ConsumerState<OnboardingOverlay> {
       body:
           'Pick an accent, add a player wallpaper, change the font size and '
           'shape the sound with the real Android equalizer.',
+    ),
+    (
+      icon: Icons.public,
+      title: 'Stream it or save it',
+      body:
+          'Search YouTube and stream songs or videos right away, or download '
+          'them for offline listening. Playlist imports from Spotify, YouTube '
+          'and CSV or JSON exports are built in.',
+    ),
+    (
+      icon: Icons.lyrics_outlined,
+      title: 'Lyrics that keep up',
+      body:
+          'Synced lyrics scroll with the track and tap-to-seek jumps straight '
+          'to a line. Fetch missing lyrics online or fine-tune the timing in '
+          'the built-in editor.',
+    ),
+    (
+      icon: Icons.videocam_outlined,
+      title: 'Videos, fully loaded',
+      body:
+          'Open local videos in portrait or landscape, switch to '
+          'picture-in-picture, change speed, lock the controls and double-tap '
+          'to skip 10 seconds.',
+    ),
+    (
+      icon: Icons.devices_outlined,
+      title: 'Phone and PC, together',
+      body:
+          'Pair Spotilark Connect to browse and play your PC library from your '
+          'phone, cast a phone track to the PC, or start a live room and '
+          'listen with friends.',
+    ),
+    (
+      icon: Icons.shield_outlined,
+      title: 'Yours, backed up',
+      body:
+          'No account is required and your library stays on your devices. Back '
+          'up and restore your data, hide songs behind a Vault PIN, edit tags '
+          'and set ringtones.',
     ),
   ];
 

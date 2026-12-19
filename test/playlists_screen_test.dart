@@ -286,17 +286,23 @@ void main() {
     final container = await _pumpHost(tester);
 
     expect(
-      find.byTooltip('New playlist'),
+      find.byTooltip('Add playlist'),
       findsNothing,
       reason: 'the + belongs to the Playlists tab only',
     );
 
     await _openPlaylistsTab(tester);
     expect(find.text('No playlists yet'), findsOneWidget);
-    expect(find.byTooltip('New playlist'), findsOneWidget);
+    expect(find.byTooltip('Add playlist'), findsOneWidget);
+
+    // The + opens a sheet offering New playlist and Import playlist.
+    await tester.tap(find.byTooltip('Add playlist'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ListTile, 'New playlist'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Import playlist'), findsOneWidget);
 
     // §17.2 dialog (title scoped: the empty-state button shares the text).
-    await tester.tap(find.byTooltip('New playlist'));
+    await tester.tap(find.widgetWithText(ListTile, 'New playlist'));
     await tester.pumpAndSettle();
     expect(_inDialog('New playlist'), findsOneWidget);
     expect(find.text('Playlist name'), findsOneWidget);
@@ -553,10 +559,12 @@ void main() {
     expect(_onDetail('1 selected'), findsOneWidget);
 
     // Tap Remove on the bottom bar
-    await tester.tap(find.descendant(
-      of: find.byWidgetPredicate((w) => w is Material && w.elevation == 8),
-      matching: find.text('Remove'),
-    ));
+    await tester.tap(
+      find.descendant(
+        of: find.byWidgetPredicate((w) => w is Material && w.elevation == 8),
+        matching: find.text('Remove'),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Dancing Queen'), findsNothing);
@@ -661,27 +669,45 @@ void main() {
     await tester.longPress(find.text('Bohemian Rhapsody'));
     await tester.pumpAndSettle();
 
-    expect(find.descendant(
-      of: find.descendant(of: find.byType(PlaylistDetailScreen), matching: find.byType(AppBar)),
-      matching: find.text('1 selected'),
-    ), findsOneWidget);
-    expect(find.descendant(
-      of: find.byType(PlaylistDetailScreen),
-      matching: find.byIcon(Icons.close),
-    ), findsOneWidget);
-    expect(find.descendant(
-      of: find.byType(PlaylistDetailScreen),
-      matching: find.byIcon(Icons.checklist),
-    ), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.descendant(
+          of: find.byType(PlaylistDetailScreen),
+          matching: find.byType(AppBar),
+        ),
+        matching: find.text('1 selected'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(PlaylistDetailScreen),
+        matching: find.byIcon(Icons.close),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(PlaylistDetailScreen),
+        matching: find.byIcon(Icons.checklist),
+      ),
+      findsOneWidget,
+    );
 
     // Tap second row to add to selection
     await tester.tap(find.text('Dancing Queen'));
     await tester.pumpAndSettle();
 
-    expect(find.descendant(
-      of: find.descendant(of: find.byType(PlaylistDetailScreen), matching: find.byType(AppBar)),
-      matching: find.text('2 selected'),
-    ), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.descendant(
+          of: find.byType(PlaylistDetailScreen),
+          matching: find.byType(AppBar),
+        ),
+        matching: find.text('2 selected'),
+      ),
+      findsOneWidget,
+    );
 
     await _closeDb(tester, container);
   });
@@ -700,31 +726,47 @@ void main() {
     await tester.longPress(find.text('Bohemian Rhapsody'));
     await tester.pumpAndSettle();
     // Check selection mode app bar
-    expect(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.text('1 selected'),
-    ), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('1 selected'),
+      ),
+      findsOneWidget,
+    );
 
     // Tap the close button in the AppBar leading position
-    await tester.tap(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.byWidgetPredicate((w) => w is IconButton && w.tooltip == 'Clear selection'),
-    ));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byWidgetPredicate(
+          (w) => w is IconButton && w.tooltip == 'Clear selection',
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     // Check normal app bar restored
-    expect(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.text('Road trip'),
-    ), findsOneWidget);
-    expect(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.byTooltip('Arrange songs'),
-    ), findsOneWidget);
-    expect(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.byTooltip('More'),
-    ), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('Road trip'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byTooltip('Arrange songs'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byTooltip('More'),
+      ),
+      findsOneWidget,
+    );
 
     await _closeDb(tester, container);
   });
@@ -742,21 +784,29 @@ void main() {
 
     await tester.longPress(find.text('Bohemian Rhapsody'));
     await tester.pumpAndSettle();
-    expect(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.text('1 selected'),
-    ), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('1 selected'),
+      ),
+      findsOneWidget,
+    );
 
-    await tester.tap(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.byTooltip('Select all'),
-    ));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byTooltip('Select all'),
+      ),
+    );
     await tester.pumpAndSettle();
 
-    expect(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.text('3 selected'),
-    ), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('3 selected'),
+      ),
+      findsOneWidget,
+    );
 
     await _closeDb(tester, container);
   });
@@ -779,16 +829,24 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dancing Queen'));
     await tester.pumpAndSettle();
-    expect(find.descendant(
-      of: find.descendant(of: find.byType(PlaylistDetailScreen), matching: find.byType(AppBar)),
-      matching: find.text('2 selected'),
-    ), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.descendant(
+          of: find.byType(PlaylistDetailScreen),
+          matching: find.byType(AppBar),
+        ),
+        matching: find.text('2 selected'),
+      ),
+      findsOneWidget,
+    );
 
     // Tap Remove (on the bottom bar)
-    await tester.tap(find.descendant(
-      of: find.byWidgetPredicate((w) => w is Material && w.elevation == 8),
-      matching: find.text('Remove'),
-    ));
+    await tester.tap(
+      find.descendant(
+        of: find.byWidgetPredicate((w) => w is Material && w.elevation == 8),
+        matching: find.text('Remove'),
+      ),
+    );
     await tester.pumpAndSettle();
 
     // Selection cleared, count updated
@@ -863,24 +921,33 @@ void main() {
     await tester.pumpAndSettle();
 
     // Info should be enabled
-    expect(find.descendant(
-      of: find.byWidgetPredicate((w) => w is Material && w.elevation == 8),
-      matching: find.text('Info'),
-    ), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byWidgetPredicate((w) => w is Material && w.elevation == 8),
+        matching: find.text('Info'),
+      ),
+      findsOneWidget,
+    );
 
     // Select second entry - Info should be disabled
     await tester.tap(find.text('Dancing Queen'));
     await tester.pumpAndSettle();
-    expect(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.text('2 selected'),
-    ), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('2 selected'),
+      ),
+      findsOneWidget,
+    );
 
     // Info button still visible but disabled
-    expect(find.descendant(
-      of: find.byWidgetPredicate((w) => w is Material && w.elevation == 8),
-      matching: find.text('Info'),
-    ), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byWidgetPredicate((w) => w is Material && w.elevation == 8),
+        matching: find.text('Info'),
+      ),
+      findsOneWidget,
+    );
 
     await _closeDb(tester, container);
   });
@@ -899,47 +966,66 @@ void main() {
     // Enter selection mode first
     await tester.longPress(find.text('Bohemian Rhapsody'));
     await tester.pumpAndSettle();
-    expect(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.text('1 selected'),
-    ), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('1 selected'),
+      ),
+      findsOneWidget,
+    );
 
     // Exit selection mode by tapping X
-    await tester.tap(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.byTooltip('Clear selection'),
-    ));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byTooltip('Clear selection'),
+      ),
+    );
     await tester.pumpAndSettle();
 
     // Now tap arrange button (should work and NOT have selection)
-    await tester.tap(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.byTooltip('Arrange songs'),
-    ));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byTooltip('Arrange songs'),
+      ),
+    );
     await tester.pumpAndSettle();
 
     // In arrange mode with no selection
-    expect(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.text('Road trip'),
-    ), findsOneWidget);
-    expect(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.byTooltip('Done arranging'),
-    ), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('Road trip'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byTooltip('Done arranging'),
+      ),
+      findsOneWidget,
+    );
 
     // Verify we can't be in both modes - try to long-press to start selection
     await tester.longPress(find.text('Bohemian Rhapsody'));
     await tester.pumpAndSettle();
     // Should enter selection mode (arrange mode exits)
-    expect(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.text('1 selected'),
-    ), findsOneWidget);
-    expect(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.byTooltip('Arrange songs'),
-    ), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('1 selected'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byTooltip('Arrange songs'),
+      ),
+      findsNothing,
+    );
 
     await _closeDb(tester, container);
   });

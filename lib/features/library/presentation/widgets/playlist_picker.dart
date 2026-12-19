@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/ui/app_toast.dart';
 import '../../data/library_providers.dart';
 import 'playlist_dialogs.dart';
 
@@ -102,11 +103,7 @@ class _PlaylistPickerSheet extends ConsumerWidget {
     );
   }
 
-  Future<void> _addTo(
-    BuildContext context,
-    int playlistId,
-    String name,
-  ) async {
+  Future<void> _addTo(BuildContext context, int playlistId, String name) async {
     final outcome = await add(playlistId);
     if (!context.mounted) return;
     final message = switch (outcome) {
@@ -114,10 +111,6 @@ class _PlaylistPickerSheet extends ConsumerWidget {
       false => 'Already in $name',
       null => 'Could not add to $name',
     };
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(behavior: SnackBarBehavior.floating, content: Text(message)),
-      );
+    showPillToast(context, message);
   }
 }

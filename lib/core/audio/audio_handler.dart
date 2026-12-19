@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
+import 'media_item_track_id.dart';
 import 'resume_policy.dart';
 
 /// Desktop music playback runs through media_kit (just_audio_media_kit), which
@@ -13,6 +14,39 @@ import 'resume_policy.dart';
 /// googlevideo streams. Keep the proxy for mobile, skip it on desktop.
 bool get _useHeaderProxy =>
     !(Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+
+/// Whether [item] is a streamed YouTube source rather than a local file.
+bool isOnlineMediaItem(MediaItem? item) => item?.extras?['source'] == 'youtube';
+
+/// Whether [PlaybackHandler.seek] should pause/seek/play around the seek.
+///
+/// Only local sources that are currently playing need the pause cycle so
+/// ExoPlayer can settle on long files. Online streams seek directly to avoid
+/// a re-buffer stall ("repeats same second" on mobile data).
+bool shouldPauseAroundSeek({
+  required bool isOnline,
+  required bool wasPlaying,
+}) => !isOnline && wasPlaying;
+
+/// Collapses repeated queue-index emissions into real changes.
+///
+/// just_audio's `currentIndexStream` re-emits the same index on every playback
+/// event (buffering progress, position discontinuities), not only when the
+/// track changes. Those repeats must not re-run the long-form resume lookup:
+/// each repeat seeked the player back to the last checkpoint, making long
+/// (10 min+) audios jump/stutter every few seconds once a checkpoint existed.
+Stream<int?> distinctIndexChanges(Stream<int?> indexStream) =>
+    indexStream.distinct();
+
+/// Whether restoring [saved] still needs a seek from [currentPosition].
+///
+/// Within this tolerance the player is already where the checkpoint wants it
+/// (e.g. a post-resume announcement), so seeking again would only pull
+/// playback backward.
+bool shouldSeekToResume({
+  required Duration currentPosition,
+  required Duration saved,
+}) => (currentPosition - saved).abs() > const Duration(seconds: 2);
 
 /// The one audio engine for the whole app (PLAN.md §2.3).
 ///
@@ -83,7 +117,8 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   /// Whether the engine is actually playing audio (not loading/buffering).
   /// Used by the progress ticker to avoid emitting position during source prep.
-  bool get isPlayingAudio => _player.playing && _player.processingState == ProcessingState.ready;
+  bool get isPlayingAudio =>
+      _player.playing && _player.processingState == ProcessingState.ready;
 
   /// Live queue index, or null when nothing is loaded. The progressive
   /// playlist filler uses this to stay one or two tracks ahead instead of
@@ -151,6 +186,9 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }) async {
     if (items.isEmpty) return;
 
+    _queueRevision++;
+    _pendingRestorePlayCount = false;
+
     // A new queue replaces the current one: park the outgoing track's place
     // before the index/source list changes.
     _saveCurrentProgress(force: true);
@@ -184,7 +222,7 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
     // Ignore currentIndex events while the engine and mirror disagree. This
     // also covers the load gap below, where the old queue is still visible.
-    _editingQueue = true;
+    _beginQueueEdit();
     try {
       await _player
           .setAudioSources(sources, initialIndex: start)
@@ -197,12 +235,12 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       // (Kept simple in M2; richer per-file error UI lands in M3.)
       // ignore: avoid_print
       print('[audio] source failed: ${e.code} ${e.message}');
-      _editingQueue = false;
+      _endQueueEdit();
       return;
     } on TimeoutException {
       // ignore: avoid_print
       print('[audio] source load timed out');
-      _editingQueue = false;
+      _endQueueEdit();
       return;
     }
 
@@ -231,10 +269,141 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       play();
       queue.add(items);
     } finally {
-      _editingQueue = false;
+      _endQueueEdit();
     }
     _broadcastState(_player.playbackEvent);
     _announceCurrentItem(_player.currentIndex);
+  }
+
+  /// Attaches cached local cover art to already-queued items after playback has
+  /// started, so resolving artwork never delays the first note.
+  ///
+  /// Matches by the `trackId` extra that [mediaItemForTrack] stores. Items
+  /// that already carry an `artUri` are left alone.
+  void attachQueueArtwork(Map<int, Uri> artUris) {
+    if (artUris.isEmpty) return;
+    final items = queue.value;
+    if (items.isEmpty) return;
+    var changed = false;
+    final updated = <MediaItem>[];
+    for (final item in items) {
+      final trackId = item.extras?['trackId'];
+      final art = trackId is int ? artUris[trackId] : null;
+      if (item.artUri == null && art != null) {
+        updated.add(item.copyWith(artUri: art));
+        changed = true;
+      } else {
+        updated.add(item);
+      }
+    }
+    if (!changed) return;
+    queue.add(updated);
+    final current = mediaItem.value;
+    if (current != null && current.artUri == null) {
+      final trackId = current.extras?['trackId'];
+      final art = trackId is int ? artUris[trackId] : null;
+      if (art != null) mediaItem.add(current.copyWith(artUri: art));
+    }
+  }
+
+  /// Installs [items] as the paused session queue without starting playback,
+  /// used at app relaunch to restore the last-played song into the mini-player.
+  ///
+  /// Returns false and leaves the session untouched when something is already
+  /// active (playing, a non-empty queue, a current media item, or a queue
+  /// index), when the sources fail to load, or when a newer queue operation
+  /// wins while the load is in flight.
+  ///
+  /// Restoring deliberately does NOT count a play: the track is announced to
+  /// the session paused, and the first user `play()` on it counts once via
+  /// [_onTrackStarted] and starts the auto-pause timer.
+  Future<bool> restorePausedQueue(
+    List<MediaItem> items, {
+    int startIndex = 0,
+  }) async {
+    if (items.isEmpty) return false;
+    if (_editingQueue ||
+        _player.playing ||
+        queue.value.isNotEmpty ||
+        mediaItem.value != null ||
+        _player.currentIndex != null) {
+      return false;
+    }
+
+    final revision = ++_queueRevision;
+    _pendingRestorePlayCount = false;
+    _lastCountedTrackId = null;
+    _resumeGeneration++;
+    _resumePendingTrackId = null;
+    _progressTrackId = null;
+    _lastProgressSaved = null;
+    _listenIndex = null;
+    _lastListenPosition = null;
+
+    final start = startIndex.clamp(0, items.length - 1);
+    final sources = items.map(_sourceFor).toList();
+
+    // Read the optional long-form checkpoint before taking the queue-edit
+    // guard, so an aborting restore never lingers as an extra edit depth while
+    // a newer playback loads.
+    final resumed = await _readResumeFor(items[start]);
+    if (revision != _queueRevision) return false;
+
+    _beginQueueEdit();
+    try {
+      await _player
+          .setAudioSources(sources, initialIndex: start)
+          .timeout(const Duration(seconds: 30));
+    } on PlayerException catch (e) {
+      // ignore: avoid_print
+      print('[audio] restore source failed: ${e.code} ${e.message}');
+      _endQueueEdit();
+      return false;
+    } on TimeoutException {
+      // ignore: avoid_print
+      print('[audio] restore source load timed out');
+      _endQueueEdit();
+      return false;
+    } catch (_) {
+      // Interrupted by a newer queue operation or an unsupported source.
+      _endQueueEdit();
+      return false;
+    }
+
+    try {
+      if (revision != _queueRevision) return false;
+
+      // Seek while still paused, so the first play resumes where the
+      // narration left off without leaking its intro.
+      if (resumed != null && _player.currentIndex == start) {
+        final liveDuration = items[start].duration ?? _player.duration;
+        final allowed =
+            liveDuration == null ||
+            ResumePolicy.canResume(position: resumed, duration: liveDuration);
+        if (allowed) {
+          try {
+            await _player.seek(resumed);
+            if (revision != _queueRevision) return false;
+            _lastProgressSaved = resumed;
+            _progressTrackId = _trackIdOf(items[start]);
+          } catch (_) {
+            // A seek failure is not fatal — play from the beginning.
+          }
+        }
+      }
+
+      if (revision != _queueRevision) return false;
+      _sourceResolvedAt = DateTime.now();
+      queue.add(items);
+      mediaItem.add(items[start]);
+      _lastCountedTrackId = null;
+      _pendingRestorePlayCount = true;
+      // Paused mirror state (playing: false) without touching play counting.
+      _broadcastState(_player.playbackEvent);
+      return true;
+    } finally {
+      _endQueueEdit();
+    }
   }
 
   // ── Queue editing (v7: play next / add / reorder / remove / clear) ───────
@@ -266,11 +435,31 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     return headers.isEmpty ? null : headers;
   }
 
+  /// Number of in-flight queue edits. A depth counter (not a bool) keeps an
+  /// aborting boot restore from clearing the edit guard of a newer operation.
+  int _queueEditDepth = 0;
+
   /// Set while the engine list and the audio_service mirror are being edited.
   /// currentIndex events can arrive between those two writes; announcing them
   /// against the not-yet-updated mirror would show the wrong song (and count a
   /// play for it). The mutation's `finally` resyncs from the final mirror.
-  bool _editingQueue = false;
+  bool get _editingQueue => _queueEditDepth > 0;
+
+  void _beginQueueEdit() => _queueEditDepth++;
+
+  void _endQueueEdit() {
+    if (_queueEditDepth > 0) _queueEditDepth--;
+  }
+
+  /// Bumped whenever a queue is installed or cleared. An in-flight
+  /// [restorePausedQueue] compares its captured token against this before
+  /// publishing anything, so a real playback that started meanwhile wins.
+  int _queueRevision = 0;
+
+  /// True after [restorePausedQueue] installed a paused queue and before the
+  /// first user `play()` on it. Suppresses counting during the restore/queue
+  /// edits and makes that first `play()` announce the restored track once.
+  bool _pendingRestorePlayCount = false;
 
   /// Inserts [items] after the current track (play next) or at the end.
   Future<void> addToQueue(
@@ -285,7 +474,7 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         : current.length;
 
     _flushListening();
-    _editingQueue = true;
+    _beginQueueEdit();
     try {
       for (var i = 0; i < items.length; i++) {
         await _player.insertAudioSource(insertAt + i, _sourceFor(items[i]));
@@ -308,7 +497,7 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
     final wasCurrent = _player.currentIndex == index;
     final wasPlaying = _player.playing;
-    _editingQueue = true;
+    _beginQueueEdit();
     try {
       await _player.removeAudioSourceAt(index);
 
@@ -344,7 +533,7 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _flushListening();
     _listenIndex = null;
     _lastListenPosition = null;
-    _editingQueue = true;
+    _beginQueueEdit();
     try {
       await _player.moveAudioSource(oldIndex, target);
       final updated = [...current];
@@ -357,9 +546,11 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   }
 
   Future<void> clearQueue() async {
+    _queueRevision++;
+    _pendingRestorePlayCount = false;
     _saveCurrentProgress(force: true);
     _flushListening();
-    _editingQueue = true;
+    _beginQueueEdit();
     try {
       await _player.stop();
       await _player.clearAudioSources();
@@ -399,10 +590,11 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   int _pendingListenedMs = 0;
 
   void _finishQueueEdit() {
-    _editingQueue = false;
+    _endQueueEdit();
     _listenIndex = null;
     _lastListenPosition = null;
     if (queue.value.isEmpty) {
+      _pendingRestorePlayCount = false;
       mediaItem.add(null);
     } else {
       _announceCurrentItem(_player.currentIndex);
@@ -476,18 +668,7 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// Android, but a desktop `file://` URI ends in the file NAME, so the URI
   /// cannot be parsed for the id. The URI is still parsed as a fallback for
   /// items built before this existed.
-  static int? _trackIdOf(MediaItem item) {
-    final extras = item.extras;
-    final raw = extras?['trackId'];
-    if (raw is int) return raw;
-    if (raw is String) {
-      final parsed = int.tryParse(raw);
-      if (parsed != null) return parsed;
-    }
-    final segments = Uri.tryParse(item.id)?.pathSegments;
-    if (segments == null || segments.isEmpty) return null;
-    return int.tryParse(segments.last);
-  }
+  static int? _trackIdOf(MediaItem item) => trackIdFromMediaItem(item);
 
   MediaItem? _itemAt(int? index) {
     if (index == null) return null;
@@ -548,6 +729,14 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       final liveDuration = item.duration ?? _player.duration;
       if (liveDuration != null &&
           !ResumePolicy.canResume(position: saved, duration: liveDuration)) {
+        return;
+      }
+      if (!shouldSeekToResume(
+        currentPosition: _player.position,
+        saved: saved,
+      )) {
+        _lastProgressSaved = saved;
+        _progressTrackId = id;
         return;
       }
       await _player.seek(saved);
@@ -661,8 +850,10 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
     // When the current index moves, announce the new MediaItem and restore a
     // long-form checkpoint. Queue edits announce the final state themselves
-    // once both lists agree and must NOT re-trigger a resume seek.
-    _player.currentIndexStream.listen(_handleIndexChange);
+    // once both lists agree and must NOT re-trigger a resume seek. The index
+    // stream repeats the same index on playback events, so filter to real
+    // changes before treating it as a track switch.
+    distinctIndexChanges(_player.currentIndexStream).listen(_handleIndexChange);
   }
 
   void _handleIndexChange(int? index) {
@@ -685,6 +876,9 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     // counter (M4 design §2).
     final id = _trackIdOf(items[index]);
     if (id != null && id != _lastCountedTrackId) {
+      // A restored paused queue is announced (mediaItem only) without counting;
+      // the first user play() counts the restored current track once.
+      if (_pendingRestorePlayCount) return;
       _lastCountedTrackId = id;
       _onTrackStarted?.call(id);
     }
@@ -746,6 +940,20 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         DateTime.now().difference(_sourceResolvedAt!) > _staleAfter) {
       await _refreshCurrentSource();
     }
+    if (_pendingRestorePlayCount) {
+      final index = _player.currentIndex;
+      final item = _itemAt(index);
+      // Guard safely if play() fires before the restored queue mirror landed.
+      if (item != null) {
+        _pendingRestorePlayCount = false;
+        final id = _trackIdOf(item);
+        if (id != null && id != _lastCountedTrackId) {
+          _lastCountedTrackId = id;
+          _onTrackStarted?.call(id);
+        }
+        _startAutoPauseTimer();
+      }
+    }
     return _player.play();
   }
 
@@ -767,14 +975,26 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
     _flushListening();
     _lastListenPosition = position;
     _pausePosition = position;
-    // Long-form local sources (MP3/audiobooks via content://) re-buffer on
-    // seek: pause lets ExoPlayer settle before repositioning, then resume
-    // keeps playback alive. No pause/resume for online sources — they buffer
-    // through their network loader instead.
+
+    // Detect if the current source is an online (YouTube) stream. Online
+    // sources use a direct HTTP URL with headers and buffer through ExoPlayer's
+    // network loader; pausing before seeking forces a re-buffer on mobile data,
+    // causing the "repeats same second" stutter on long tracks. Local long-form
+    // sources (MP3/audiobooks via content://) benefit from pause/seek/play to
+    // let ExoPlayer settle.
+    final isOnline = isOnlineMediaItem(mediaItem.value);
     final wasPlaying = _player.playing;
-    if (wasPlaying) await _player.pause();
-    await _player.seek(position);
-    if (wasPlaying) await _player.play();
+
+    if (shouldPauseAroundSeek(isOnline: isOnline, wasPlaying: wasPlaying)) {
+      // Local while playing: pause, seek, then resume to let ExoPlayer settle
+      // on long files.
+      await _player.pause();
+      await _player.seek(position);
+      await _player.play();
+    } else {
+      // Online (no pause to avoid re-buffering) or local while paused.
+      await _player.seek(position);
+    }
     _saveProgressAt(position);
   }
 
@@ -907,6 +1127,8 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> stop() async {
+    _queueRevision++;
+    _pendingRestorePlayCount = false;
     _saveCurrentProgress(force: true);
     _flushListening();
     _cancelAutoPauseTimer();

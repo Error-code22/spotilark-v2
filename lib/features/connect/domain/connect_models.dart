@@ -253,6 +253,7 @@ class ConnectPlaybackSnapshot {
     this.positionMs = 0,
     this.durationMs = 0,
     this.mediaId,
+    this.trackId,
     this.title,
     this.artist,
     this.artUrl,
@@ -268,6 +269,10 @@ class ConnectPlaybackSnapshot {
   final int positionMs;
   final int durationMs;
   final String? mediaId;
+
+  /// Library row behind [mediaId] when it is a local track. Local playback
+  /// ids are content/file URIs, so the row id travels separately.
+  final int? trackId;
   final String? title;
   final String? artist;
   final String? artUrl;
@@ -283,6 +288,7 @@ class ConnectPlaybackSnapshot {
     int? positionMs,
     int? durationMs,
     String? mediaId,
+    int? trackId,
     String? title,
     String? artist,
     String? artUrl,
@@ -296,6 +302,7 @@ class ConnectPlaybackSnapshot {
       positionMs: positionMs ?? this.positionMs,
       durationMs: durationMs ?? this.durationMs,
       mediaId: mediaId ?? this.mediaId,
+      trackId: trackId ?? this.trackId,
       title: title ?? this.title,
       artist: artist ?? this.artist,
       artUrl: artUrl ?? this.artUrl,
@@ -311,6 +318,7 @@ class ConnectPlaybackSnapshot {
     'positionMs': positionMs,
     'durationMs': durationMs,
     if (mediaId != null) 'mediaId': mediaId,
+    if (trackId != null) 'trackId': trackId,
     if (title != null) 'title': title,
     if (artist != null) 'artist': artist,
     if (artUrl != null) 'artUrl': artUrl,
@@ -326,6 +334,7 @@ class ConnectPlaybackSnapshot {
       positionMs: (json['positionMs'] as num?)?.toInt() ?? 0,
       durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
       mediaId: json['mediaId'] as String?,
+      trackId: (json['trackId'] as num?)?.toInt(),
       title: json['title'] as String?,
       artist: json['artist'] as String?,
       artUrl: json['artUrl'] as String?,
@@ -343,6 +352,7 @@ class ConnectPlaybackSnapshot {
       other.positionMs == positionMs &&
       other.durationMs == durationMs &&
       other.mediaId == mediaId &&
+      other.trackId == trackId &&
       other.title == title &&
       other.artist == artist &&
       other.artUrl == artUrl &&
@@ -357,6 +367,7 @@ class ConnectPlaybackSnapshot {
     positionMs,
     durationMs,
     mediaId,
+    trackId,
     title,
     artist,
     artUrl,

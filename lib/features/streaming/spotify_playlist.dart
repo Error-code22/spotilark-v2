@@ -6,26 +6,22 @@
 /// an `OnlinePlaylist` with YouTube videoIds — exactly like a YouTube import.
 ///
 /// Spotify Web API requires OAuth (client ID/secret + user auth), which is
-/// out of scope for v1. Desktop uses `yt-dlp` (already a dependency) to
-/// extract Spotify playlist metadata without auth. Android has no Spotify
-/// extractor in NewPipe, so import is desktop-only there.
+/// out of scope for v1. Metadata comes from the public embed page on every
+/// platform ([EmbedSpotifyPlaylistImporter]); each track is then matched to
+/// YouTube through [matchSpotifyTracksToYouTubeWithSearch].
 library;
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'online_playback.dart';
 import 'online_playlist.dart';
 import 'online_search.dart';
 import 'stream_models.dart';
-import 'streaming_providers.dart';
 
 /// Spotify playlist id pattern: 22 alphanumeric chars.
-final RegExp _spotifyPlaylistIdPattern =
-    RegExp(r'^[A-Za-z0-9]{22}$');
+final RegExp _spotifyPlaylistIdPattern = RegExp(r'^[A-Za-z0-9]{22}$');
 
 bool isSpotifyPlaylistId(String value) =>
     _spotifyPlaylistIdPattern.hasMatch(value.trim());
@@ -35,6 +31,16 @@ bool isSpotifyPlaylistId(String value) =>
 String? spotifyPlaylistIdFromUrl(String input) {
   final trimmed = input.trim();
   if (trimmed.isEmpty) return null;
+
+  // App URI: `spotify:playlist:<id>`.
+  if (trimmed.toLowerCase().startsWith('spotify:')) {
+    final parts = trimmed.split(':');
+    if (parts.length >= 3 && parts[1].toLowerCase() == 'playlist') {
+      final id = parts[2].split('?').first.trim();
+      return isSpotifyPlaylistId(id) ? id : null;
+    }
+    return null;
+  }
 
   // Bare id.
   if (!trimmed.contains('/') && !trimmed.contains('?')) {
@@ -46,9 +52,13 @@ String? spotifyPlaylistIdFromUrl(String input) {
   final host = uri.host.toLowerCase();
   if (!host.endsWith('spotify.com')) return null;
 
+  // Share links can be `/playlist/<id>`, `/embed/playlist/<id>`, a locale
+  // prefix (`/intl-pt/playlist/<id>`), or the legacy `/user/<name>/playlist/`.
+  // Find the `playlist` segment wherever it sits instead of assuming index 0.
   final segments = uri.pathSegments;
-  if (segments.length >= 2 && segments[0] == 'playlist') {
-    final id = segments[1];
+  for (var i = 0; i + 1 < segments.length; i++) {
+    if (segments[i].toLowerCase() != 'playlist') continue;
+    final id = segments[i + 1];
     if (isSpotifyPlaylistId(id)) return id;
   }
   return null;
@@ -80,11 +90,16 @@ class SpotifyTrack {
   String get searchQuery => '$artist - $title'.trim();
 }
 
-/// Desktop Spotify playlist importer via `yt-dlp`.
+/// Legacy yt-dlp based Spotify playlist importer.
+///
+/// yt-dlp dropped Spotify support (its DRM extractor refuses playlists), so
+/// the app now uses [EmbedSpotifyPlaylistImporter] from
+/// `spotify_url_importer.dart` on every platform. This class is kept only for
+/// backwards compatibility with existing callers/tests.
 ///
 /// `yt-dlp` extracts Spotify playlist metadata (track names, artists,
 /// durations) without authentication. Each track is then matched to YouTube
-/// via [matchSpotifyTracksToYouTube] to obtain a playable videoId.
+/// via [matchSpotifyTracksToYouTubeWithSearch] to obtain a playable videoId.
 class YtDlpSpotifyPlaylistImporter {
   YtDlpSpotifyPlaylistImporter({
     String? binary,
@@ -146,9 +161,7 @@ class YtDlpSpotifyPlaylistImporter {
 
     final stdout = '${result.stdout}'.trim();
     if (stdout.isEmpty) {
-      throw const OnlinePlaylistException(
-        'yt-dlp returned no playlist data.',
-      );
+      throw const OnlinePlaylistException('yt-dlp returned no playlist data.');
     }
 
     final Object? decoded;
@@ -184,7 +197,8 @@ class YtDlpSpotifyPlaylistImporter {
       final title = _asString(entry['title']) ?? '';
       if (title.isEmpty) continue;
 
-      final artist = _asString(entry['artist']) ??
+      final artist =
+          _asString(entry['artist']) ??
           _asString(entry['uploader']) ??
           _asString(entry['channel']) ??
           '';
@@ -207,48 +221,91 @@ class YtDlpSpotifyPlaylistImporter {
 /// Resolves [spotifyTracks] to real YouTube videoIds by searching YouTube for
 /// each track's `{artist} - {title}` query.
 ///
-/// Runs sequentially so we don't hammer YouTube with parallel requests. A
-/// track that doesn't match on YouTube is skipped — the playlist keeps what it
-/// can find.
-Future<List<OnlineTrack>> matchSpotifyTracksToYouTube(
-  WidgetRef ref,
+/// Up to [concurrency] searches run in parallel while [onProgress] reports
+/// completed lookups; results keep the original track order. A track that
+/// doesn't match on YouTube is skipped — the playlist keeps what it can find.
+/// When *every* lookup failed with an error (missing search backend, no
+/// network, rate limit…), the first error is surfaced instead of an empty
+/// list so the UI can say why nothing was matched.
+///
+/// The returned [OnlineTrack] keeps the clean Spotify title and artist; only
+/// the video id, duration and artwork come from the YouTube hit. The first
+/// hit is often a lyric/slowed re-upload whose title and channel name make
+/// lyrics matching fail, while the Spotify pair is exactly what sources key on.
+Future<List<OnlineTrack>> matchSpotifyTracksToYouTubeWithSearch(
+  OnlineSearch search,
   List<SpotifyTrack> spotifyTracks, {
   int limit = maxImportedPlaylistEntries,
+  int concurrency = 4,
+  void Function(int done, int total)? onProgress,
 }) async {
-  final search = ref.read(onlineSearchProvider);
-  final matched = <OnlineTrack>[];
+  final total = spotifyTracks.length;
+  if (total == 0) {
+    onProgress?.call(0, 0);
+    return const <OnlineTrack>[];
+  }
 
-  for (final track in spotifyTracks) {
-    if (matched.length >= limit) break;
+  final workers = concurrency < 1
+      ? 1
+      : (concurrency > total ? total : concurrency);
+  final slots = List<OnlineTrack?>.filled(total, null);
+  var next = 0;
+  var done = 0;
+  var matchedCount = 0;
+  Object? firstError;
 
-    try {
-      final results = await search.search(track.searchQuery);
-      final best = results.firstWhere(
-        (r) => isYouTubeVideoId(r.videoId),
-        orElse: () => OnlineTrack(videoId: '', title: ''),
-      );
-      if (best.videoId.isEmpty) continue;
-
-      matched.add(
-        OnlineTrack(
-          videoId: best.videoId,
-          title: best.title.isNotEmpty ? best.title : track.title,
-          uploader: best.uploader.isNotEmpty ? best.uploader : track.artist,
-          duration: best.duration > Duration.zero
-              ? best.duration
-              : (track.durationMs != null
-                  ? Duration(milliseconds: track.durationMs!)
-                  : Duration.zero),
-          thumbnailUrl: bestYouTubeArtwork(best.videoId, best.thumbnailUrl),
-        ),
-      );
-    } catch (_) {
-      // One unmatched track must not stop the import.
-      continue;
+  Future<void> worker() async {
+    while (matchedCount < limit && next < total) {
+      final index = next++;
+      final track = spotifyTracks[index];
+      try {
+        final results = await search.search(track.searchQuery);
+        final best = results.firstWhere(
+          (r) => isYouTubeVideoId(r.videoId),
+          orElse: () => const OnlineTrack(videoId: '', title: ''),
+        );
+        if (best.videoId.isNotEmpty) {
+          final spotifyTitle = track.title.trim();
+          final spotifyArtist = track.artist.trim();
+          final hasArtist =
+              spotifyArtist.isNotEmpty && spotifyArtist != 'Unknown Artist';
+          slots[index] = OnlineTrack(
+            videoId: best.videoId,
+            title: spotifyTitle.isNotEmpty ? spotifyTitle : best.title,
+            uploader: hasArtist ? spotifyArtist : best.uploader,
+            duration: best.duration > Duration.zero
+                ? best.duration
+                : (track.durationMs != null
+                      ? Duration(milliseconds: track.durationMs!)
+                      : Duration.zero),
+            thumbnailUrl: bestYouTubeArtwork(best.videoId, best.thumbnailUrl),
+          );
+          matchedCount++;
+        }
+      } catch (error) {
+        // One unmatched track must not stop the import.
+        firstError ??= error;
+      } finally {
+        done++;
+        onProgress?.call(done, total);
+      }
     }
   }
 
-  return matched;
+  await Future.wait([for (var i = 0; i < workers; i++) worker()]);
+  if (done < total) onProgress?.call(total, total);
+
+  final matched = <OnlineTrack>[
+    for (final slot in slots) ?slot,
+  ];
+  final error = firstError;
+  if (matched.isEmpty && error != null) {
+    if (error is OnlineSearchException) {
+      throw OnlinePlaylistException(error.message, error);
+    }
+    throw OnlinePlaylistException('Could not search YouTube.', error);
+  }
+  return matched.length > limit ? matched.sublist(0, limit) : matched;
 }
 
 int _asInt(Object? value) {

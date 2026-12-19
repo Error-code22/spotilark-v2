@@ -317,7 +317,7 @@ void main() {
         ConnectCapabilities.all,
         contains(ConnectCapabilities.remoteLibrary),
       );
-      expect(ConnectCapabilities.all.length, 8);
+      expect(ConnectCapabilities.all.length, 9);
       expect(
         ConnectCapabilities.all,
         contains(ConnectCapabilities.playLocalTrack),

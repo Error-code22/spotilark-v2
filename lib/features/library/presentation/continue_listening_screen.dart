@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/ui/app_toast.dart';
 import '../../../core/utils/format.dart';
 import '../../playback/data/play_context.dart';
 import '../../playback/data/playback_providers.dart';
@@ -159,14 +160,7 @@ class ContinueListeningScreen extends ConsumerWidget {
   Future<void> _remove(BuildContext context, WidgetRef ref, Track track) async {
     await ref.read(libraryRepositoryProvider).clearResumePosition(track.id);
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('Removed from Continue listening'),
-        ),
-      );
+    showPillToast(context, 'Removed from Continue listening');
   }
 }
 

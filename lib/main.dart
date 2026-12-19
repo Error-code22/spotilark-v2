@@ -15,11 +15,13 @@ import 'core/db/app_database.dart';
 import 'core/db/database_provider.dart';
 import 'core/platform/single_instance.dart';
 import 'core/router/app_router.dart';
+import 'core/utils/error_logger.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
 import 'core/ui/app_toast.dart';
 import 'features/connect/data/connect_providers.dart';
 import 'features/connect/domain/connect_models.dart';
+import 'features/feedback/data/feedback_providers.dart';
 import 'features/library/data/library_providers.dart';
 import 'features/onboarding/data/onboarding_providers.dart';
 import 'features/player/presentation/player_shell.dart';
@@ -31,6 +33,8 @@ import 'features/streaming/stream_models.dart';
 import 'features/streaming/stream_resolver.dart';
 import 'features/streaming/yt_dlp_binary.dart';
 import 'features/streaming/yt_extractor_media_extractor.dart';
+import 'features/updater/data/update_models.dart';
+import 'features/updater/data/update_providers.dart';
 
 // Deferred import — only loaded on desktop where yt-dlp/QuickJS are used.
 // This keeps desktop-only code out of the Android compile path.
@@ -51,6 +55,12 @@ final _scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Bound Flutter's decoded-image cache. The shell default allows ~1000
+  // images / 100 MB; with cover art decoded at display size we can keep the
+  // UI snappy with a smaller cap so old screens' artwork is evicted sooner.
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 64 << 20; // 64 MB
+  PaintingBinding.instance.imageCache.maximumSize = 250;
 
   // Load environment variables. The bundled copy is assets/env.txt because
   // Android's asset packager silently drops dotfiles (".env") from the APK.
@@ -191,15 +201,23 @@ Future<void> main(List<String> args) async {
     onAutoPaused: () {},
   );
 
-  runApp(
-    ProviderScope(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
-        audioHandlerProvider.overrideWithValue(handler),
-      ],
-      child: const SpotilarkApp(),
-    ),
-  );
+  // Install the global error logger before runApp so uncaught exceptions,
+  // Flutter framework errors, and async zone errors all land in the local log
+  // file that users can attach to a bug report.
+  runZonedGuarded(() {
+    installErrorLogger(appData.path);
+    runApp(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          audioHandlerProvider.overrideWithValue(handler),
+        ],
+        child: const SpotilarkApp(),
+      ),
+    );
+  }, (Object error, StackTrace stack) {
+    logError(error, stack);
+  });
 }
 
 /// App root. Watches the router and the runtime theme mode.
@@ -220,19 +238,50 @@ class SpotilarkApp extends ConsumerWidget {
     // the saved speed/wallpaper/font scale are applied as soon as they read.
     ref.read(sleepTimerProvider);
     ref.read(playbackSpeedProvider.notifier).restore();
+    ref.read(nowPlayingCoverStyleProvider.notifier).restore();
     ref.read(fontScaleProvider.notifier).restore();
     ref.read(playerWallpaperProvider.notifier).restore();
     ref.read(onboardingSeenProvider.notifier).restore();
     ref.read(scanMinDurationProvider.notifier).restore();
+    // Bring the last-played song back into the paused mini-player (no auto-
+    // play); stale history/no history leaves the "Tap to play" placeholder.
+    ref.read(lastPlayedRestoreProvider.notifier).restore();
+    // Silent, throttled check for a newer GitHub release (scheduled after boot).
+    ref.watch(autoUpdateCheckProvider);
+    // Retry queued feedback reports in the background while the app is open.
+    ref.watch(autoFeedbackSyncProvider);
 
     // Show "Play on PC" progress on the PC itself: received -> fetching ->
     // playing/failed. The phone gets its own feedback over the protocol.
     ref.listen<ConnectHostNotice?>(connectHostNoticeProvider, (previous, next) {
       if (next == null) return;
-      ref.read(toastProvider.notifier).show(
-        next.message,
-        duration: next.isError ? const Duration(seconds: 5) : const Duration(seconds: 3),
-      );
+      ref
+          .read(toastProvider.notifier)
+          .show(
+            next.message,
+            duration: next.isError
+                ? const Duration(seconds: 5)
+                : const Duration(seconds: 3),
+          );
+    });
+
+    // Announce a newer release once per transition and deep-link to About.
+    ref.listen<UpdateState>(updateControllerProvider, (previous, next) {
+      if (next.phase != UpdatePhase.available) return;
+      if (previous?.phase == UpdatePhase.available &&
+          previous?.release?.displayVersion == next.release?.displayVersion) {
+        return;
+      }
+      final release = next.release;
+      if (release == null) return;
+      ref
+          .read(toastProvider.notifier)
+          .show(
+            'Spotilark ${release.displayVersion} is available',
+            duration: const Duration(seconds: 6),
+            actionLabel: 'View',
+            onAction: () => router.push('/settings/about'),
+          );
     });
 
     return MaterialApp.router(

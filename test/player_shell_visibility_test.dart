@@ -17,6 +17,8 @@ void main() {
         '/settings/theme',
         '/settings/connect',
         '/settings/connect/remote-library',
+        '/search',
+        '/search?q=test',
         '/identify',
         '/playlist/add',
         '/playlist/42/add',
@@ -38,8 +40,6 @@ void main() {
         '/playlist',
         '/playlist/42',
         '/playlist/42?entry=3',
-        '/search',
-        '/search?q=test',
         '/artist',
         '/album',
         '/folder',
@@ -68,22 +68,13 @@ void main() {
     final router = GoRouter(
       initialLocation: '/library',
       routes: [
-        GoRoute(
-          path: '/library',
-          builder: (_, _) => const _LocationLabel(),
-        ),
-        GoRoute(
-          path: '/settings',
-          builder: (_, _) => const _LocationLabel(),
-        ),
+        GoRoute(path: '/library', builder: (_, _) => const _LocationLabel()),
+        GoRoute(path: '/settings', builder: (_, _) => const _LocationLabel()),
         GoRoute(
           path: '/playlist/:id',
           builder: (_, _) => const _LocationLabel(),
           routes: [
-            GoRoute(
-              path: 'add',
-              builder: (_, _) => const _LocationLabel(),
-            ),
+            GoRoute(path: 'add', builder: (_, _) => const _LocationLabel()),
           ],
         ),
       ],

@@ -24,7 +24,6 @@ import 'package:spotilark/features/library/data/file_system_scanner.dart';
 import 'package:spotilark/features/library/data/library_ids.dart';
 import 'package:spotilark/features/library/data/library_providers.dart';
 import 'package:spotilark/features/library/data/library_repository.dart';
-import 'package:spotilark/features/library/data/library_scan_models.dart';
 import 'package:spotilark/features/library/data/library_scanner.dart';
 import 'package:spotilark/features/library/data/media_store_channel.dart';
 import 'package:spotilark/features/library/data/scan_roots.dart';
@@ -266,7 +265,7 @@ void main() {
       addTearDown(container.dispose);
       final source = container.read(albumArtSourceProvider);
       if (Platform.isAndroid) {
-        expect(source, isA<MediaStoreAlbumArtSource>());
+        expect(source, isA<FallbackAlbumArtSource>());
       } else {
         expect(source, isA<CachedAlbumArtSource>());
       }

@@ -2,6 +2,8 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/audio/media_item_track_id.dart';
+import '../../../../core/ui/app_toast.dart';
 import '../../../../core/utils/format.dart';
 import '../../../../core/widgets/playing_wave.dart';
 import '../../../library/data/library_providers.dart';
@@ -152,9 +154,8 @@ class QueuePanel extends ConsumerWidget {
                               : Text(
                                   '${index + 1}',
                                   style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: theme.colorScheme.onSurface.withValues(
-                                      alpha: 0.4,
-                                    ),
+                                    color: theme.colorScheme.onSurface
+                                        .withValues(alpha: 0.4),
                                   ),
                                 ),
                           title: Text(
@@ -261,7 +262,7 @@ class QueuePanel extends ConsumerWidget {
 
     final ids = <int>[];
     for (final item in queue) {
-      final id = int.tryParse(Uri.tryParse(item.id)?.pathSegments.last ?? '');
+      final id = trackIdFromMediaItem(item);
       if (id != null) ids.add(id);
     }
     if (ids.isEmpty) return;
@@ -271,14 +272,7 @@ class QueuePanel extends ConsumerWidget {
     if (newId == null) return;
     await playlists.addTracks(newId, ids);
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text('Saved “$name”'),
-        ),
-      );
+    showPillToast(context, 'Saved “$name”');
   }
 }
 
@@ -317,8 +311,9 @@ class _SaveQueueDialog extends StatefulWidget {
 }
 
 class _SaveQueueDialogState extends State<_SaveQueueDialog> {
-  late final _controller =
-      TextEditingController(text: 'Queue ${DateTime.now().month}/${DateTime.now().day}');
+  late final _controller = TextEditingController(
+    text: 'Queue ${DateTime.now().month}/${DateTime.now().day}',
+  );
 
   @override
   void dispose() {
@@ -342,8 +337,7 @@ class _SaveQueueDialogState extends State<_SaveQueueDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () =>
-              Navigator.of(context).pop(_controller.text.trim()),
+          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
           child: const Text('Save'),
         ),
       ],

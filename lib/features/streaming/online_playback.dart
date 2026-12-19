@@ -50,6 +50,7 @@ Future<MediaItem> onlineMediaItemFor(
   }
 
   final hintTitle = hint?.title ?? '';
+  final hintArtist = hint?.uploader ?? '';
   final title = extraction.title.isNotEmpty
       ? extraction.title
       : hintTitle.isNotEmpty
@@ -57,7 +58,7 @@ Future<MediaItem> onlineMediaItemFor(
       : normalized;
   final uploader = extraction.uploader.isNotEmpty
       ? extraction.uploader
-      : hint?.uploader ?? '';
+      : hintArtist;
   final duration = extraction.duration > Duration.zero
       ? extraction.duration
       : hint?.duration ?? Duration.zero;
@@ -76,6 +77,11 @@ Future<MediaItem> onlineMediaItemFor(
       'streamUrl': audio.url,
       if (audio.headers.isNotEmpty) 'streamHeaders': audio.headers,
       'artUrl': ?artUrl,
+      // The playlist/entry metadata (e.g. the clean Spotify title + artist
+      // kept by a Spotify import) is a better lyrics query than YouTube's
+      // video title and channel name.
+      if (hintTitle.trim().isNotEmpty) 'lyricsTitle': hintTitle.trim(),
+      if (hintArtist.trim().isNotEmpty) 'lyricsArtist': hintArtist.trim(),
       // The low-res still the extractor reported, used only if maxres 404s.
       if (reportedArt != null && reportedArt.isNotEmpty)
         'artFallbackUrl': reportedArt,

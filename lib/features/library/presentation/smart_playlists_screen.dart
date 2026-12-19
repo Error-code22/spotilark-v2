@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/app_database.dart';
+import '../../../core/ui/app_toast.dart';
 import '../data/library_providers.dart';
 import '../data/smart_playlist.dart';
 
@@ -120,12 +121,7 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.playlist == null ? 'New Playlist' : 'Edit Playlist'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.check),
-            onPressed: _save,
-          ),
-        ],
+        actions: [IconButton(icon: const Icon(Icons.check), onPressed: _save)],
       ),
       body: Column(
         children: [
@@ -230,9 +226,7 @@ class _SmartPlaylistEditorState extends ConsumerState<SmartPlaylistEditor> {
   Future<void> _save() async {
     final name = _nameController.text.trim();
     if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Give the playlist a name first')),
-      );
+      showPillToast(context, 'Give the playlist a name first');
       return;
     }
 

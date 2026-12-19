@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/ui/app_toast.dart';
 import '../../data/library_providers.dart';
 import '../../data/m3u_import.dart';
 import '../../data/playlist_import_providers.dart';
@@ -59,16 +60,14 @@ class _M3uImportSheetState extends ConsumerState<_M3uImportSheet> {
     if (_importingPath != null) return;
     setState(() => _importingPath = item.file.path);
 
-    final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     final tracks = ref.read(tracksProvider).value;
 
     if (tracks == null) {
       setState(() => _importingPath = null);
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Your library is still loading — try again shortly.'),
-        ),
+      showPillToast(
+        context,
+        'Your library is still loading — try again shortly.',
       );
       return;
     }
@@ -81,14 +80,11 @@ class _M3uImportSheetState extends ConsumerState<_M3uImportSheet> {
 
     if (result.entries.isEmpty) {
       setState(() => _importingPath = null);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            result.total == 0
-                ? 'That playlist file lists no tracks.'
-                : 'None of those tracks are in your library.',
-          ),
-        ),
+      showPillToast(
+        context,
+        result.total == 0
+            ? 'That playlist file lists no tracks.'
+            : 'None of those tracks are in your library.',
       );
       return;
     }
@@ -100,26 +96,20 @@ class _M3uImportSheetState extends ConsumerState<_M3uImportSheet> {
 
     if (id == null) {
       setState(() => _importingPath = null);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Could not save the imported playlist.')),
-      );
+      showPillToast(context, 'Could not save the imported playlist.');
       return;
     }
 
     final imported = result.entries.length;
     final missing = result.missing;
-    navigator.pop();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          missing == 0
-              ? 'Imported $imported '
-                    '${imported == 1 ? 'track' : 'tracks'}'
-              : 'Imported $imported of ${result.total} tracks — '
-                    '$missing not in your library',
-        ),
-      ),
+    showPillToast(
+      context,
+      missing == 0
+          ? 'Imported $imported ${imported == 1 ? 'track' : 'tracks'}'
+          : 'Imported $imported of ${result.total} tracks — '
+                '$missing not in your library',
     );
+    navigator.pop();
   }
 
   @override
@@ -196,7 +186,7 @@ class _M3uImportSheetState extends ConsumerState<_M3uImportSheet> {
             const SizedBox(height: 8),
             Text(
               'Copy a .m3u or .m3u8 file into a music folder, then scan again. '
-              'For Spotify or YouTube links, use Import playlist in Search.',
+              'For Spotify or YouTube links, use Import playlist.',
               style: weak,
             ),
           ],

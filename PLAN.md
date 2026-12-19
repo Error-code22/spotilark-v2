@@ -145,7 +145,7 @@ The library scanner is a seam (`LibraryScanner`), not a platform branch:
 | **App ID (permanent)** | **`com.spotilark.app`** — decided 2026-10-17. Old project used `com.spotilark.spotilark_app` (auto-generated junk), so this project takes the clean ID. Distinct from the old app ⇒ both install side-by-side on the phone. |
 | **Display name** | **Spotilark** |
 | Min Android | **API 24 (Android 7.0)** — this is Flutter 3.38's hard engine floor, not a choice |
-| Signing (v1) | **Debug keys** for now. Release keystore created at M9 - nothing is lost by deferring. **M9 (Session 24): the release signing config + arm64 `abiFilters` are in `android/app/build.gradle.kts`; the keystore itself is created by the user (docs/M9-release.md)** |
+| Signing (v1) | **Debug keys** for now. Release keystore created at M9 - nothing is lost by deferring. **M9 (Session 24): the release signing config + arm64 `abiFilters` are in `android/app/build.gradle.kts`; the keystore itself is created by the user (docs/M9-release.md). Superseded 2026-12-18 (Session 50): arm64 `abiFilters` was removed because Android's Gradle plugin rejects it together with `--split-per-abi`; release APKs are now built per-ABI with `flutter build apk --release --split-per-abi`** |
 
 > **Android 4.x is impossible with Flutter.** The 3.38 engine's minimum is API 24; older Flutters
 > bottom out at API 21. There is no `build.gradle` workaround — the engine binary has no code for
@@ -304,6 +304,16 @@ mandatory `Range`. Both directions, sequenced PC-host first. Not part of v1.
 Partly built: browse, the host `/media/` route, grants and Android playback are
 in; desktop playback, Save offline and the Android host role are not.
 
+**Live rooms** (added 2026-12-17) is the third Connect feature, designed in
+[`docs/M13-live-rooms.md`](docs/M13-live-rooms.md): open a room, share a
+6-character code, friends join and hear the same song in sync on any device.
+Control rides the existing Connect frames (LAN WebSocket or Supabase relay);
+audio is never relayed through Supabase - online tracks are resolved and
+streamed by each device itself, and a host's local files stream to same-Wi-Fi
+guests through the existing `/media/` endpoint with room-scoped grants. Not
+part of v1. **Planned, nothing built:** L1 LAN room core, L2 local files over
+LAN + polish, L3 relay rooms for friends anywhere.
+
 ### 4.3 v3 — "Extras"
 Audio editor · iOS · Web · waveform scrubber · M3U export · duplicate finder · **manual mood tags** (per-track mood/vibe/genre tags, filter tabs by mood, smart-playlist mood rules — manual tagging only; no auto audio analysis)
 
@@ -376,6 +386,7 @@ Each milestone is **demoable on your phone**. Watch them land one by one.
 | **M10** | Offline hardening | Post-v1: incremental scanning, queue/session restore, artwork cache and playback edge cases. **Not a v1 gate** - see §9. Start only after the signed v1 device pass; pull an item into M9 only if the device pass reproduces a real defect |
 | **M11** | Identify (recognize) | Tap "Identify" on the phone → the paired PC identifies the song → result card. **MVP shipped, on-device unverified** - `docs/M11-recognize-design.md`: protocol, recorder, history, host gating/limits, Android capture, phone client, flow and screen are done. "Play on PC" and "Open track" are deferred pending host APIs. Depends on Connect being live |
 | **M12** | Remote library | Browse and stream the PC's library on the phone over the LAN, no storage used. **Partly shipped** - `docs/M12-remote-library.md`: paged browse, `/media/` with `Range`, per-session token and Android playback done; desktop playback, Save offline and the Android host role open. Depends on Connect being live |
+| **M13** | Live rooms | Open a room, share a 6-character code, friends join and hear the same song in sync on any device. **Planned** - `docs/M13-live-rooms.md`: L1 LAN room core (online tracks), L2 local files over LAN via `/media/`, L3 relay rooms for friends anywhere (online tracks only; local files need the same Wi-Fi). Depends on Connect and M12 `/media/` |
 
 ---
 
@@ -419,6 +430,7 @@ the design source of truth; the old Spotilark is the feature-memory source of tr
 | 13 | **Mic permissions and OEM quirks** — `RECORD_AUDIO` denied/forever-denied, `VOICE_RECOGNITION` source missing on some devices | Request at the tap (never at startup); explicit "denied forever" → app-settings intent; fall back to `DEFAULT` source. M11 §5 |
 | 14 | **Speaker bleed** - recognizing a song while Spotilark itself is playing on the PC makes the mic hear our own output | Do **not** pause playback (recognizing our own output is pointless); show a hint, and if the match equals the host's now-playing track, say "That's already playing on your PC". M11 decision 8 |
 | 15 | **Remote playback depends on `Range`** - if the `/media/` endpoint answers `200` instead of `206`, seeking silently restarts from zero and only "works" until someone drags the scrubber. Desktop `just_audio_media_kit` streaming with `Range` is **unverified** | `Accept-Ranges` + `206` + `Content-Range` are mandatory, not nice-to-have; unit-test the range grammar (including `416`). Check the desktop engine on real hardware before claiming desktop client support - fallback is browse-and-save-only. M12 §5/§16 |
+| 16 | **Live rooms cannot relay audio** - Supabase Realtime is control-only and free-tier; remote guests on another network cannot stream the host's local files | Audio path: online tracks are resolved and streamed by each device itself; host local files go over `/media/` on the same Wi-Fi only. Relay guests get an honest banner ("Join the same Wi-Fi to hear this track.") and the host sees a hint. A real audio relay is future work. M13 §2 #6, §15 |
 
 ---
 
@@ -674,3 +686,117 @@ Status: implemented behind the "Play on PC" action on Android local tracks.
   nearest stable state and mid-way queue/lyrics/EQ panels reverse. This
   addresses (not yet proves unique) the phone "everything dead except the
   pill" freeze whose animations paused while backgrounded.
+
+---
+
+## 14. M13 - Live rooms (planned 2026-12-17)
+
+**Status: planned, nothing built.** Full design in
+[`docs/M13-live-rooms.md`](docs/M13-live-rooms.md).
+
+A **Live** destination: open a room, friends join with a 6-character code
+(LAN discovery tap, QR, or code entry) and listen to the host's playback in
+sync on any device.
+
+- **Room layer on Connect, no second server.** New capability `live-room`;
+  additive frames `roomJoin`, `roomWelcome`, `roomState`, `roomClosed` on the
+  existing v1 envelope (no protocol version bump). Host is the single source
+  of truth; guests receive state and cannot send `command`, `playTrack`,
+  `libraryPage` or other paired-peer frames.
+- **Clock + drift.** `roomState` carries `seq`, `serverTimeMs`, `playing`,
+  `positionMs`, `track`. Guests estimate clock offset from ping/pong and seek
+  when drift exceeds 750 ms (no seek-thrash: 1.5 s minimum between seeks).
+  Host pushes 1 s on LAN, 4 s on the relay plus immediate on change.
+- **Audio path.** Online (YouTube) track: every device resolves and streams
+  the same `videoId` itself. Host local file: LAN guests stream it from the
+  existing `/media/<grant>/<trackId>` endpoint (Range), with the media grant
+  scoped to the room's queue ids. Relay + local file: not streamable in v1 -
+  honest banner for the guest, hint for the host. Audio never goes through
+  Supabase.
+- **Transports.** LAN room: Connect host `:8787` + UDP discovery on `8788`
+  for the live list and code-to-address lookup; manual `code@ip:port`
+  fallback. Relay room (L3): `live_rooms` + `live_room_guests` tables, RPCs,
+  RLS, private Realtime topic `live:<roomId>`, cross-account join by code,
+  6 h expiry, 8-guest cap, join rate limit.
+- **UI.** `/live` pushed route (mobile Library header broadcast icon, desktop
+  sidebar `Live` item): empty state with the reel's copy ("No rooms are live
+  right now" / "Open a room for friends to listen with you, or enter a code
+  if someone invited you." / "+ Open your room"), join code field, host sheet
+  (code, QR, listeners, kick, rotate, end, Allow remote friends), guest room
+  view (now playing, listeners, Syncing chip, Leave) and a Live badge on the
+  mini pill.
+- **Slices.** L1 LAN core + online-track sync -> L2 local files over LAN +
+  polish -> L3 relay rooms -> L4 future (guest requests/public rooms/audio
+  relay).
+
+Related: risk #16 in §6b; §4.2 "Connected".
+
+---
+
+## 15. 1.1.0+2 feedback triage and ship fixes (2026-12-19)
+
+- **Feedback pipeline:** Settings → Feedback reports (bug/feature, title, details,
+  contact, up to 4 screenshots) store locally in Drift and upload insert-only to
+  Supabase `public.feedback_reports` + private `feedback-images` bucket. Optional
+  recent error logs (from `error_logger.dart`) attach to reports. Developer
+  triage statuses live in the row (`new` / `triaged` / ...); app clients cannot
+  select or update.
+- **Report resolutions (1.1.0+2 Android):**
+  1. Mobile YouTube slow start — search preload now warms audio + video from one
+     cached extraction; still respects the data-saving default (OFF on Android)
+     and skips downloaded videos.
+  2. "Buttons don't work" — four track-sheet actions are deliberate "coming
+     soon" placeholders; no 1.1.0 behavior change.
+  3. Missing covers — cover metadata eligibility/matching guards, invalid
+     `albumId <= 0` rejection across cache/source/query/backfill paths.
+  4. Empty folders — default scan duration floor 15 s hides short clips/voice
+     notes; changing the filter auto-rescans; folder queries return visible
+     tracks only.
+  5. Share a song — design deferred post-1.1.0 (`https://spotilark.app/track/<id>`,
+     `spotilark://track/<id>`, `/track/:videoId` route, Play Store fallback).
+  6. Long-audio seek stutter — online streams seek directly without pause/play
+     re-buffer; local playing files keep the pause→seek→play settle cycle.
+- **Long-audio "jumping" after a while:** `just_audio`'s `currentIndexStream`
+  re-emits the same index on every playback event (buffer progress, position
+  discontinuities). The handler treated each repeat as a track switch and re-ran
+  long-form resume, seeking the player back to the last checkpoint every few
+  seconds — only for audios ≥10 min, once a checkpoint existed (after ~30 s).
+  Fix: `distinctIndexChanges(...)` filters to real index changes before
+  announcing/resuming, and `shouldSeekToResume(...)` skips no-op seeks when the
+  player is already within 2 s of the checkpoint. Applies equally to online and
+  offline/downloaded long-form tracks (shared handler); tracks <10 min never
+  entered the resume path. Regression tests:
+  `test/long_form_resume_jump_test.dart` (3). Supabase report
+  `playing a long song/narration` (`fixed`) updated with both causes.
+- **Live rooms invite links:** canonical `spotilark://live?code=...` LAN/online
+  invite links with copy/Share, QR display (LAN + optional online) and Android
+  QR scanning. Router redirects `spotilark://live`, `spotilark://live/join`,
+  `spotilark://join` and legacy `/join` to `/live` preserving query; Android
+  manifest declares the custom scheme intent filter. Desktop/Windows keeps
+  manual entry + paste link/code.
+- **Navigation/search:** Live rooms moved into the main navigation popup (no
+  standalone Live header icon); local search results use a collapsible
+  "In your library (N)" header reset on query change; release notes updated.
+- **Playback first-note rule:** cover-art resolution for notification artwork
+  runs after `setQueueAndPlay` (attached to queued/current items via
+  `PlaybackHandler.attachQueueArtwork`), so path/file I/O can never delay the
+  first note or hang harnesses under fakeAsync.
+- **Windows installer:** Inno Setup automatically adds the inbound firewall
+  rule for TCP 8787 (Connect/live LAN); users do not configure Windows Firewall
+  manually. Installer version is `1.1.1`.
+- **1.1.1+3 update-compatibility pass:** `pubspec.yaml` bumped to `1.1.1+3`
+  (Android versionName 1.1.1, split versionCodes 1003/2003/4003; Windows
+  1.1.1+3). Patch bump lets already-installed 1.1.0 builds (Android buildNumber
+  2002) detect the release; `normalizeInstalledBuild` strips Flutter's split
+  ABI offset (`*1000` for armv7/arm64/x86_64) on Android so new split APKs are
+  up to date on their own tag and still detect later build bumps. Release must
+  be published (not draft) with tag `v1.1.1+3`, public repo, assets
+  `Spotilark-1.1.1-*.apk` + `Spotilark-1.1.1-setup.exe`.
+- **Release gate:** `flutter analyze --no-pub` clean except accepted deprecation
+  infos/warnings and the pre-existing `remote_offline_download_test.dart`
+  `engine` errors. Release artifacts must be rebuilt after these fixes; device
+  verification remains pending while the phone is disconnected.
+- **Hourly update checks (2026-12-19):** `UpdateController.throttleWindow` is
+  `1 h` in source. Shipped 1.1.1+3 still uses the compiled 24 h window, so the
+  change only takes effect in the next build. One check is a single
+  unauthenticated `GET /releases` (GitHub allows 60/hour per IP).

@@ -9,10 +9,53 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'cover_art_eligibility.dart';
+import 'cover_art_match.dart';
+
+/// Outcome of a catalog lookup — distinguishes a definitive miss from a
+/// transport failure so callers can cache misses and notice when offline.
+enum CoverArtLookupStatus { found, notFound, failed }
+
+/// Result of [CoverArtService.lookup].
+class CoverArtLookup {
+  const CoverArtLookup.found({required this.url, required this.source})
+    : status = CoverArtLookupStatus.found;
+
+  const CoverArtLookup.notFound()
+    : status = CoverArtLookupStatus.notFound,
+      url = null,
+      source = null;
+
+  const CoverArtLookup.failed()
+    : status = CoverArtLookupStatus.failed,
+      url = null,
+      source = null;
+
+  final CoverArtLookupStatus status;
+
+  /// Cover image URL when [status] is [CoverArtLookupStatus.found].
+  final String? url;
+
+  /// Catalog that supplied the hit ("MusicBrainz" / "iTunes").
+  final String? source;
+}
+
+/// Tracks whether any catalog actually answered during a lookup.
+class _Probe {
+  bool attempted = false;
+  bool answered = false;
+}
+
+class _CoverHit {
+  const _CoverHit(this.url, this.source);
+
+  final String url;
+  final String source;
+}
+
 /// Fetches album cover URLs from public catalogs.
 class CoverArtService {
-  CoverArtService({http.Client? client})
-      : _client = client ?? http.Client();
+  CoverArtService({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
 
@@ -21,27 +64,106 @@ class CoverArtService {
   static const _coverHeadTimeout = Duration(seconds: 5);
   static const _itunesSearchTimeout = Duration(seconds: 8);
 
+  /// Looks up a cover image URL for [album] and/or [title].
+  ///
+  /// Tries the album leg first (MusicBrainz Cover Art Archive, then iTunes).
+  /// When [title] is given and the album leg misses — or [album] is empty,
+  /// as for loose songs with no album tag — falls back to a song-level search
+  /// using the title. The returned [CoverArtLookupStatus] distinguishes a
+  /// definitive catalog miss from a transport failure.
+  ///
+  /// Never throws.
+  Future<CoverArtLookup> lookup({
+    String? album,
+    String? artist,
+    String? title,
+  }) async {
+    final probe = _Probe();
+    final rawAlbum = album ?? '';
+    final rawTitle = title ?? '';
+    final rawArtist = artist;
+    final cleanedArtist = rawArtist != null ? cleanTitle(rawArtist) : null;
+
+    // Voice notes/recordings and placeholder tags must never be looked up:
+    // title-only catalog hits would attach a random cover to them.
+    if (!isUsableCoverArtMetadata(
+      album: rawAlbum,
+      artist: rawArtist,
+      title: rawTitle,
+    )) {
+      return const CoverArtLookup.notFound();
+    }
+
+    if (rawAlbum.trim().isNotEmpty) {
+      final hit = await _searchLeg(
+        rawQuery: rawAlbum,
+        cleanedQuery: cleanTitle(rawAlbum),
+        rawArtist: rawArtist,
+        cleanedArtist: cleanedArtist,
+        probe: probe,
+      );
+      if (hit != null) {
+        return CoverArtLookup.found(url: hit.url, source: hit.source);
+      }
+    }
+
+    if (rawTitle.trim().isNotEmpty) {
+      final hit = await _searchLeg(
+        rawQuery: rawTitle,
+        cleanedQuery: cleanTitle(rawTitle),
+        rawArtist: rawArtist,
+        cleanedArtist: cleanedArtist,
+        probe: probe,
+      );
+      if (hit != null) {
+        return CoverArtLookup.found(url: hit.url, source: hit.source);
+      }
+    }
+
+    if (probe.attempted && !probe.answered) {
+      return const CoverArtLookup.failed();
+    }
+    return const CoverArtLookup.notFound();
+  }
+
+  Future<_CoverHit?> _searchLeg({
+    required String rawQuery,
+    required String cleanedQuery,
+    required String? rawArtist,
+    required String? cleanedArtist,
+    required _Probe probe,
+  }) async {
+    // Try MusicBrainz first.
+    final mbUrl = await _fetchFromMusicBrainz(
+      cleanedQuery,
+      cleanedArtist,
+      probe,
+    );
+    if (mbUrl != null) return _CoverHit(mbUrl, 'MusicBrainz');
+
+    // Fall back to iTunes.
+    final itunesUrl = await _fetchFromItunes(
+      cleanedQuery,
+      cleanedArtist,
+      probe,
+    );
+    if (itunesUrl != null) return _CoverHit(itunesUrl, 'iTunes');
+
+    // Try raw (uncleaned) as last resort for iTunes.
+    if (cleanedQuery != rawQuery ||
+        (cleanedArtist != null && cleanedArtist != rawArtist)) {
+      final rawUrl = await _fetchFromItunes(rawQuery, rawArtist, probe);
+      if (rawUrl != null) return _CoverHit(rawUrl, 'iTunes');
+    }
+    return null;
+  }
+
   /// Fetches a cover image URL for the given album and artist.
   ///
   /// Returns null when nothing is found. Never throws.
   Future<String?> fetchCoverUrl(String album, String? artist) async {
-    final cleanedAlbum = cleanTitle(album);
-    final cleanedArtist = artist != null ? cleanTitle(artist) : null;
-
-    // Try MusicBrainz first
-    final mbUrl = await _fetchFromMusicBrainz(cleanedAlbum, cleanedArtist);
-    if (mbUrl != null) return mbUrl;
-
-    // Fall back to iTunes
-    final itunesUrl = await _fetchFromItunes(cleanedAlbum, cleanedArtist);
-    if (itunesUrl != null) return itunesUrl;
-
-    // Try raw (uncleaned) as last resort for iTunes
-    if (cleanedAlbum != album || (cleanedArtist != null && cleanedArtist != artist)) {
-      return _fetchFromItunes(album, artist);
-    }
-
-    return null;
+    final result = await lookup(album: album, artist: artist);
+    return result.url;
   }
 
   /// Strips common noise from track/album/artist strings.
@@ -61,8 +183,20 @@ class CoverArtService {
     }
 
     // Remove standalone noise words in parentheses/brackets
-    s = s.replaceAll(RegExp(r'\((official|video|lyrics|audio|vevo|topic)\)', caseSensitive: false), '');
-    s = s.replaceAll(RegExp(r'\[(official|video|lyrics|audio|vevo|topic|sped up|slowed|nightcore)\]', caseSensitive: false), '');
+    s = s.replaceAll(
+      RegExp(
+        r'\((official|video|lyrics|audio|vevo|topic)\)',
+        caseSensitive: false,
+      ),
+      '',
+    );
+    s = s.replaceAll(
+      RegExp(
+        r'\[(official|video|lyrics|audio|vevo|topic|sped up|slowed|nightcore)\]',
+        caseSensitive: false,
+      ),
+      '',
+    );
 
     // Peel trailing " - <noise>" segments FIRST (before standalone noise)
     const trailingNoise = [
@@ -82,7 +216,10 @@ class CoverArtService {
     ];
 
     for (final noise in trailingNoise) {
-      final pattern = RegExp(r'\s*-\s*' + RegExp.escape(noise) + r'\s*$', caseSensitive: false);
+      final pattern = RegExp(
+        r'\s*-\s*' + RegExp.escape(noise) + r'\s*$',
+        caseSensitive: false,
+      );
       s = s.replaceAll(pattern, '');
     }
 
@@ -106,7 +243,10 @@ class CoverArtService {
 
     for (final noise in standaloneNoise) {
       // Match noise as whole word at end of string, possibly preceded by whitespace
-      final pattern = RegExp(r'\s+' + RegExp.escape(noise) + r'\s*$', caseSensitive: false);
+      final pattern = RegExp(
+        r'\s+' + RegExp.escape(noise) + r'\s*$',
+        caseSensitive: false,
+      );
       s = s.replaceAll(pattern, '');
     }
 
@@ -116,8 +256,12 @@ class CoverArtService {
     return s;
   }
 
-  Future<String?> _fetchFromMusicBrainz(String album, String? artist) async {
-    // Search for recordings matching the album title and artist
+  Future<String?> _fetchFromMusicBrainz(
+    String album,
+    String? artist,
+    _Probe probe,
+  ) async {
+    // Search for recordings matching the album/title and artist
     final queryParts = ['recording:"$album"'];
     if (artist != null && artist.isNotEmpty) {
       queryParts.add('artist:"$artist"');
@@ -129,6 +273,7 @@ class CoverArtService {
       'fmt': 'json',
     });
 
+    probe.attempted = true;
     http.Response searchResponse;
     try {
       searchResponse = await _client
@@ -154,9 +299,24 @@ class CoverArtService {
       }
     }
 
-    if (searchResponse.statusCode != 200) return null;
+    if (searchResponse.statusCode != 200) {
+      // A reachable catalog with a client error is a definitive miss; 5xx /
+      // 429 after the retry leaves `answered` false (treated as failed).
+      if (searchResponse.statusCode < 500 && searchResponse.statusCode != 429) {
+        probe.answered = true;
+      }
+      return null;
+    }
 
-    final searchData = jsonDecode(searchResponse.body) as Map<String, dynamic>;
+    final Map<String, dynamic> searchData;
+    try {
+      final decoded = jsonDecode(searchResponse.body);
+      if (decoded is! Map<String, dynamic>) return null;
+      searchData = decoded;
+    } catch (_) {
+      return null;
+    }
+    probe.answered = true;
     final recordings = searchData['recordings'] as List<dynamic>?;
 
     if (recordings == null || recordings.isEmpty) return null;
@@ -170,7 +330,8 @@ class CoverArtService {
         final releaseId = release['id'] as String?;
         if (releaseId == null) continue;
 
-        final coverUrl = 'https://coverartarchive.org/release/$releaseId/front-250';
+        final coverUrl =
+            'https://coverartarchive.org/release/$releaseId/front-250';
 
         // HEAD request to verify the cover exists
         try {
@@ -178,7 +339,8 @@ class CoverArtService {
               .head(Uri.parse(coverUrl), headers: {'User-Agent': userAgent})
               .timeout(_coverHeadTimeout);
 
-          if (headResponse.statusCode == 200 || headResponse.statusCode == 307) {
+          if (headResponse.statusCode == 200 ||
+              headResponse.statusCode == 307) {
             return coverUrl;
           }
         } on TimeoutException {
@@ -194,7 +356,11 @@ class CoverArtService {
     return null;
   }
 
-  Future<String?> _fetchFromItunes(String album, String? artist) async {
+  Future<String?> _fetchFromItunes(
+    String album,
+    String? artist,
+    _Probe probe,
+  ) async {
     try {
       final termParts = <String>[];
       if (artist != null && artist.isNotEmpty) termParts.add(artist);
@@ -208,11 +374,19 @@ class CoverArtService {
         'limit': '5',
       });
 
+      probe.attempted = true;
       final response = await _client
           .get(searchUrl, headers: {'User-Agent': userAgent})
           .timeout(_itunesSearchTimeout);
 
-      if (response.statusCode != 200) return null;
+      if (response.statusCode == 200) {
+        probe.answered = true;
+      } else {
+        if (response.statusCode < 500 && response.statusCode != 429) {
+          probe.answered = true;
+        }
+        return null;
+      }
 
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       final results = data['results'] as List<dynamic>?;
@@ -220,8 +394,12 @@ class CoverArtService {
       if (results == null || results.isEmpty) return null;
 
       for (final result in results) {
+        if (result is! Map) continue;
         final artworkUrl = result['artworkUrl100'] as String?;
         if (artworkUrl == null) continue;
+        if (!iTunesResultMatches(result, query: album, artist: artist)) {
+          continue;
+        }
 
         // Upgrade to 600x600
         final highResUrl = artworkUrl.replaceAll('100x100bb', '600x600bb');

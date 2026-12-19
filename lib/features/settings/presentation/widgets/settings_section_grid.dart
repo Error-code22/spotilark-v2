@@ -73,6 +73,13 @@ final List<SettingsSection> kSettingsSections = const [
     route: '/settings/downloads',
   ),
   SettingsSection(
+    id: 'tools',
+    icon: Icons.build_circle_outlined,
+    title: 'Tools',
+    subtitle: 'YouTube engine (yt-dlp)',
+    route: '/settings/ytdlp',
+  ),
+  SettingsSection(
     id: 'connect',
     icon: Icons.laptop_chromebook_outlined,
     title: 'Connect',
@@ -85,6 +92,13 @@ final List<SettingsSection> kSettingsSections = const [
     title: 'Lyrics',
     subtitle: 'AI sync & Groq key',
     route: '/settings/lyrics',
+  ),
+  SettingsSection(
+    id: 'feedback',
+    icon: Icons.feedback_outlined,
+    title: 'Feedback',
+    subtitle: 'Report bugs, request features',
+    route: '/settings/feedback',
   ),
   SettingsSection(
     id: 'about',

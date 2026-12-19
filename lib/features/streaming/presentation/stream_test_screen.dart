@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../stream_models.dart';
 import '../streaming_providers.dart';
+import '../../../core/ui/app_toast.dart';
 import '../../../core/utils/format.dart';
 
 class StreamTestScreen extends ConsumerStatefulWidget {
@@ -331,9 +332,7 @@ class _StreamBlock extends StatelessWidget {
                 onPressed: () async {
                   await Clipboard.setData(ClipboardData(text: stream!.url));
                   if (!context.mounted) return;
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text('$label URL copied')));
+                  showPillToast(context, '$label URL copied');
                 },
               ),
             ],

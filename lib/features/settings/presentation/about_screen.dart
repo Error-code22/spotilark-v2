@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../updater/presentation/update_section.dart';
 import '../data/settings_providers.dart';
 import '../data/changelog.dart';
 
@@ -90,6 +91,8 @@ class AboutScreen extends ConsumerWidget {
             value: info?.packageName ?? '—',
           ),
           const Divider(height: 32),
+          const UpdateSection(),
+          const Divider(height: 32),
           _WhatsNewSection(),
           const Divider(height: 32),
           Text(
@@ -165,6 +168,14 @@ class AboutScreen extends ConsumerWidget {
             ),
             const Divider(height: 32),
           ],
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.feedback_outlined, color: accent),
+            title: const Text('Send feedback'),
+            subtitle: const Text('Report a bug or request a feature'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/feedback'),
+          ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: Icon(Icons.description_outlined, color: accent),

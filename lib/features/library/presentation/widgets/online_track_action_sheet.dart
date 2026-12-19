@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/ui/app_toast.dart';
 import '../../../../core/utils/format.dart';
 import '../../../connect/data/connect_providers.dart';
 import '../../../downloads/data/download_models.dart';
@@ -12,6 +13,8 @@ import '../../../downloads/presentation/download_opt_in_dialog.dart';
 import '../../../streaming/online_search.dart';
 import '../../../streaming/stream_models.dart';
 import '../../data/library_providers.dart';
+import '../../data/online_favorites.dart';
+import 'online_action_widgets.dart';
 import 'playlist_picker.dart';
 import '../../../video/presentation/video_player_screen.dart';
 
@@ -94,6 +97,10 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
     final activeJob = downloads.jobFor(videoId);
     final canDownload = ref.watch(downloadsSupportedProvider);
     final canDownloadVideo = ref.watch(videoDownloadsSupportedProvider);
+    final isFavorite = containsOnlineFavorite(
+      ref.watch(onlineFavoritesProvider),
+      videoId,
+    );
     // Capture the notifier before closing: the sheet's ref dies with the sheet.
     final downloadManager = ref.read(activeDownloadManagerProvider);
     final subtitle = [
@@ -151,9 +158,9 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
       final quality = await showDialog<DownloadQuality>(
         context: hostContext,
         builder: (dialogContext) => AlertDialog(
-          title: Text(kind == DownloadMediaKind.video
-              ? 'Video quality'
-              : 'Audio quality'),
+          title: Text(
+            kind == DownloadMediaKind.video ? 'Video quality' : 'Audio quality',
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: DownloadQuality.values.map((q) {
@@ -186,7 +193,7 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ListTile(
-              leading: _Thumbnail(url: thumbnailUrl, accent: accent),
+              leading: OnlineActionThumbnail(url: thumbnailUrl, accent: accent),
               title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
               subtitle: subtitle.isEmpty
                   ? null
@@ -197,7 +204,7 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
                     ),
             ),
             const Divider(height: 1),
-            _Action(
+            OnlineActionTile(
               icon: Icons.play_arrow,
               label: 'Play audio',
               onTap: () async {
@@ -216,7 +223,25 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
                 }
               },
             ),
-            _Action(
+            OnlineActionTile(
+              icon: isFavorite ? Icons.favorite : Icons.favorite_border,
+              label: isFavorite ? 'Remove from Liked' : 'Add to Liked',
+              onTap: () {
+                ref
+                    .read(onlineFavoritesProvider.notifier)
+                    .setFavorite(_track, favorite: !isFavorite);
+                close();
+                if (hostContext.mounted) {
+                  _snack(
+                    hostContext,
+                    isFavorite
+                        ? 'Removed from Liked songs'
+                        : 'Added to Liked songs',
+                  );
+                }
+              },
+            ),
+            OnlineActionTile(
               icon: Icons.playlist_add,
               label: 'Add to playlist',
               onTap: () {
@@ -232,7 +257,7 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
             // Discovery without a recommendation engine: just search the
             // uploader's name, exactly as a person would.
             if (uploader.isNotEmpty)
-              _Action(
+              OnlineActionTile(
                 icon: Icons.person_search,
                 label: 'More from $uploader',
                 onTap: () {
@@ -245,7 +270,7 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
             // Offline copy. Desktop offers audio and combined video; mobile
             // stays audio-only (NewPipe yields an audio stream).
             if (activeJob != null)
-              _Action(
+              OnlineActionTile(
                 icon: Icons.close,
                 label: activeJob.stage == DownloadStage.running
                     ? 'Cancel download '
@@ -257,9 +282,8 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
                 },
               )
             else ...[
-              if (canDownload &&
-                  downloaded?.kind != DownloadMediaKind.audio)
-                _Action(
+              if (canDownload && downloaded?.kind != DownloadMediaKind.audio)
+                OnlineActionTile(
                   icon: Icons.download_outlined,
                   label: canDownloadVideo
                       ? 'Download audio'
@@ -268,15 +292,15 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
                 ),
               if (canDownload && canDownloadVideo)
                 if (downloaded?.kind != DownloadMediaKind.video)
-                  _Action(
+                  OnlineActionTile(
                     icon: Icons.videocam_outlined,
                     label: 'Download video',
-                    onTap: () => pickQualityThenDownload(
-                        DownloadMediaKind.video),
+                    onTap: () =>
+                        pickQualityThenDownload(DownloadMediaKind.video),
                   ),
             ],
             if (downloaded != null)
-              _Action(
+              OnlineActionTile(
                 icon: Icons.delete_outline,
                 label: 'Delete download',
                 destructive: true,
@@ -288,7 +312,7 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
                   }
                 },
               ),
-            _Action(
+            OnlineActionTile(
               icon: Icons.link,
               label: 'Copy link',
               onTap: () async {
@@ -302,7 +326,7 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
               },
             ),
             const Divider(height: 1),
-            _Action(
+            OnlineActionTile(
               icon: Icons.videocam,
               label: 'Play video',
               onTap: () {
@@ -318,7 +342,7 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
               },
             ),
             if (canPlayOnPc)
-              _Action(
+              OnlineActionTile(
                 icon: Icons.computer,
                 label: 'Play on ${connect.hostName ?? 'PC'}',
                 onTap: () {
@@ -344,7 +368,7 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
               ),
             if (playlistId != null && playlistEntryId != null) ...[
               const Divider(height: 1),
-              _Action(
+              OnlineActionTile(
                 icon: Icons.remove_circle_outline,
                 label: 'Remove from playlist',
                 destructive: true,
@@ -367,68 +391,6 @@ class _OnlineTrackActionSheet extends ConsumerWidget {
   }
 }
 
-class _Thumbnail extends StatelessWidget {
-  const _Thumbnail({required this.url, required this.accent});
-
-  final String? url;
-  final Color accent;
-
-  @override
-  Widget build(BuildContext context) {
-    final fallback = Container(
-      width: 48,
-      height: 48,
-      color: accent.withValues(alpha: 0.15),
-      child: Icon(Icons.music_video_outlined, color: accent, size: 22),
-    );
-    final source = url;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: source == null || source.isEmpty
-          ? fallback
-          : Image.network(
-              source,
-              width: 48,
-              height: 48,
-              fit: BoxFit.cover,
-              loadingBuilder: (_, child, progress) =>
-                  progress == null ? child : fallback,
-              errorBuilder: (_, _, _) => fallback,
-            ),
-    );
-  }
-}
-
-class _Action extends StatelessWidget {
-  const _Action({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.destructive = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool destructive;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = destructive
-        ? Theme.of(context).colorScheme.error
-        : Theme.of(context).colorScheme.onSurface;
-    return ListTile(
-      leading: Icon(icon, color: color),
-      title: Text(label, style: TextStyle(color: color)),
-      onTap: onTap,
-    );
-  }
-}
-
 void _snack(BuildContext context, String text) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(behavior: SnackBarBehavior.floating, content: Text(text)),
-    );
+  showPillToast(context, text);
 }

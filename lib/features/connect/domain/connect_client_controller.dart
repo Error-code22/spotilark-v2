@@ -2041,6 +2041,8 @@ class ConnectClientController extends Notifier<ConnectClientState> {
   void _disposeSync() {
     _cancelApprovalPolling();
     _cancelHandshakeTimer();
+    _handoffTimer?.cancel();
+    _handoffTimer = null;
     unawaited(_accountSubscription?.cancel());
     _accountSubscription = null;
     unawaited(_messageSubscription?.cancel());

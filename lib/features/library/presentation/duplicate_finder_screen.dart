@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../core/db/app_database.dart' show Track;
 import '../../../core/theme/app_theme.dart';
+import '../../../core/ui/app_toast.dart';
 import '../../../core/utils/format.dart';
 import '../data/duplicate_finder.dart';
 import '../data/duplicate_providers.dart';
@@ -112,7 +113,6 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
     }
     if (toHide.isEmpty) return;
 
-    final messenger = ScaffoldMessenger.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -138,14 +138,11 @@ class _DuplicateFinderScreenState extends ConsumerState<DuplicateFinderScreen> {
 
     await ref.read(libraryRepositoryProvider).setTracksHidden(toHide);
     _chosen.clear();
-    messenger.showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        content: Text(
-          'Removed $files ${files == 1 ? 'copy' : 'copies'} · files are still '
-          'on disk',
-        ),
-      ),
+    if (!mounted) return;
+    showPillToast(
+      context,
+      'Removed $files ${files == 1 ? 'copy' : 'copies'} · files are still '
+      'on disk',
     );
   }
 }

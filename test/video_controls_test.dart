@@ -31,6 +31,7 @@ VideoControlsOverlay _overlay({
   onPrevious: () => log.add('prev'),
   onNext: () => log.add('next'),
   onRateCycle: () => log.add('rate'),
+  onPlayAsAudio: () => log.add('audio'),
   onRotate: () => log.add('rotate'),
   onMore: () => log.add('more'),
   onLock: () => log.add('lock'),
@@ -70,11 +71,27 @@ void main() {
       (i) => i.onPressed != null,
     );
 
+    // Exactly one lock control when unlocked: the bottom row action.
+    expect(find.byKey(const ValueKey('video-lock')), findsOneWidget);
+    expect(find.byKey(const ValueKey('video-lock-bottom')), findsNothing);
+    expect(find.byIcon(Icons.lock_outline), findsNothing);
+
     await tester.tap(find.byKey(const ValueKey('video-back')));
     await tester.tap(find.byKey(const ValueKey('video-play')));
     await tester.tap(find.byKey(const ValueKey('video-speed')));
     await tester.tap(find.byKey(const ValueKey('video-lock')));
     expect(log, ['back', 'playPause', 'rate', 'lock']);
+  });
+
+  testWidgets('audio action routes to onPlayAsAudio, not the rate cycle', (
+    tester,
+  ) async {
+    final log = <String>[];
+    await _pump(tester, _overlay(log: log));
+
+    await tester.tap(find.byKey(const ValueKey('video-headphones')));
+    expect(log, ['audio']);
+    expect(log, isNot(contains('rate')));
   });
 
   testWidgets('paused shows the play icon; fractional speed renders verbatim', (
@@ -123,6 +140,7 @@ void main() {
 
     expect(find.byKey(const ValueKey('video-unlock')), findsOneWidget);
     expect(find.text('Unlock'), findsOneWidget);
+    expect(find.byKey(const ValueKey('video-lock')), findsNothing);
     // Lark's locked state: nothing else (no head, no transport, no pgs).
     expect(find.byKey(const ValueKey('video-play')), findsNothing);
     expect(find.byKey(const ValueKey('video-back')), findsNothing);

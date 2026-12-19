@@ -11,6 +11,7 @@ import '../../../core/db/app_database.dart';
 import '../../../core/db/library_sort.dart';
 import '../../../core/platform/system_providers.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/ui/app_toast.dart';
 import '../../playback/data/play_context.dart';
 import '../../playback/data/playback_providers.dart';
 import '../../streaming/online_playback.dart';
@@ -555,11 +556,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(behavior: SnackBarBehavior.floating, content: Text(message)),
-      );
+    showPillToast(context, message);
   }
 
   /// Keep the optimistic order only while it still describes the same set of
@@ -618,10 +615,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
 
     final result = await showDialog<_ExportM3uResult>(
       context: context,
-      builder: (dialogContext) => _ExportM3uDialog(
-        defaultDir: defaultDir,
-        playlistName: playlist.name,
-      ),
+      builder: (dialogContext) =>
+          _ExportM3uDialog(defaultDir: defaultDir, playlistName: playlist.name),
     );
     if (result == null || result.folder.isEmpty) return;
 
@@ -1048,7 +1043,10 @@ class _ExportM3uResult {
 /// widget and are disposed when the dialog unmounts — never after the
 /// `showDialog` future resolves, which crashes on the exit animation.
 class _ExportM3uDialog extends StatefulWidget {
-  const _ExportM3uDialog({required this.defaultDir, required this.playlistName});
+  const _ExportM3uDialog({
+    required this.defaultDir,
+    required this.playlistName,
+  });
 
   final String defaultDir;
   final String playlistName;
@@ -1058,8 +1056,9 @@ class _ExportM3uDialog extends StatefulWidget {
 }
 
 class _ExportM3uDialogState extends State<_ExportM3uDialog> {
-  late final _nameController =
-      TextEditingController(text: '${widget.playlistName}.m3u8');
+  late final _nameController = TextEditingController(
+    text: '${widget.playlistName}.m3u8',
+  );
   late final _folderController = TextEditingController(text: widget.defaultDir);
 
   @override
@@ -1069,10 +1068,12 @@ class _ExportM3uDialogState extends State<_ExportM3uDialog> {
     super.dispose();
   }
 
-  void _submit() => Navigator.of(context).pop(_ExportM3uResult(
-        _folderController.text.trim(),
-        _nameController.text.trim(),
-      ));
+  void _submit() => Navigator.of(context).pop(
+    _ExportM3uResult(
+      _folderController.text.trim(),
+      _nameController.text.trim(),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {

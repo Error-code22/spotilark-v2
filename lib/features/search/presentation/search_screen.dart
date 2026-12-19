@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +12,8 @@ import '../../../core/widgets/text_input_dialog.dart';
 import '../../library/data/library_providers.dart';
 import '../../library/presentation/tabs/songs_tab.dart';
 import '../../library/presentation/widgets/online_track_action_sheet.dart';
+import '../../library/presentation/widgets/playlist_file_import.dart';
+import '../../library/presentation/widgets/playlist_import.dart';
 import '../../library/presentation/widgets/song_tile.dart';
 import '../../library/presentation/widgets/track_action_sheet.dart';
 import '../../downloads/data/download_providers.dart';
@@ -20,17 +21,15 @@ import '../../playback/data/play_context.dart';
 import '../../playback/data/playback_providers.dart';
 import '../../streaming/media_availability.dart';
 import '../../streaming/online_playback.dart';
-import '../../streaming/online_playlist.dart';
 import '../../streaming/online_search.dart';
 import '../../streaming/search_prefetch.dart';
-import '../../streaming/spotify_playlist.dart';
-import '../../streaming/spotify_url_importer.dart';
 import '../../streaming/stream_models.dart';
 import '../../video/presentation/video_player_screen.dart';
 import 'package:spotilark/features/library/presentation/widgets/cover_art_widget.dart';
 import '../../streaming/streaming_providers.dart';
 import '../data/song_search.dart';
 import '../data/search_history_provider.dart';
+import 'widgets/search_section_header.dart';
 import '../../identify/data/identify_flow.dart';
 import '../../identify/data/identify_providers.dart';
 import '../../identify/domain/recognizer.dart';
@@ -44,7 +43,7 @@ import '../../connect/data/connect_providers.dart';
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key, this.initialQuery = ''});
 
-  /// Pre-fills the field and searches at once, for "More from <artist>" links.
+  /// Pre-fills the field and searches at once, for `"More from <artist>"` links.
   final String initialQuery;
 
   @override
@@ -74,6 +73,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   /// finished match from an earlier visit would otherwise stay pinned above
   /// the results forever. Starting the mic here — and only here — shows it.
   bool _showIdentify = false;
+
+  /// Whether the local "In your library" result list is collapsed so the
+  /// YouTube section can move up. Reset whenever the query changes.
+  bool _libraryCollapsed = false;
 
   @override
   void initState() {
@@ -111,6 +114,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     _searchGeneration++;
     setState(() {
       _query = value;
+      _libraryCollapsed = false;
       if (query.length < 2) {
         _onlineQuery = '';
         _online = const AsyncData(<OnlineTrack>[]);
@@ -144,9 +148,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         ref.read(onlineStatusProvider.notifier).markAvailable();
       });
 
-      // Warm the first result if pre-fetch is enabled.
+      // Warm the first result if pre-fetch is enabled (audio + video).
       if (results.isNotEmpty) {
         warmSearchResultInBackground(ref, results.first.videoId);
+        warmVideoSearchResultInBackground(ref, results.first.videoId);
       }
     } catch (error, stack) {
       if (!mounted || generation != _searchGeneration) return;
@@ -224,85 +229,47 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   Future<void> _openPlaylistImport() async {
     if (_importing) return;
-
-    final raw = await showTextInputDialog(
+    final link = await showModalBottomSheet<bool>(
       context: context,
-      title: 'Import playlist',
-      decoration: const InputDecoration(
-        hintText:
-            'https://open.spotify.com/playlist/â€¦ or youtube.com/playlist?list=â€¦',
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text(
+                'Import playlist',
+                style: Theme.of(sheetContext).textTheme.titleMedium,
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.link),
+              title: const Text('Paste playlist link'),
+              subtitle: const Text('Spotify or YouTube playlist'),
+              onTap: () => Navigator.of(sheetContext).pop(true),
+            ),
+            ListTile(
+              leading: const Icon(Icons.upload_file_outlined),
+              title: const Text('Import CSV or JSON'),
+              subtitle: const Text('Exportify export, including Liked Songs'),
+              onTap: () => Navigator.of(sheetContext).pop(false),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
       ),
-      confirmLabel: 'Import',
-      keyboardType: TextInputType.url,
     );
-
-    if (raw == null || raw.isEmpty) return;
-
-    final spotifyUrl = normalizeSpotifyPlaylistUrl(raw);
-    final youtubeUrl = normalizeYouTubePlaylistUrl(raw);
-    if (spotifyUrl == null && youtubeUrl == null) {
-      _showMessage(
-        'That does not look like a Spotify or YouTube playlist link.',
-      );
-      return;
+    if (link == null || !mounted) return;
+    void onBusy(bool busy) {
+      if (mounted) setState(() => _importing = busy);
     }
 
-    setState(() => _importing = true);
-    try {
-      OnlinePlaylist playlist;
-      String? spotifyThumbnailUrl;
-      if (spotifyUrl != null) {
-        // Extract Spotify tracks and match each to YouTube for playback.
-        // Desktop uses yt-dlp; mobile scrapes the public playlist page.
-        List<SpotifyTrack> spotifyTracks;
-        String playlistTitle = 'Spotify playlist';
-        if (_isDesktop) {
-          final importer = ref.read(spotifyPlaylistImporterProvider);
-          spotifyTracks = await importer.importTracks(spotifyUrl);
-          // yt-dlp returns the playlist title in the JSON; we could parse it
-          // but for now keep the fallback since the desktop path doesn't
-          // expose it through the importer interface.
-        } else {
-          final imported = await importSpotifyPlaylistFromUrl(spotifyUrl);
-          spotifyTracks = imported.tracks;
-          spotifyThumbnailUrl = imported.thumbnailUrl;
-          if (imported.title.trim().isNotEmpty) {
-            playlistTitle = imported.title.trim();
-          }
-        }
-        final onlineTracks = await matchSpotifyTracksToYouTube(
-          ref,
-          spotifyTracks,
-        );
-        playlist = OnlinePlaylist(
-          title: playlistTitle,
-          sourceUrl: spotifyUrl,
-          tracks: onlineTracks,
-          thumbnailUrl: spotifyThumbnailUrl,
-        );
-      } else {
-        final importer = ref.read(onlinePlaylistImporterProvider);
-        playlist = await importer.import(youtubeUrl!);
-      }
-      final id = await ref
-          .read(playlistControllerProvider)
-          .importOnlinePlaylist(playlist);
-      if (!mounted) return;
-      if (id == null) {
-        _showMessage('Could not save the imported playlist.');
-        return;
-      }
-      _showMessage(
-        'Imported ${playlist.tracks.length} '
-        '${playlist.tracks.length == 1 ? 'track' : 'tracks'}',
-      );
-      context.pushNamed('playlist', pathParameters: {'id': '$id'});
-    } on OnlinePlaylistException catch (error) {
-      _showMessage(error.message);
-    } catch (_) {
-      _showMessage('Could not import that playlist. Check your connection.');
-    } finally {
-      if (mounted) setState(() => _importing = false);
+    if (link) {
+      await importPlaylistLinkPrompt(context, onBusyChanged: onBusy);
+    } else {
+      await importPlaylistFilePrompt(context, onBusyChanged: onBusy);
     }
   }
 
@@ -310,9 +277,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     if (!mounted) return;
     showPillToast(context, message);
   }
-
-  bool get _isDesktop =>
-      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   @override
   Widget build(BuildContext context) {
@@ -468,18 +432,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         if (hasLocal) ...[
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Text(
-                'In your library',
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: Theme.of(
-                    context,
-                  ).extension<SpotilarkPalette>()?.contentWeak,
-                ),
+              padding: const EdgeInsets.fromLTRB(12, 12, 16, 4),
+              child: SearchSectionHeader(
+                title: 'In your library',
+                count: localResults.length,
+                collapsed: _libraryCollapsed,
+                onToggle: () =>
+                    setState(() => _libraryCollapsed = !_libraryCollapsed),
               ),
             ),
           ),
-          SliverList.builder(
+          if (!_libraryCollapsed)
+            SliverList.builder(
             itemCount: localResults.length,
             itemBuilder: (context, index) {
               final track = localResults[index];

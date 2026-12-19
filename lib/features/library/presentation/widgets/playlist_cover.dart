@@ -7,6 +7,10 @@ import '../../../../core/theme/app_theme.dart';
 import '../../data/art_cache.dart';
 import '../../data/remote_image_cache.dart';
 
+/// Physical pixel extent to decode playlist covers at for a logical dp box.
+int _decodeExtent(double logical, double devicePixelRatio) =>
+    (logical * devicePixelRatio).round().clamp(16, 2048);
+
 /// Playlist artwork: the user's chosen cover when present, otherwise the
 /// first song's cover (remote thumbnail or local album art), falling back to
 /// Lark's neutral queue-music tile. Keeping the fallback in one widget
@@ -39,6 +43,7 @@ class PlaylistCover extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = Theme.of(context).extension<SpotilarkPalette>();
     final accent = palette?.accent ?? SpotilarkPalette.defaultAccent;
+    final decode = _decodeExtent(size, MediaQuery.devicePixelRatioOf(context));
 
     final fallback = Container(
       width: size,
@@ -65,6 +70,7 @@ class PlaylistCover extends ConsumerWidget {
             width: size,
             height: size,
             fit: BoxFit.cover,
+            cacheWidth: decode,
             errorBuilder: (_, _, _) => _fallbackOrPlaceholder(
               context, ref, fallback,
             ),
@@ -94,6 +100,10 @@ class PlaylistCover extends ConsumerWidget {
     if (fallbackAlbumId != null && fallbackAlbumId! > 0) {
       final art = ref.watch(albumArtProvider(fallbackAlbumId!)).value;
       if (art != null) {
+        final decode = _decodeExtent(
+          size,
+          MediaQuery.devicePixelRatioOf(context),
+        );
         return ClipRRect(
           borderRadius: BorderRadius.circular(borderRadius),
           child: Image.memory(
@@ -101,6 +111,7 @@ class PlaylistCover extends ConsumerWidget {
             width: size,
             height: size,
             fit: BoxFit.cover,
+            cacheWidth: decode,
             errorBuilder: (_, _, _) => fallback,
           ),
         );
@@ -132,6 +143,10 @@ class _RemotePlaylistArt extends ConsumerWidget {
         if (localPath == null) return fallback;
         final file = File(localPath);
         if (!file.existsSync()) return fallback;
+        final decode = _decodeExtent(
+          size,
+          MediaQuery.devicePixelRatioOf(context),
+        );
         return ClipRRect(
           borderRadius: BorderRadius.circular(size / 2),
           child: Image.file(
@@ -139,6 +154,7 @@ class _RemotePlaylistArt extends ConsumerWidget {
             width: size,
             height: size,
             fit: BoxFit.cover,
+            cacheWidth: decode,
             errorBuilder: (_, _, _) => fallback,
           ),
         );

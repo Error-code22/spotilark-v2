@@ -35,6 +35,9 @@
          chain fails silently in the APK while working in `flutter run`. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- In-app updater: lets Android open the package installer for the
+         downloaded release APK. The user confirms the install in system UI. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- ── Connect QR pairing (LAN only) ───────────────────────────────────
          mobile_scanner requests CAMERA at runtime when the scanner opens.
@@ -76,6 +79,13 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- Live room invite links: spotilark://live?code=... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="spotilark" android:host="live" />
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
@@ -122,6 +132,18 @@
             android:exported="false"
             android:foregroundServiceType="dataSync"
             tools:ignore="Instantiatable" />
+
+        <!-- In-app updater: expose the downloaded APK in cacheDir/updates/ to
+             the system package installer via a content:// URI. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_file_paths" />
+        </provider>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

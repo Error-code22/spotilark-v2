@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/lark_tokens.dart';
 import '../../../core/db/app_database.dart';
 import '../../../core/platform/desktop_layout.dart';
+import '../../../core/ui/app_toast.dart';
 import '../../onboarding/data/onboarding_providers.dart';
 import '../../onboarding/presentation/onboarding_overlay.dart';
 import '../../player/presentation/player_shell.dart';
@@ -20,7 +21,7 @@ import 'tabs/playlists_tab.dart';
 import 'tabs/songs_tab.dart';
 import 'tabs/videos_tab.dart';
 import 'widgets/desktop_sidebar.dart';
-import 'widgets/playlist_dialogs.dart';
+import 'widgets/playlist_import.dart';
 
 /// The six-tab host (Lark's `MainFragment` + `MainHeadView`).
 ///
@@ -77,16 +78,14 @@ class _MainScreenState extends ConsumerState<MainScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Present playback skip notices as a snackbar from this always-mounted
-    // host. MainScreen stays alive when playlist detail is pushed, so the
-    // snackbar shows over the current route. Each notice is dismissed
-    // synchronously by id, so showing the same notice twice cannot happen.
+    // Present playback skip notices as a top pill toast from this
+    // always-mounted host. MainScreen stays alive when playlist detail is
+    // pushed, so the toast shows over the current route. Each notice is
+    // dismissed synchronously by id, so showing the same notice twice cannot
+    // happen.
     ref.listen<PlaybackNotice?>(playbackNoticeProvider, (previous, next) {
       if (next == null) return;
-      final messenger = ScaffoldMessenger.of(context);
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(next.message)));
+      ref.read(toastProvider.notifier).show(next.message);
       ref.read(playbackNoticeProvider.notifier).dismiss(next.id);
     });
 
@@ -121,7 +120,14 @@ class _MainScreenState extends ConsumerState<MainScreen> {
       child: Stack(
         children: [
           Scaffold(
+            // The shell already injects the mini-bar clearance into the
+            // route MediaQuery (scrollables read it for their bottom padding).
+            // Letting SafeArea consume bottom padding here used to shrink the
+            // body above the pill, exposing the scaffold background as a solid
+            // strip behind it; keeping the body full-height lets list rows
+            // show through behind the floating transparent pill.
             body: SafeArea(
+              bottom: false,
               child: LayoutBuilder(
                 builder: (context, _) {
                   // Desktop-only sidebar: platform gate matters because a
@@ -137,7 +143,8 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                               ref.read(selectionProvider.notifier).clear(),
                           onSelectAll: () {
                             final tracks =
-                                ref.read(sortedTracksProvider).value ?? const [];
+                                ref.read(sortedTracksProvider).value ??
+                                const [];
                             final ids = <int>[];
                             for (final t in tracks.whereType<Track>()) {
                               ids.add(t.id);
@@ -151,14 +158,15 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                         _MainHeadView(
                           onSort: () => showSortSheet(context, _tabs[_index]),
                           onSearch: () => context.push('/search'),
-                          onConnect: () => context.pushNamed('settings-connect'),
+                          onConnect: () =>
+                              context.pushNamed('settings-connect'),
                           // Desktop: the brand is above the sidebar, so the
                           // content header shows only the action pills.
                           showBrand: !isDesktop,
                           // Lark's playlists tab adds a `+` to the shared head
-                          // (Screen-Spec §3.3) → the §17.2 create dialog.
+                          // (Screen-Spec §3.3) → New playlist / Import sheet.
                           onAdd: _tabs[_index] == LibraryTab.playlists
-                              ? () => showCreatePlaylistDialog(context)
+                              ? () => showPlaylistAddSheet(context)
                               : null,
                           // M12 — Memories tab accessible from any library tab.
                           onMemories: () => context.push('/memories'),
@@ -166,7 +174,11 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                       // Desktop navigates from the sidebar, so the phone chip
                       // strip is mobile-only.
                       if (!selecting && !isDesktop)
-                        _TabStrip(selected: _index, onSelect: _select, tabs: _tabs),
+                        _TabStrip(
+                          selected: _index,
+                          onSelect: _select,
+                          tabs: _tabs,
+                        ),
                       Expanded(
                         child: PageView(
                           controller: _pager,
@@ -338,95 +350,111 @@ class _MainHeadView extends StatelessWidget {
               ],
             ),
           ],
-          const Spacer(),
-          IconButton(
-            tooltip: 'Sort',
-            style: _headPillStyle(context),
-            iconSize: 20,
-            icon: const Icon(Icons.sort),
-            onPressed: onSort,
-          ),
-          const SizedBox(width: 6),
-          if (onAdd != null) ...[
-            IconButton(
-              tooltip: 'New playlist',
-              style: _headPillStyle(context),
-              iconSize: 20,
-              icon: const Icon(Icons.add),
-              onPressed: onAdd,
+          const SizedBox(width: 8),
+          // Trailing actions yield first on narrow widths (e.g. large text
+          // scale or the wide Ahem test font): the brand keeps its natural
+          // width, while the action cluster scales down as one unit.
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Sort',
+                      style: _headPillStyle(context),
+                      iconSize: 20,
+                      icon: const Icon(Icons.sort),
+                      onPressed: onSort,
+                    ),
+                    const SizedBox(width: 6),
+                    if (onAdd != null) ...[
+                      IconButton(
+                        tooltip: 'Add playlist',
+                        style: _headPillStyle(context),
+                        iconSize: 20,
+                        icon: const Icon(Icons.add),
+                        onPressed: onAdd,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    IconButton(
+                      tooltip: 'Search',
+                      style: _headPillStyle(context),
+                      iconSize: 20,
+                      icon: const Icon(Icons.search),
+                      onPressed: onSearch,
+                    ),
+                    const SizedBox(width: 6),
+                    PopupMenuButton<String>(
+                      tooltip: 'More options',
+                      icon: const Icon(Icons.menu),
+                      iconSize: 20,
+                      padding: EdgeInsets.zero,
+                      style: _headPillStyle(context),
+                      onSelected: (value) {
+                        switch (value) {
+                          case 'live':
+                            context.push('/live');
+                            break;
+                          case 'settings':
+                            context.push('/settings');
+                            break;
+                          case 'connect':
+                            onConnect();
+                            break;
+                          case 'history':
+                            // No confirmed '/recent' route; Memories is the closest existing screen.
+                            if (onMemories != null) {
+                              onMemories!();
+                            } else {
+                              context.push('/memories');
+                            }
+                            break;
+                        }
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(
+                          value: 'live',
+                          child: ListTile(
+                            leading: Icon(Icons.live_tv),
+                            title: Text('Live rooms'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'settings',
+                          child: ListTile(
+                            leading: Icon(Icons.settings_outlined),
+                            title: Text('Settings'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'connect',
+                          child: ListTile(
+                            leading: Icon(Icons.cast),
+                            title: Text('Connect'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'history',
+                          child: ListTile(
+                            leading: Icon(Icons.history),
+                            title: Text('History'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             ),
-            const SizedBox(width: 6),
-          ],
-          IconButton(
-            tooltip: 'Search',
-            style: _headPillStyle(context),
-            iconSize: 20,
-            icon: const Icon(Icons.search),
-            onPressed: onSearch,
-          ),
-          const SizedBox(width: 6),
-          PopupMenuButton<String>(
-            tooltip: 'More options',
-            icon: const Icon(Icons.menu),
-            iconSize: 20,
-            padding: EdgeInsets.zero,
-            style: _headPillStyle(context),
-            onSelected: (value) {
-              switch (value) {
-                case 'profile':
-                  // No dedicated profile route; open settings as a reasonable fallback.
-                  context.push('/settings');
-                  break;
-                case 'settings':
-                  context.push('/settings');
-                  break;
-                case 'connect':
-                  onConnect();
-                  break;
-                case 'history':
-                  // No confirmed '/recent' route; Memories is the closest existing screen.
-                  if (onMemories != null) {
-                    onMemories!();
-                  } else {
-                    context.push('/memories');
-                  }
-                  break;
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: 'profile',
-                child: ListTile(
-                  leading: Icon(Icons.person_outline),
-                  title: Text('Profile'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-              PopupMenuItem(
-                value: 'settings',
-                child: ListTile(
-                  leading: Icon(Icons.settings_outlined),
-                  title: Text('Settings'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-              PopupMenuItem(
-                value: 'connect',
-                child: ListTile(
-                  leading: Icon(Icons.cast),
-                  title: Text('Connect'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-              PopupMenuItem(
-                value: 'history',
-                child: ListTile(
-                  leading: Icon(Icons.history),
-                  title: Text('History'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ],
           ),
         ],
       ),
