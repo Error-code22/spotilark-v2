@@ -134,6 +134,35 @@ void main() {
       expect(decoded.listeners, hasLength(1));
     });
 
+    test('RoomTrack carries optional LAN relayed stream fields', () {
+      const track = RoomTrack(
+        source: 'youtube',
+        id: 'dQw4w9WgXcQ',
+        title: 'Never Gonna Give You Up',
+        artist: 'Rick Astley',
+        durationMs: 214000,
+        streamUrl:
+            'https://rr1---sn-test.googlevideo.com/videoplayback?expire=9999999999&itag=140',
+        streamHeaders: {'User-Agent': 'Spotilark'},
+      );
+      final decoded = RoomTrack.fromJson(track.toJson());
+      expect(decoded, track);
+      expect(decoded.streamUrl, track.streamUrl);
+      expect(decoded.streamHeaders, {'User-Agent': 'Spotilark'});
+
+      // Older senders omit the fields; decode must stay lenient.
+      final legacy = RoomTrack.fromJson({
+        'source': 'youtube',
+        'id': 'abc',
+        'title': 'Legacy',
+        'artist': '',
+        'durationMs': 1000,
+      });
+      expect(legacy.streamUrl, isNull);
+      expect(legacy.streamHeaders, isNull);
+      expect(track == legacy, isFalse);
+    });
+
     test('roomClosed round-trips with reason', () {
       const original = ConnectRoomClosed(reason: 'ended');
       final decoded =

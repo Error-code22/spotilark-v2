@@ -317,3 +317,12 @@ Each slice is independently committable and leaves the app working.
 5. `HttpServer` backpressure with `response.addStream(File.openRead(a, b))` over a long seek-heavy session: memory flat, no descriptor leak.
 6. Does the 12 h cap ever bite (pause overnight, resume next evening), and does one re-`hello` recover cleanly?
 7. Does the WS survive the phone being backgrounded under `audio_service`, or does the token die while buffered playback continues?
+
+---
+
+## 17. Phone-as-host status (2026-12-20)
+
+- Host role promotion (post-`v1.1.1+3`, uncommitted) is required on the host phone. Shipped `v1.1.1+3` pairs and broadcasts now-playing over LAN, but leaves `session.isPaired` false and silently drops `ConnectCommand` and `ConnectLibraryPage`.
+- Phone/PC relay carries control and library metadata only: `_sendWelcome` mints `ConnectMediaGrant` only for authenticated LAN peers (`!session.relay`), so playing host-stored audio needs both devices on the same Wi-Fi. The client card states this when connected over relay.
+- Android `/media` serving still resolves MediaStore `DATA`-derived `folderPath`/`fileName` via `File`; a Kotlin `ContentResolver` range channel is still required before host-local playback is trusted under scoped storage.
+- Guest UI copy in `connect_screen.dart` is device-neutral (host address, browse host library, forget host, "This phone" on Android hosts).

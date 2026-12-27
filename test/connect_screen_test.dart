@@ -83,7 +83,7 @@ void main() {
 
     expect(find.text('Phone remote'), findsOneWidget);
     expect(find.byKey(const ValueKey('connect-mode-switch')), findsNothing);
-    expect(find.text('Control a PC'), findsNothing);
+    expect(find.text('Control a device'), findsNothing);
     expect(find.text('Host this phone'), findsNothing);
   });
 
@@ -138,7 +138,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('Connect to PC'), findsOneWidget);
+    expect(find.text('Connect to device'), findsOneWidget);
     expect(find.byKey(const ValueKey('connect-mode-switch')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('connect-mode-host')));

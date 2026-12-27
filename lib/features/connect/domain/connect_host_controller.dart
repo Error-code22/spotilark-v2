@@ -1109,6 +1109,7 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       // a downgrade, so the session starts authenticated.
       session.authenticated = true;
       session.relay = true;
+      session.role = ConnectHostSessionRole.paired;
       session.deviceId = trusted.trustedDeviceId;
       session.deviceName = peer.label.isEmpty
           ? trusted.trustedDeviceId
@@ -1190,25 +1191,25 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       case final ConnectPairRequest request:
         await _onPair(session, request);
       case final ConnectCommand command:
-        if (!session.isPaired) return;
+        if (!_requirePaired(session)) return;
         await _onCommand(session, command);
       case final ConnectPlayOnline request:
-        if (!session.isPaired) return;
+        if (!_requirePaired(session)) return;
         await _onPlayOnline(session, request);
       case final ConnectPlayTrack request:
-        if (!session.isPaired) return;
+        if (!_requirePaired(session)) return;
         await _onPlayTrack(session, request);
       case final ConnectOpenTrack request:
-        if (!session.isPaired) return;
+        if (!_requirePaired(session)) return;
         await _onOpenTrack(session, request);
       case final ConnectResolve request:
-        if (!session.isPaired) return;
+        if (!_requirePaired(session)) return;
         await _onResolve(session, request);
       case final ConnectLibraryPage request:
-        if (!session.isPaired) return;
+        if (!_requirePaired(session)) return;
         await _onLibraryPage(session, request);
       case final ConnectRecognize request:
-        if (!session.isPaired) return;
+        if (!_requirePaired(session)) return;
         if (_recognizeService != null) {
           final reply = await _recognizeService!.handle(request);
           _send(session, reply);
@@ -1523,7 +1524,10 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     }
     _lastOnlineBroadcastAt = now;
 
-    final roomState = _roomState(seq: ++_roomStateSeq);
+    // Signed YouTube URLs never cross the Supabase relay: online guests
+    // resolve the track on their own connection. LAN guests get the URL via
+    // `_roomState(includeStream: true)` so a cold join starts immediately.
+    final roomState = _roomState(seq: ++_roomStateSeq, includeStream: false);
     final frame = _roomStateMessage(roomState).toJson();
 
     // Send to all online guests (broadcast without 'to' field).
@@ -1803,6 +1807,7 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       hostName: room.hostName ?? '',
       port: room.port ?? state.port,
       nowPlaying: null,
+      onlineRoomId: room.onlineRoomId,
       listeners: room.listeners,
     );
     _send(session, response);
@@ -1902,14 +1907,17 @@ class ConnectHostController extends Notifier<ConnectHostState> {
         hostName: _hostName(),
         role: 'guest',
         listeners: _roomListeners(),
-        state: _roomState(seq: _roomStateSeq),
+        state: _roomState(
+          seq: _roomStateSeq,
+          includeStream: session.peer is! _OnlineRelayPeer,
+        ),
       ),
     );
   }
 
   /// Builds the current [RoomState] from the playback bridge snapshot plus the
   /// room's listener list.
-  RoomState _roomState({required int seq}) {
+  RoomState _roomState({required int seq, bool includeStream = true}) {
     final playback = _snapshot();
     return RoomState(
       roomId: _liveRoom!.roomId,
@@ -1918,14 +1926,17 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       playing: playback.playing,
       positionMs: playback.positionMs,
       durationMs: playback.durationMs,
-      track: _trackFromSnapshot(playback),
+      track: _trackFromSnapshot(playback, includeStream: includeStream),
       listeners: _roomListeners(),
     );
   }
 
   /// Maps the host's current playback item to a [RoomTrack]. Returns null when
   /// the item cannot be mapped (the guest then shows its placeholder).
-  RoomTrack? _trackFromSnapshot(ConnectPlaybackSnapshot playback) {
+  RoomTrack? _trackFromSnapshot(
+    ConnectPlaybackSnapshot playback, {
+    bool includeStream = true,
+  }) {
     final mediaId = playback.mediaId;
     final title = playback.title ?? '';
     final artist = playback.artist ?? '';
@@ -1939,6 +1950,8 @@ class ConnectHostController extends Notifier<ConnectHostState> {
         artist: artist,
         durationMs: playback.durationMs,
         artUrl: artUrl,
+        streamUrl: includeStream ? playback.streamUrl : null,
+        streamHeaders: includeStream ? playback.streamHeaders : null,
       );
     }
 
@@ -2073,6 +2086,7 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       // The relay already authenticated this phone. Neither a missing token
       // nor a stale one may trigger the LAN code handshake.
       session.authenticated = true;
+      session.role = ConnectHostSessionRole.paired;
       if ((session.deviceName ?? '').isEmpty && hello.deviceName.isNotEmpty) {
         session.deviceName = hello.deviceName;
       }
@@ -2095,6 +2109,7 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       }
       if (paired != null) {
         session.authenticated = true;
+        session.role = ConnectHostSessionRole.paired;
         session.deviceId = paired.deviceId;
         session.deviceName = paired.deviceName;
         _publishPeers();
@@ -2103,7 +2118,12 @@ class ConnectHostController extends Notifier<ConnectHostState> {
       }
     }
 
-    session.authenticated = false;
+    // A room guest that re-sends hello keeps its room-scoped role; everyone
+    // else falls back to an unauthenticated (not yet paired) session.
+    if (session.role != ConnectHostSessionRole.roomGuest) {
+      session.role = ConnectHostSessionRole.unauthenticated;
+      session.authenticated = false;
+    }
     session.deviceId = hello.deviceId;
     session.deviceName = hello.deviceName;
     _publishPeers();
@@ -2149,6 +2169,7 @@ class ConnectHostController extends Notifier<ConnectHostState> {
     if (!ref.mounted || !_sessions.containsKey(session.peer.id)) return;
 
     session.authenticated = true;
+    session.role = ConnectHostSessionRole.paired;
     session.deviceId = request.deviceId;
     session.deviceName = request.deviceName;
 
@@ -2637,6 +2658,22 @@ class ConnectHostController extends Notifier<ConnectHostState> {
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────────
+
+  /// True only for a fully paired, authenticated session. Unpaired peers get
+  /// an explicit `authRequired` error; room guests are silently ignored since
+  /// their role is scoped to the live room.
+  bool _requirePaired(_HostSession session) {
+    if (session.isPaired) return true;
+    if (session.isRoomGuest) return false;
+    _send(
+      session,
+      const ConnectError(
+        code: 'authRequired',
+        message: 'Pair with this PC first.',
+      ),
+    );
+    return false;
+  }
 
   void _send(_HostSession session, ConnectMessage message) {
     try {

@@ -159,6 +159,7 @@ RoomDiscoveryRoom _responseToRoom(
     ip: ip,
     port: response.port,
     nowPlaying: response.nowPlaying,
+    onlineRoomId: response.onlineRoomId,
     lastSeen: DateTime.now(),
   );
 }

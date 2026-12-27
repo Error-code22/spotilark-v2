@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "flutter-add-integration-test": {
+      "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
+      "computedHash": "673adab6b5c93e8e337daecd3838eabc601a3d2951e9cef5d607f81c37eea08b",
+      "skillPath": "skills/flutter-add-integration-test/SKILL.md",
+      "source": "flutter/agent-plugins",
+      "sourceType": "github"
+    },
+    "flutter-build-responsive-layout": {
+      "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
+      "computedHash": "a4608026ed8a5140e228cf9c1381495c648d9ada8d23444e97ecbb9352044def",
+      "skillPath": "skills/flutter-build-responsive-layout/SKILL.md",
+      "source": "flutter/agent-plugins",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

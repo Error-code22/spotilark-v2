@@ -1480,6 +1480,12 @@ class AppDatabase extends _$AppDatabase {
     return (select(tracks)..where((t) => t.id.equals(id))).watchSingleOrNull();
   }
 
+  /// One-shot lookup used by desktop video thumbnail generation to map a
+  /// track row id to its folder/file path.
+  Future<Track?> fetchTrack(int id) {
+    return (select(tracks)..where((t) => t.id.equals(id))).getSingleOrNull();
+  }
+
   /// Liked songs smart list (Lark's Favorites), newest-like first. Missing
   /// rows are filtered out exactly like the normal library.
   Stream<List<Track>> watchFavoriteTracks() {

@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:audio_service/audio_service.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
@@ -25,6 +28,8 @@ import 'features/feedback/data/feedback_providers.dart';
 import 'features/library/data/library_providers.dart';
 import 'features/onboarding/data/onboarding_providers.dart';
 import 'features/player/presentation/player_shell.dart';
+import 'features/player/presentation/miniplayer_entrypoint.dart';
+import 'features/player/data/miniplayer_channel.dart';
 import 'features/playback/data/play_context.dart';
 import 'features/playback/data/playback_providers.dart';
 import 'features/settings/data/settings_providers.dart';
@@ -53,8 +58,72 @@ SingleInstanceGuard? _instanceGuard;
 @Deprecated('Use toastProvider instead')
 final _scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
+/// WindowController for the floating miniplayer window (Windows only).
+/// Set when [openMiniplayerWindow] is called; cleared on close.
+WindowController? _miniplayerWindow;
+
+/// Pushes a server state snapshot to the miniplayer window.
+void _pushMiniplayerState(MiniplayerStateSnapshot snapshot) {
+  _miniplayerWindow?.invokeMethod(
+    MiniplayerChannel.setState,
+    snapshot.toMap(),
+  );
+}
+
+/// Handles commands coming FROM the miniplayer window.
+Future<dynamic> _handleMiniplayerMethodCall(MethodCall call) async {
+  switch (call.method) {
+    case MiniplayerChannel.closeWindow:
+      _closeMiniplayerWindow();
+      break;
+    default:
+      break;
+  }
+  return null;
+}
+
+/// Opens the floating miniplayer window on Windows.
+Future<void> _openMiniplayerWindow() async {
+  if (!Platform.isWindows || _miniplayerWindow != null) return;
+  _miniplayerWindow = await WindowController.create(
+    WindowConfiguration(
+      arguments: '/miniplayer',
+      hiddenAtLaunch: false,
+    ),
+  );
+  _miniplayerWindow!.setWindowMethodHandler(_handleMiniplayerMethodCall);
+}
+
+/// Closes the floating miniplayer window.
+Future<void> _closeMiniplayerWindow() async {
+  if (_miniplayerWindow == null) return;
+  await _miniplayerWindow?.invokeMethod(MiniplayerChannel.closeWindow);
+  _miniplayerWindow = null;
+}
+
 Future<void> main(List<String> args) async {
+  // Keep binding initialization and runApp in the same zone. Initializing the
+  // binding before entering runZonedGuarded triggers Flutter's "Zone mismatch"
+  // assertion on (hot) restart.
+  await runZonedGuarded<Future<void>>(
+    () => _bootstrap(args),
+    (Object error, StackTrace stack) => logError(error, stack),
+  );
+}
+
+Future<void> _bootstrap(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // If this isolate is the secondary miniplayer window, run only the
+  // miniplayer UI — no AppDatabase, no AudioPlayer, no library scanner.
+  final controller = await WindowController.fromCurrentEngine();
+  if (Platform.isWindows && controller.arguments == '/miniplayer') {
+    runApp(const MiniplayerApp());
+    return;
+  }
+
+  // Initialize desktop_multi_window on Windows for the floating miniplayer.
+  // WindowController.create() initializes the channel automatically.
 
   // Bound Flutter's decoded-image cache. The shell default allows ~1000
   // images / 100 MB; with cover art decoded at display size we can keep the
@@ -204,20 +273,16 @@ Future<void> main(List<String> args) async {
   // Install the global error logger before runApp so uncaught exceptions,
   // Flutter framework errors, and async zone errors all land in the local log
   // file that users can attach to a bug report.
-  runZonedGuarded(() {
-    installErrorLogger(appData.path);
-    runApp(
-      ProviderScope(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          audioHandlerProvider.overrideWithValue(handler),
-        ],
-        child: const SpotilarkApp(),
-      ),
-    );
-  }, (Object error, StackTrace stack) {
-    logError(error, stack);
-  });
+  installErrorLogger(appData.path);
+  runApp(
+    ProviderScope(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        audioHandlerProvider.overrideWithValue(handler),
+      ],
+      child: const SpotilarkApp(),
+    ),
+  );
 }
 
 /// App root. Watches the router and the runtime theme mode.
@@ -282,6 +347,38 @@ class SpotilarkApp extends ConsumerWidget {
             actionLabel: 'View',
             onAction: () => router.push('/settings/about'),
           );
+    });
+
+    // Push now-playing state to the floating miniplayer window whenever the
+    // track changes. The miniplayer window is a thin display + remote; all
+    // playback logic stays in this window's PlaybackHandler.
+    ref.listen(mediaItemProvider, (previous, next) {
+      if (!next.hasValue || next.value == null) return;
+      final item = next.value!;
+      if (previous != null &&
+          previous.hasValue &&
+          previous.value != null &&
+          previous.value!.id == item.id) return;
+      if (!Platform.isWindows || _miniplayerWindow == null) return;
+
+      final handler = ref.read(audioHandlerProvider);
+      final playback = ref.read(playbackStateProvider).value;
+
+      _pushMiniplayerState(
+        MiniplayerStateSnapshot(
+          trackId: item.id,
+          title: item.title,
+          artist: item.artist ?? '',
+          artUri: item.artUri?.toString(),
+          isPlaying: playback?.playing ?? false,
+          positionMs: playback?.position.inMilliseconds ?? 0,
+          durationMs: item.duration?.inMilliseconds,
+          volume: handler.volume,
+          shuffleEnabled:
+              handler.shuffleMode != AudioServiceShuffleMode.none,
+          repeatMode: handler.repeatMode.toString().split('.').last,
+        ),
+      );
     });
 
     return MaterialApp.router(

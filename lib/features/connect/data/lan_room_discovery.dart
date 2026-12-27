@@ -19,6 +19,7 @@ class RoomDiscoveryRoom {
     required this.ip,
     required this.port,
     this.nowPlaying,
+    this.onlineRoomId,
     required this.lastSeen,
   });
 
@@ -27,6 +28,11 @@ class RoomDiscoveryRoom {
   final String ip;
   final int port;
   final String? nowPlaying;
+
+  /// The host's Supabase online-room id, when the host is also hosting a
+  /// relay room. Lets a guest on the same Wi-Fi match the "Live now" entry
+  /// to this LAN room and prefer LAN (local files keep working).
+  final String? onlineRoomId;
   final DateTime lastSeen;
 
   RoomDiscoveryRoom copyWith({
@@ -35,6 +41,7 @@ class RoomDiscoveryRoom {
     String? ip,
     int? port,
     String? nowPlaying,
+    String? onlineRoomId,
     DateTime? lastSeen,
   }) {
     return RoomDiscoveryRoom(
@@ -43,6 +50,7 @@ class RoomDiscoveryRoom {
       ip: ip ?? this.ip,
       port: port ?? this.port,
       nowPlaying: nowPlaying ?? this.nowPlaying,
+      onlineRoomId: onlineRoomId ?? this.onlineRoomId,
       lastSeen: lastSeen ?? this.lastSeen,
     );
   }

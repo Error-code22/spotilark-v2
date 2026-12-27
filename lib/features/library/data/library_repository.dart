@@ -219,6 +219,9 @@ class LibraryRepository {
 
   Stream<Track?> watchTrack(int id) => _db.watchTrack(id);
 
+  /// One-shot lookup for resolving a video's folder/file path (thumbnails).
+  Future<Track?> fetchTrack(int id) => _db.fetchTrack(id);
+
   Stream<List<Track>> watchFavoriteTracks() => _db.watchFavoriteTracks();
 
   Stream<List<Track>> watchRecentlyPlayed({int limit = 100}) =>

@@ -85,11 +85,29 @@ class FallbackAlbumArtSource implements AlbumArtSource {
   }
 }
 
+/// Resolves a video row id to an absolute file path on disk.
+typedef VideoPathResolver = Future<String?> Function(int videoId);
+
+/// Extracts thumbnail image bytes for the video at [path], or null.
+typedef VideoThumbExtractor = Future<Uint8List?> Function(String path);
+
 /// Desktop: the app-data cover cache written by the filesystem scanner.
+///
+/// Video thumbnails on desktop are extracted on demand (Windows shell
+/// thumbnail handler) and persisted to a separate [videoCache], so the grid
+/// only pays for a frame grab once per video. Android uses MediaStore.
 class CachedAlbumArtSource implements AlbumArtSource {
-  CachedAlbumArtSource(this._cache);
+  CachedAlbumArtSource(
+    this._cache, {
+    this.videoCache,
+    this.videoPath,
+    this.videoThumbExtractor,
+  });
 
   final AlbumArtCache _cache;
+  final AlbumArtCache? videoCache;
+  final VideoPathResolver? videoPath;
+  final VideoThumbExtractor? videoThumbExtractor;
 
   @override
   Future<Uint8List?> albumArt(int albumId) async {
@@ -104,7 +122,30 @@ class CachedAlbumArtSource implements AlbumArtSource {
 
   @override
   Future<Uint8List?> videoThumb(int videoId) async {
-    // Desktop has no MediaStore video thumbnails.
-    return null;
+    final cache = videoCache;
+    if (cache != null) {
+      try {
+        final cached = await cache.read(videoId);
+        if (cached != null) return cached;
+      } catch (_) {
+        // Fall through to extraction.
+      }
+    }
+    final extractor = videoThumbExtractor;
+    final resolvePath = videoPath;
+    if (extractor == null || resolvePath == null) return null;
+    try {
+      final path = await resolvePath(videoId);
+      if (path == null || path.isEmpty) return null;
+      final bytes = await extractor(path);
+      if (bytes == null || bytes.isEmpty) return null;
+      if (cache != null) {
+        await cache.write(videoId, bytes, mimeType: 'image/png');
+      }
+      return bytes;
+    } catch (_) {
+      // A missing codec or unreadable file is a miss, not a crash.
+      return null;
+    }
   }
 }

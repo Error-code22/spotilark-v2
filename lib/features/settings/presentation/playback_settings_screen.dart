@@ -97,6 +97,7 @@ class PlaybackSettingsScreen extends ConsumerWidget {
             ),
             dense: true,
           ),
+          const Divider(height: 32),
         ],
       ),
     );

@@ -496,3 +496,8 @@ Each slice is independently committable and leaves the app working.
 8. Room-scoped media grant: confirm a guest gets 403/404 for a track id not
    in the room queue.
 9. Rate limit: 5 wrong codes lock out a device without annoying a normal typo.
+
+## Implementation note - prefer LAN over relay for same-Wi-Fi guests (2026-12-20)
+
+- Host LAN discovery responses include optional `onlineRoomId`; the Live home screen hides any "Live now" relay row whose host is already discovered under "Rooms nearby" (matched by online room id, then host name for UDP/older hosts). Guests on the host's Wi-Fi therefore join the LAN room and can hear host-local files; remote guests still see and use "Live now".
+- A guest who manually joins by the long online invite code is still on the relay transport; the local-file banner now explains that the file is only streamable by guests on the host's Wi-Fi and points same-Wi-Fi users to "Rooms nearby".

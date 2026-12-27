@@ -15,6 +15,7 @@ import '../../../core/auth/account_gateway.dart';
 import '../../../core/auth/account_providers.dart';
 import '../../../core/audio/audio_handler.dart';
 import '../../playback/data/playback_providers.dart';
+import '../../streaming/stream_models.dart';
 import '../../streaming/streaming_providers.dart';
 import 'connect_models.dart';
 import 'connect_protocol.dart';
@@ -303,13 +304,22 @@ class _RoomGuestFrameHandler {
   }
 
   void _onPong(ConnectPong pong, {required DateTime receivedAt }) {
-    // Update clock offset estimation using serverTimeMs from the pong
-    if (pong.serverTimeMs == null) return;
-    final offsetMs = pong.serverTimeMs! - receivedAt.millisecondsSinceEpoch;
+    // Update clock offset estimation using serverTimeMs from the pong.
+    final serverTimeMs = pong.serverTimeMs;
+    if (serverTimeMs == null) return;
+    final receivedMs = receivedAt.millisecondsSinceEpoch;
+    final rttMs = receivedMs - pong.sentAtMs;
+    final offsetMs = pong.sentAtMs > 0 && rttMs >= 0 && rttMs < 30000
+        ? controller.estimateClockOffset(
+            sentAtMs: pong.sentAtMs,
+            serverTimeMs: serverTimeMs,
+            roundTripMs: rttMs,
+          )
+        : serverTimeMs - receivedMs;
     controller._setState((s) => s.copyWith(
       clockOffsetMs: offsetMs,
     ));
-    controller._addLog('pong offset=$offsetMs serverTime=${pong.serverTimeMs}');
+    controller._addLog('pong offset=$offsetMs serverTime=$serverTimeMs');
   }
 }
 
@@ -783,19 +793,39 @@ class LiveRoomGuestController extends Notifier<LiveRoomGuestState> {
 
   void _startPingTimer() {
     _pingTimer?.cancel();
+    // Online rooms pay per relay message, so sample the clock every 15 s
+    // there (the initial pong already sets the offset). LAN stays at 5 s.
     _pingTimer = Timer.periodic(
-      const Duration(seconds: 5),
+      state.isRemote ? const Duration(seconds: 15) : const Duration(seconds: 5),
       (_) => _sendPingNow(),
     );
   }
 
   void _sendPingNow() {
-    if (_socket != null && _socket!.readyState == WebSocket.open) {
-      _sendMessage(
-        ConnectPing(sentAtMs: DateTime.now().millisecondsSinceEpoch),
-      );
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final socket = _socket;
+    if (socket != null && socket.readyState == WebSocket.open) {
+      _sendMessage(ConnectPing(sentAtMs: nowMs));
       _addLog('sent ping');
+      return;
     }
+    // Online rooms have no LAN socket; send the ping through the relay so
+    // the host's pong can still anchor the clock offset.
+    final relay = _relay;
+    final roomId = _onlineRoomId;
+    final userId = ref.read(accountGatewayProvider)?.currentUser?.id;
+    if (relay == null ||
+        roomId == null ||
+        userId == null ||
+        userId.isEmpty) {
+      return;
+    }
+    unawaited(relay.sendFrame(
+      roomId: roomId,
+      from: userId,
+      frame: ConnectPing(sentAtMs: nowMs).toJson(),
+    ));
+    _addLog('sent relay ping');
   }
 
   void _stopPingTimer() {
@@ -987,29 +1017,79 @@ class LiveRoomGuestController extends Notifier<LiveRoomGuestState> {
         );
 
       case 'youtube':
-        try {
-          final resolved = await ref
-              .read(streamResolverProvider)
-              .resolveAudio(track.id);
-          final audio = resolved.audio;
-          if (audio == null) return null;
-          return MediaItem(
-            id: 'youtube:${track.id}',
-            title: track.title,
-            artist: track.artist.isEmpty ? null : track.artist,
-            duration: duration,
-            artUri: _artUri(track.artUrl),
-            extras: <String, dynamic>{
-              'streamUrl': audio.url,
-              if (audio.headers.isNotEmpty) 'streamHeaders': audio.headers,
-            },
-          );
-        } catch (error) {
-          _addLog('could not resolve ${track.id}: $error');
-          return null;
+        final videoId = normalizeVideoId(track.id);
+        final artUrl = track.artUrl;
+        final artUri = _artUri(artUrl);
+        String? streamUrl;
+        Map<String, String>? streamHeaders;
+        int? bitrateKbps;
+
+        // LAN guests can reuse the host's already-resolved audio URL: it is
+        // the same network path, skips a cold YouTube extraction (several
+        // seconds) and starts mid-song immediately. Online guests resolve
+        // locally because the signed URL may be tied to the host's IP.
+        final relayedUrl = track.streamUrl;
+        if (!state.isRemote &&
+            relayedUrl != null &&
+            _isFreshStreamUrl(relayedUrl)) {
+          streamUrl = relayedUrl;
+          final headers = track.streamHeaders;
+          if (headers != null && headers.isNotEmpty) {
+            streamHeaders = Map<String, String>.of(headers);
+          }
         }
+
+        if (streamUrl == null) {
+          try {
+            final resolved = await ref
+                .read(streamResolverProvider)
+                .resolveAudio(videoId);
+            final audio = resolved.audio;
+            if (audio == null) return null;
+            streamUrl = audio.url;
+            if (audio.headers.isNotEmpty) {
+              streamHeaders = audio.headers;
+            }
+            bitrateKbps = audio.bitrateKbps;
+          } catch (error) {
+            _addLog('could not resolve $videoId: $error');
+            return null;
+          }
+        }
+        return MediaItem(
+          id: 'youtube:$videoId',
+          title: track.title,
+          artist: track.artist.isEmpty ? null : track.artist,
+          duration: duration,
+          artUri: artUri,
+          extras: <String, dynamic>{
+            'source': 'youtube',
+            'videoId': videoId,
+            'streamUrl': streamUrl,
+            if (streamHeaders != null && streamHeaders.isNotEmpty)
+              'streamHeaders': streamHeaders,
+            if (artUrl != null && artUri != null) 'artUrl': artUrl,
+            if (bitrateKbps != null && bitrateKbps > 0)
+              'audioBitrateKbps': bitrateKbps,
+          },
+        );
     }
     return null;
+  }
+
+  /// True when [url] is an http(s) stream URL whose googlevideo `expire`
+  /// timestamp still has at least a minute left.
+  bool _isFreshStreamUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return false;
+    }
+    final rawExpire = uri.queryParameters['expire'];
+    if (rawExpire == null) return true;
+    final expireSeconds = int.tryParse(rawExpire);
+    if (expireSeconds == null) return true;
+    final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    return expireSeconds > nowSeconds + 60;
   }
 
   Uri? _artUri(String? artUrl) {

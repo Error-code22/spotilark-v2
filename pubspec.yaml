@@ -86,6 +86,11 @@ dependencies:
   #    Desktop uses the system yt-dlp; mobile never runs a bundled yt-dlp.
   yt_extractor: ^0.1.0
 
+  # ── Desktop multi-window (Spotify-style miniplayer) ───────────────────────
+  #    Separate always-on-top window; minimal widget tree, no AppDatabase or
+  #    AudioPlayer in the secondary window. Sync via invokeMethod IPC.
+  desktop_multi_window: ^0.3.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

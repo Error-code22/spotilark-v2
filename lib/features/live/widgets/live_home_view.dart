@@ -138,7 +138,10 @@ class LiveHomeViewState extends ConsumerState<LiveHomeView> {
         if (isSignedIn) ...[
           const Divider(),
           const SizedBox(height: 16),
-          LiveOnlineRoomsSection(onJoin: widget.onJoinCode),
+          LiveOnlineRoomsSection(
+            onJoin: widget.onJoinCode,
+            nearbyRooms: widget.rooms,
+          ),
           const SizedBox(height: 24),
         ],
         const Divider(),

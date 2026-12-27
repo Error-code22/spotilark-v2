@@ -1070,6 +1070,27 @@ class PlaybackHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
         }[repeatMode]!,
       );
 
+  // ── Volume ────────────────────────────────────────────────────────────────
+  // just_audio owns the real volume (linear 0.0 → 1.0).
+  double get volume => _player.volume;
+
+  Future<void> setVolume(double volume) => _player.setVolume(volume);
+
+  // ── Shuffle / Repeat ──────────────────────────────────────────────────────
+  // Expose engine state so the miniplayer window can read it without touching
+  // the engine directly.
+  AudioServiceShuffleMode get shuffleMode =>
+      _player.shuffleModeEnabled
+          ? AudioServiceShuffleMode.all
+          : AudioServiceShuffleMode.none;
+
+  AudioServiceRepeatMode get repeatMode =>
+      const {
+        LoopMode.off: AudioServiceRepeatMode.none,
+        LoopMode.one: AudioServiceRepeatMode.one,
+        LoopMode.all: AudioServiceRepeatMode.all,
+      }[_player.loopMode] ?? AudioServiceRepeatMode.none;
+
   // ── Queue navigation ─────────────────────────────────────────────────────
   // BaseAudioHandler ships EMPTY no-op bodies for these three (0.18.19:
   // `Future<void> skipToNext() async {}`), and QueueHandler only re-routes

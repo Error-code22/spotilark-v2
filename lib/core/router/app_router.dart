@@ -36,6 +36,8 @@ import '../../features/settings/presentation/ytdlp_screen.dart';
 import '../../features/settings/presentation/theme_screen.dart';
 import '../../features/streaming/presentation/stream_test_screen.dart';
 import '../../features/video/presentation/video_player_screen.dart';
+import '../../features/server/presentation/server_settings_page.dart';
+import '../../features/server/presentation/server_library_page.dart';
 
 import '../db/app_database.dart' show AlbumTracks, ArtistTracks, FolderTracks;
 
@@ -325,6 +327,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               builder: (_, _) => const StreamTestScreen(),
             ),
         ],
+      ),
+      // Self-hosted music server (Home / School laptops).
+      GoRoute(
+        path: '/server-settings',
+        name: ServerSettingsPage.routeName,
+        builder: (_, _) => const ServerSettingsPage(),
+      ),
+      GoRoute(
+        path: '/server-library',
+        name: ServerLibraryPage.routeName,
+        builder: (_, _) => const ServerLibraryPage(),
       ),
     ],
     errorBuilder: (_, _) => const _NotFoundScreen(),

@@ -106,6 +106,8 @@ class _DesktopSidebarState extends State<DesktopSidebar>
         Theme.of(context).colorScheme.primary;
     final surfaceColor = Theme.of(context).colorScheme.surface;
     final borderColor = Theme.of(context).colorScheme.outlineVariant;
+    final currentPath =
+        GoRouter.maybeOf(context)?.routerDelegate.currentConfiguration.uri.path;
 
     // Navigation items: label, icon, target LibraryTab
     // Home maps to LibraryTab.music (index 1), others map directly.
@@ -254,9 +256,14 @@ class _DesktopSidebarState extends State<DesktopSidebar>
                                                   item.tab!,
                                                 )
                                               : -1;
-                                          final isSelected =
-                                              tabIndex == widget.selectedIndex;
-                                          final isUpload = item.tab == null;
+                                          final isUpload =
+                                              item.tab == null &&
+                                              item.route == null;
+                                          final isRouted = item.route != null;
+                                          final isSelected = isRouted
+                                              ? currentPath == item.route
+                                              : tabIndex ==
+                                                    widget.selectedIndex;
 
                                           return _NavTile(
                                             item: item,

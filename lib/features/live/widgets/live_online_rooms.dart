@@ -7,14 +7,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../connect/data/connect_providers.dart';
+import '../../connect/data/lan_room_discovery.dart';
 import '../../connect/data/live_room_relay.dart';
 import '../../../core/auth/account_providers.dart';
+import '../live_room_matching.dart';
 
 /// Widget that shows the "Live now" online rooms list.
 class LiveOnlineRoomsSection extends ConsumerStatefulWidget {
-  const LiveOnlineRoomsSection({required this.onJoin, super.key});
+  const LiveOnlineRoomsSection({
+    required this.onJoin,
+    this.nearbyRooms = const <RoomDiscoveryRoom>[],
+    super.key,
+  });
 
   final ValueChanged<String> onJoin;
+
+  /// Rooms discovered on this Wi-Fi. Online rows for the same host are hidden
+  /// because the nearby room is the better transport (local files work).
+  final List<RoomDiscoveryRoom> nearbyRooms;
 
   @override
   ConsumerState<LiveOnlineRoomsSection> createState() => LiveOnlineRoomsSectionState();
@@ -85,6 +95,17 @@ class LiveOnlineRoomsSectionState extends ConsumerState<LiveOnlineRoomsSection> 
       return const SizedBox.shrink();
     }
 
+    // A host seen on this Wi-Fi is also listed under "Rooms nearby" (LAN).
+    // Hide its relay row here so the same room does not appear twice and the
+    // user does not accidentally join the relay transport, where host-local
+    // files are silent.
+    final visibleRooms = <LiveRoomListItem>[
+      for (final room in _rooms)
+        if (nearbyRoomForOnlineRoom(room, widget.nearbyRooms) == null) room,
+    ];
+    final onlyNearbyMatches =
+        visibleRooms.isEmpty && _rooms.isNotEmpty && !_loading;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -138,12 +159,14 @@ class LiveOnlineRoomsSectionState extends ConsumerState<LiveOnlineRoomsSection> 
           ),
           const SizedBox(height: 12),
         ],
-        if (_rooms.isEmpty && !_loading) ...[
+        if (visibleRooms.isEmpty && !_loading) ...[
           Center(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 24),
               child: Text(
-                'No online rooms right now.',
+                onlyNearbyMatches
+                    ? 'Rooms on your Wi-Fi are listed above.'
+                    : 'No online rooms right now.',
                 style: TextStyle(
                   fontSize: 14,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -152,7 +175,7 @@ class LiveOnlineRoomsSectionState extends ConsumerState<LiveOnlineRoomsSection> 
             ),
           ),
         ] else ...[
-          ..._rooms.map((room) => _OnlineRoomTile(
+          ...visibleRooms.map((room) => _OnlineRoomTile(
                 room: room,
                 onTap: () => widget.onJoin(room.code),
               )),

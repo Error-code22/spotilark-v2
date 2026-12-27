@@ -3014,3 +3014,109 @@ real `GithubReleaseClient` against the public API (no token) returned
 (asset `Spotilark-1.1.1-setup.exe`); the probe file was deleted afterwards.
 The x86_64 APK was deliberately not uploaded (emulator-only, and the updater
 would never select it).
+---
+
+## 2026-12-20 - Session 56: post-1.1.1+3 fixes (Connect host, online rooms, desktop video thumbs, Live layout, guest start delay)
+
+**Built (all uncommitted; shipped 1.1.1+3 is unchanged):**
+- **Connect host regression:** `connect_host_controller.dart` promotes a peer to `ConnectHostSessionRole.paired` on `hello`/`pair`/authenticated frames, resets pre-pair failures unless the peer is a room guest, and gates host commands behind `_requirePaired`. `test/connect_service_test.dart` 35/35 pass.
+- **Online rooms unavailable:** root cause was `live_room_create` calling unqualified `gen_random_bytes(32)` while pgcrypto lives in `extensions`. Added `supabase/migrations/20261220120000_fix_live_room_create_crypto.sql` (`extensions.gen_random_bytes(32)`) and applied it to the linked remote (`supabase db push --linked --yes`). Remote `pg_get_functiondef` confirms the fix; rolled-back SQL probe confirmed create returns UUID/code, host sees room/listeners, guest join succeeds and `live_room_topic_allowed('live:<id>')` is true for guest.
+- **Desktop video thumbnails:** new `lib/core/platform/windows_video_thumb.dart` extracts frames from real video files using raw `dart:ffi` COM (`SHCreateItemFromParsingName` -> `IShellItemImageFactory::GetImage` -> `GetDIBits`) plus an in-Dart PNG encoder; no ffmpeg/process spawn. `CachedAlbumArtSource.videoThumb` persists PNGs in `<appData>/video_thumbs` (`videoThumbCacheProvider`) keyed by track row id, resolves path via `fetchTrack(id)`; extraction runs on demand with isolate execution and a concurrency cap. Verified standalone probe against 4 real files (mp4 including non-ASCII filename, mkv): valid 320x180/320x320 PNGs, real frame content inspected, miss returns null, 4/4 warm in 883 ms. New cache/hit/miss tests in `test/album_art_source_test.dart`.
+- **Live page layout/overflow:** host LAN code chip now `Expanded` + `FittedBox(scaleDown)`; QR sheet scrolls (`SingleChildScrollView`) so Copy/Share are reachable in short/landscape windows and long online codes are guarded. `test/live_layout_test.dart` 5 widget tests cover 320 dp phone, short landscape host view (scroll to End room) and QR sheet (scroll to Share).
+- **Live sidebar bug:** desktop sidebar now treats only items with neither tab nor route as upload placeholders; the `/live` route pushes and selection compares current route path. `test/desktop_sidebar_test.dart` passes.
+- **Guest ~10 s start delay / online clock:** host snapshot includes resolved YouTube `streamUrl`/`streamHeaders` only for LAN room frames (`_roomState(includeStream: true)` on LAN welcome/state; online relay frames pass `includeStream: false` and never carry signed URLs). LAN guests reuse a fresh host URL (http(s), `expire` > now+60 s) instead of a cold NewPipe extraction; online guests keep resolving locally. Guest pong now estimates offset with RTT midpoint (`sentAt + rtt/2`) and falls back cleanly; online guests send the initial ping and periodic pings through the relay (15 s online, 5 s LAN) so online clock offset is anchored. `test/room_protocol_test.dart` covers LAN stream fields and legacy lenient decode. Targeted suites: 77 tests pass.
+
+**Verification:** `flutter analyze --no-pub` targeted at all touched/new files reports only accepted deprecation/print infos; targeted tests (`live_layout`, `album_art_source`, `room_protocol`, `live_room_guest_controller`, `desktop_sidebar`, `connect_service`) 77/77 pass. Phone disconnected; no rebuild/reinstall/release requested, so on-device check and rebuilt artifacts remain pending.
+
+**Decisions:** signed stream URLs never go through the Supabase relay (online guests resolve locally); LAN URL reuse is safe because host and phone share the router/cellular NAT and expiry is checked; online relay ping cadence 15 s to limit Realtime message spend. See `PLAN.md` and `docs/M9-release.md` §10.
+
+**Blocked on:** user requesting a new build/release (or phone reconnecting for on-device verification).
+
+**Next:** answer the desktop now-playing cover "squiggle" pill design question; rebuild/reinstall and commit/push when the user asks.
+
+---
+
+## 2026-12-20 - Session 57: prefer LAN room over duplicate online room when on the same Wi-Fi
+
+**Report (user, debug app):** Live room internet guest joined host's online room while phone was on the PC's hotspot. Host played a local file; guest saw "Join the same Wi-Fi to hear this track." even though it was on the same Wi-Fi. Live home showed the host twice: once under "Live now" (online relay) and once under "Rooms nearby" (LAN), and the nearby room played local files fine.
+
+**Cause:** "Live now" rows are Supabase relay rooms; relay rooms intentionally never stream host-local files (audio never goes through Supabase). The phone joined the relay transport even though the same host was advertising its LAN room on the local network; the app did not prefer LAN as M13 decision 3 specifies.
+
+**Fix:**
+- `ConnectDiscoveryResponse` now carries optional `onlineRoomId`; host fills it from `room.onlineRoomId` in `_onDiscoveryProbe`; WS discovery maps it into `RoomDiscoveryRoom.onlineRoomId`.
+- New `lib/features/live/live_room_matching.dart` matches a `LiveRoomListItem` to a nearby room by exact online-room id first, falling back to case-insensitive host name for UDP discovery/older hosts.
+- `LiveOnlineRoomsSection` takes `nearbyRooms`; hides online rows whose host is already in "Rooms nearby" (and shows "Rooms on your Wi-Fi are listed above." when all rows were duplicates). `LiveHomeView` passes its discovered LAN rooms.
+- `LiveGuestView` banner rewritten: "Local file on the host's device. Only guests on the host's Wi-Fi can hear it; if you are on that Wi-Fi, join the room under Rooms nearby." so a user who manually joined by online code knows the way out.
+- Tests: `test/live_room_matching_test.dart` (3), `test/ws_room_discovery_test.dart` onlineRoomId propagation, `test/live_layout_test.dart` banner copy. Targeted run: 35 passed.
+
+**Note:** A manually pasted 43-char online invite still joins the relay by design; local files require the LAN room. Both host and guest debug apps need hot restart/reload to pick this up.
+
+---
+
+
+---
+
+## 2026-12-20 - Session 58: fix "Zone mismatch" on debug hot restart
+
+**Report (user):** Windows debug exe after hot restart printed `Zone mismatch. The Flutter bindings were initialized in a different zone than is now being used` at `runApp` (`main.dart:209`).
+
+**Cause:** `WidgetsFlutterBinding.ensureInitialized()` ran at the top of `main` in the root zone, then `runApp` ran inside `runZonedGuarded`. Flutter asserts because binding init and `runApp` must share a zone.
+
+**Fix:** `lib/main.dart` now enters `runZonedGuarded` first and calls `_bootstrap(args)` inside it; `WidgetsFlutterBinding.ensureInitialized()` and `runApp` are both inside `_bootstrap`, so they share the guarded zone across cold start and hot restart. `installErrorLogger(appData.path)` still runs before `runApp`. `flutter analyze --no-pub lib/main.dart`: only accepted material deprecation info. The MPV `_setProperty(osc, 1)` line is a harmless libmpv option warning from the video engine.
+
+**Next:** hot restart the Windows debug app again; if the old native window is still stuck, close it and rerun `flutter run -d windows --no-pub`.
+
+---
+
+## 2026-12-20 - Session 59: fix media_kit "Callback invoked after it has been deleted" on debug hot restart
+
+**Report (user):** After the zone fix, pressing `R` in the Windows debug terminal while a song was playing killed the exe with Dart VM `runtime_entry.cc: 6222: error: Callback invoked after it has been deleted.` / `Lost connection to device.`
+
+**Cause:** Known media_kit 1.2.6 issue on Flutter 3.38+ (Dart 3.10+): on a debug hot restart the old isolate's FFI `NativeCallable` wakeup trampoline is deleted, while libmpv players created by `just_audio_media_kit` / `media_kit_video` keep running in native code. When mpv next wakes its event loop (likely while audio is playing), it invokes the dead trampoline and the Dart VM aborts the process. media_kit 1.2.6's startup sweep records old `mpv_handle`s in a temp buffer and sends `quit`, but without first detaching the wakeup callback; upstream main now clears `mpv_set_wakeup_callback` before `quit`.
+
+**Fix:**
+- New `lib/core/platform/media_kit_hot_restart.dart`: `clearStaleMediaKitPlayers()` runs only in desktop debug builds, reads media_kit's `NativeReferenceHolder.<pid>` temp buffer from `Directory.systemTemp`, calls `mpv_set_wakeup_callback(handle, nullptr, nullptr)` synchronously, then `mpv_command_string(handle, "quit")`, and zeroes the buffer slots so media_kit's own sweep sees no stale handles.
+- `lib/main.dart` calls it as the first synchronous statement of `_bootstrap`, before `MediaKit.ensureInitialized()` and any awaits, keeping the race window minimal.
+- Verified with an ad-hoc real-libmpv test: created an mpv handle from the built `libmpv-2.dll`, put its address in a temp holder buffer, ran `clearStaleMediaKitPlayers()`, and confirmed the callback was detached, `quit` accepted, and the slot zeroed. `flutter analyze --no-pub lib/core/platform/media_kit_hot_restart.dart lib/main.dart`: only the existing material deprecation info.
+
+**Next:** close and rerun the Windows debug app once (or press `R` to load the new main), play a song, and hot restart with `R` to verify; then restart the phone debug app for the live-room duplicate fix.
+
+---
+
+## 2026-12-20 - Session 60: Windows debug `R` does a full relaunch; phone-to-phone Connect triage
+
+**Report (user):** Pressing `R` while a song was playing still killed the Windows debug exe with `Callback invoked after it has been deleted.` / `Lost connection to device.`; user accepts a full reload on every `R`. Phone-to-phone Connect (same account, both phones on the laptop hotspot) connects but the guest phone can neither control the host phone nor browse its library.
+
+**Hot restart resolution (supersedes Session 59):**
+- Session 59's `clearStaleMediaKitPlayers()` is not reliable: the new isolate loses the race against a running libmpv player invoking its deleted FFI wakeup trampoline, and media_kit 1.2.6 has no app-side fix before a newer media_kit release. Removed the call/import from `lib/main.dart` and deleted `lib/core/platform/media_kit_hot_restart.dart`.
+- New `tool/dev_run.ps1` wraps `flutter run` on Windows with redirected stdin: lowercase `r` forwards a hot reload to the child; uppercase `R` kills the whole `flutter run` process tree (`taskkill /T /F`) and starts a fresh `flutter run` after 600 ms; `q` or Ctrl+C kills the tree; the child exit code is propagated; the original console mode is restored in `finally`. Without a console it falls back to waiting for the child.
+- `pc.cmd` (Windows), `phone.cmd` (`R9TNB003ALJ`) and `flutter.cmd run` (device-less calls default to the phone; explicit `-d`/`--device-id` pass through to raw flutter) route through the wrapper. `flutter.cmd`, `pc.cmd`, `phone.cmd` are local untracked launch helpers.
+- Verified: PowerShell parses `tool/dev_run.ps1`; `cmd /c "pc.cmd --help"` printed `[dev_run] C:\flutter\bin\flutter.bat run -d windows --no-pub --help` and exited 0. Interactive `r`/`R`/`q` must be checked from a fresh `pc.cmd`/`phone.cmd`/`flutter.cmd run` (the already-running debug instance still predates the wrapper). `flutter analyze --no-pub` reports no errors in changed app code; only pre-existing `undefined_identifier` errors remain in `test/remote_offline_download_test.dart` (unmodified, from commit `cf8dfd5`) plus the usual accepted info/warning noise.
+
+**Phone-to-phone Connect findings (no code fix yet; awaiting runtime clues):**
+- Strong candidate for "connected but neither control nor library": the host phone must run a build containing the uncommitted post-1.1.1+3 host pairing fix. In shipped `v1.1.1+3` (and older debug builds) `_onPeer`/`_onHello`/`_onPair` never set `ConnectHostSessionRole.paired`, so `session.isPaired` stays false and the host silently ignores `ConnectCommand` and `ConnectLibraryPage` frames. The Windows PC host works because it runs the current debug build with that fix.
+- Relay pairing: a new phone has to be approved by the host (Allow in the host's Remote access card) before the guest leaves "Waiting for approval".
+- Relay media: `_sendWelcome` mints a `ConnectMediaGrant` only for authenticated LAN peers (`!session.relay`), and media URLs point at the host's LAN `/media`; library metadata can cross the relay, but streaming host-local audio requires both phones on the same Wi-Fi.
+- Other unverified phone-host gaps: PC-oriented labels in `connect_screen.dart` and client messages; Android `/media` serving uses the MediaStore DATA path via `File(folderPath/fileName)`, which may fail under scoped storage.
+- Pending user details: route badge Local vs Relay, exact guest/host UI state or error text, whether the host phone had Connect enabled and any pending guest approved, pairing method, and whether both phones run fresh builds from `phone.cmd`/current source.
+
+**Next:** user tests `R` from the new wrapper with a song playing; share phone-to-phone UI state to pinpoint and fix the Connect route/build issue.
+
+---
+
+## 2026-12-20 - Session 61: phone-to-phone Connect diagnosis + neutral host copy
+
+**Report (user):** Guest screenshot (`Screenshot 2026-12-20 122105.png`) shows it paired and connected `Local - 192.168.137.16:8787` to "Android phone", displaying host now-playing (title, artist, position, pause button), yet guest controls do nothing and remote library fails. Host phone showed a pending guest under Remote access that the user did not approve.
+
+**Diagnosis:** LAN phone-to-phone pairing and state broadcast already work. The host phone is running a build without the post-1.1.1+3 host session-role fix (e.g. the 12/19 release APK still in `build/app/outputs/`): it pairs, sends paired/welcome/state, but `session.isPaired` stays false, so `_onFrame` silently drops `ConnectCommand` and `ConnectLibraryPage`. The pending relay approval was a side effect of the guest's parallel relay redeem on a successful LAN QR pairing (not needed for local control); approval is only for internet relay. The debug APK built 11:45 includes the host fix (`connect_host_controller.dart` mtime 11:38); host phone must be installed/restarted from that or newer build.
+
+**Changes (uncommitted):**
+- `lib/features/connect/presentation/connect_screen.dart`: replaced PC-only user copy with device-neutral wording ("Connect to device", "Control a device", "Host this PC"/"Host this phone", "This phone"/"This PC", "Connect to a host", "Host address", "Forget host", "Browse host library", "Nothing is playing on the host.", supply "host" in waiting/relay/error cards, `_RelayCard` gets `isAndroid`). Security note now explains that any device can host and same-Wi-Fi Connect does not need approval; relay pending card says "Control on the same Wi-Fi already works. Tap Allow only if this device should also connect over the internet." Relay-connected client card shows a note that browsing uses the relay while playing host-stored audio needs both devices on the same Wi-Fi.
+- `test/connect_screen_test.dart`: updated two copy assertions (`Control a device`, `Connect to device`).
+- Verified: `flutter analyze --no-pub` has no errors in changed app code (only pre-existing `test/remote_offline_download_test.dart` errors from `cf8dfd5` and accepted info/warning noise); `flutter test --no-pub test/connect_screen_test.dart test/connect_service_test.dart test/remote_library_test.dart` -> 70 pass.
+
+**Remaining limitations:** Android host `/media` serving still uses MediaStore DATA-derived filesystem paths (scoped storage risk for playing host-local files on a guest); relay never mints a media grant (metadata browse only, no host-local streaming).
+
+**Next:** run the host phone on the newest debug build (install `build/app/outputs/flutter-apk/app-debug.apk` built at 11:45+ or launch via `phone.cmd` on that phone), pair over the same Wi-Fi, and verify pause/seek/next + Browse host library; ignore relay approval when the guest badge says Local. Windows `R` relaunch verification still pending on a fresh wrapper launch.
+
+---

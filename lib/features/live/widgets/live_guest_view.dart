@@ -116,7 +116,9 @@ class LiveGuestView extends StatelessWidget {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Join the same Wi-Fi to hear this track.',
+                          'Local file on the host\'s device. Only guests on '
+                          'the host\'s Wi-Fi can hear it; if you are on that '
+                          'Wi-Fi, join the room under Rooms nearby.',
                           style: TextStyle(
                             fontSize: 13,
                             color: Theme.of(context).colorScheme.onSurfaceVariant,

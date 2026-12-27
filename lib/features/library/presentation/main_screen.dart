@@ -406,6 +406,9 @@ class _MainHeadView extends StatelessWidget {
                           case 'connect':
                             onConnect();
                             break;
+                          case 'server':
+                            context.push('/server-library');
+                            break;
                           case 'history':
                             // No confirmed '/recent' route; Memories is the closest existing screen.
                             if (onMemories != null) {
@@ -438,6 +441,14 @@ class _MainHeadView extends StatelessWidget {
                           child: ListTile(
                             leading: Icon(Icons.cast),
                             title: Text('Connect'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'server',
+                          child: ListTile(
+                            leading: Icon(Icons.router_outlined),
+                            title: Text('Server library'),
                             contentPadding: EdgeInsets.zero,
                           ),
                         ),

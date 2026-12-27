@@ -36,6 +36,7 @@ void main() {
         code: 'K7M2QX',
         hostName: 'Studio PC',
         port: 8787,
+        onlineRoomId: '11111111-1111-1111-1111-111111111111',
       ),
     );
     addTearDown(server.close);
@@ -47,6 +48,7 @@ void main() {
     expect(room.hostName, 'Studio PC');
     expect(room.ip, '127.0.0.1');
     expect(room.port, 8787);
+    expect(room.onlineRoomId, '11111111-1111-1111-1111-111111111111');
   });
 
   test('probeWsHost treats an empty code as not hosting', () async {

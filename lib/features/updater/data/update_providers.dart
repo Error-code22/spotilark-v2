@@ -94,7 +94,7 @@ final updateCheckStoreProvider = Provider<UpdateCheckStore>((ref) {
 });
 
 class UpdateController extends Notifier<UpdateState> {
-  static const Duration throttleWindow = Duration(hours: 1);
+  static const Duration throttleWindow = Duration(minutes: 30);
 
   bool _busy = false;
 
@@ -316,10 +316,13 @@ class UpdateController extends Notifier<UpdateState> {
 final updateControllerProvider =
     NotifierProvider<UpdateController, UpdateState>(UpdateController.new);
 
-/// Schedules one silent check shortly after startup. Watch this once from the
-/// app root so the timer is tied to the app's lifetime.
+/// Schedules an immediate check on startup, then re-checks every 30 minutes
+/// while the app is open.
 final autoUpdateCheckProvider = Provider<void>((ref) {
-  final timer = Timer(const Duration(seconds: 4), () {
+  // Initial check after a short delay so the UI isn't blocked on boot.
+  ref.read(updateControllerProvider.notifier).autoCheck();
+
+  final timer = Timer.periodic(const Duration(minutes: 30), (_) {
     if (!ref.mounted) return;
     ref.read(updateControllerProvider.notifier).autoCheck();
   });

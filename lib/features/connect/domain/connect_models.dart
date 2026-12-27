@@ -257,6 +257,8 @@ class ConnectPlaybackSnapshot {
     this.title,
     this.artist,
     this.artUrl,
+    this.streamUrl,
+    this.streamHeaders,
     this.index = -1,
     this.queueLength = 0,
     this.canNext = false,
@@ -276,6 +278,15 @@ class ConnectPlaybackSnapshot {
   final String? title;
   final String? artist;
   final String? artUrl;
+
+  /// Host-local playback hints for a resolved YouTube stream.
+  ///
+  /// Never serialized into `ConnectState` (paired-peer traffic): they are
+  /// only read by the host when building LAN live-room state frames, where
+  /// the URL saves a joining phone a cold YouTube extraction.
+  final String? streamUrl;
+  final Map<String, String>? streamHeaders;
+
   final int index;
   final int queueLength;
   final bool canNext;
@@ -292,6 +303,8 @@ class ConnectPlaybackSnapshot {
     String? title,
     String? artist,
     String? artUrl,
+    String? streamUrl,
+    Map<String, String>? streamHeaders,
     int? index,
     int? queueLength,
     bool? canNext,
@@ -306,6 +319,8 @@ class ConnectPlaybackSnapshot {
       title: title ?? this.title,
       artist: artist ?? this.artist,
       artUrl: artUrl ?? this.artUrl,
+      streamUrl: streamUrl ?? this.streamUrl,
+      streamHeaders: streamHeaders ?? this.streamHeaders,
       index: index ?? this.index,
       queueLength: queueLength ?? this.queueLength,
       canNext: canNext ?? this.canNext,
@@ -356,6 +371,7 @@ class ConnectPlaybackSnapshot {
       other.title == title &&
       other.artist == artist &&
       other.artUrl == artUrl &&
+      other.streamUrl == streamUrl &&
       other.index == index &&
       other.queueLength == queueLength &&
       other.canNext == canNext &&
@@ -371,6 +387,7 @@ class ConnectPlaybackSnapshot {
     title,
     artist,
     artUrl,
+    streamUrl,
     index,
     queueLength,
     canNext,

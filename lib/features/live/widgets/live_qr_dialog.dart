@@ -82,7 +82,10 @@ class _LiveQrSheetContent extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final displayCode = _groupCode(lanCode);
 
-    return Padding(
+    // LAN + online cards are taller than a phone once both invite codes are
+    // present; let the sheet scroll so Copy/Share and the close button are
+    // always reachable on short screens and in landscape.
+    return SingleChildScrollView(
       padding: EdgeInsets.only(
         left: 16,
         right: 16,
@@ -148,7 +151,7 @@ class _LiveQrSheetContent extends StatelessWidget {
             // Online QR card
             _QrCard(
               title: 'Online (anywhere)',
-              subtitle: 'Invite code: ${onlineCode!.substring(0, 16)}…',
+              subtitle: 'Invite code: ${onlineCode!.length > 16 ? onlineCode!.substring(0, 16) : onlineCode}…',
               qrData: onlineLink,
               codeText: onlineCode!,
               linkText: onlineLink,

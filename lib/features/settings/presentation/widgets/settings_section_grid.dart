@@ -87,6 +87,13 @@ final List<SettingsSection> kSettingsSections = const [
     route: '/settings/connect',
   ),
   SettingsSection(
+    id: 'musicServer',
+    icon: Icons.router_outlined,
+    title: 'Music server',
+    subtitle: 'Home & School laptop libraries',
+    route: '/server-settings',
+  ),
+  SettingsSection(
     id: 'lyrics',
     icon: Icons.lyrics_outlined,
     title: 'Lyrics',

@@ -69,6 +69,68 @@ void main() {
     expect(await source.videoThumb(5), isNull);
   });
 
+  test('CachedAlbumArtSource extracts a desktop video thumbnail once', () async {
+    final tmp = Directory.systemTemp.createTempSync('video_thumb_test');
+    addTearDown(() => tmp.delete(recursive: true));
+    final artCache = AlbumArtCache(Directory('${tmp.path}/art'));
+    final videoCache = AlbumArtCache(Directory('${tmp.path}/video_thumbs'));
+    final bytes = Uint8List.fromList([137, 80, 78, 71, 1, 2, 3, 4]);
+    var extracted = 0;
+
+    final source = CachedAlbumArtSource(
+      artCache,
+      videoCache: videoCache,
+      videoPath: (id) async => id == 7 ? 'C:/videos/clip.mp4' : null,
+      videoThumbExtractor: (path) async {
+        extracted++;
+        return path == 'C:/videos/clip.mp4' ? bytes : null;
+      },
+    );
+
+    expect(await source.videoThumb(7), bytes);
+    expect(extracted, 1);
+    expect(await videoCache.read(7), bytes);
+
+    // A fresh source (next app launch) serves the persisted bytes without
+    // touching the shell extractor or the track row again.
+    var secondExtract = 0;
+    final nextLaunch = CachedAlbumArtSource(
+      artCache,
+      videoCache: videoCache,
+      videoPath: (id) async => throw StateError('cache should answer first'),
+      videoThumbExtractor: (path) async {
+        secondExtract++;
+        return null;
+      },
+    );
+    expect(await nextLaunch.videoThumb(7), bytes);
+    expect(secondExtract, 0);
+  });
+
+  test('CachedAlbumArtSource treats video extraction misses as null', () async {
+    final tmp = Directory.systemTemp.createTempSync('video_thumb_miss_test');
+    addTearDown(() => tmp.delete(recursive: true));
+    final artCache = AlbumArtCache(Directory('${tmp.path}/art'));
+    final videoCache = AlbumArtCache(Directory('${tmp.path}/video_thumbs'));
+
+    final missingRow = CachedAlbumArtSource(
+      artCache,
+      videoCache: videoCache,
+      videoPath: (id) async => null,
+      videoThumbExtractor: (path) async => throw StateError('not called'),
+    );
+    expect(await missingRow.videoThumb(9), isNull);
+
+    final failedExtract = CachedAlbumArtSource(
+      artCache,
+      videoCache: videoCache,
+      videoPath: (id) async => 'C:/videos/broken.mkv',
+      videoThumbExtractor: (path) async => throw StateError('no codec'),
+    );
+    expect(await failedExtract.videoThumb(9), isNull);
+    expect(await videoCache.read(9), isNull);
+  });
+
   test('MediaStoreAlbumArtSource forwards to the channel', () async {
     final source = MediaStoreAlbumArtSource(_FakeMediaStoreChannel());
     expect(await source.albumArt(1), Uint8List.fromList([10, 20, 30]));

@@ -93,6 +93,11 @@ flutter run          # Android device
 flutter run -d windows   # desktop
 ```
 
+On Windows, `pc.cmd`, `phone.cmd`, and `flutter.cmd run` launch through
+`tool\dev_run.ps1`: `r` hot reloads, `R` does a full process relaunch (works
+around the media_kit debug hot-restart crash), and `q`/Ctrl+C stops the app
+tree.
+
 ### Windows build + installer
 
 ```powershell
@@ -195,3 +200,15 @@ its own release when the user asks for it, and carries its own license
 (Unlicense). Nothing from yt-dlp is bundled or redistributed here.
 
 Platform targets and what a port needs: [`docs/PLATFORMS.md`](docs/PLATFORMS.md).
+
+## Known quirks (Windows)
+
+- **FPS / GPU counter painted over Spotilark** — MSI Afterburner's RTSS
+  component injects its overlay into any process it decides to track.
+  If you see an FPS counter or hardware graph painted on top of Spotilark,
+  right-click the RivaTuner Statistics Server icon in the system tray ->
+  Exit, or add spotilark.exe to RTSS's application list and set its
+  detection level to None. Spotilark cannot block this from its own code —
+  RTSS hooks into the process from outside. This is unrelated to Spotilark's
+  own miniplayer overlay.
+

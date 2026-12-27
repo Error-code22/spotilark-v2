@@ -76,7 +76,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
         title: Text(
           hostMode
               ? (isAndroid ? 'Phone host' : 'Phone remote')
-              : 'Connect to PC',
+              : 'Connect to device',
         ),
       ),
       body: ListView(
@@ -90,6 +90,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
           if (widget.mode == ConnectMode.auto) ...[
             _ModeSwitch(
               hostMode: hostMode,
+              isAndroid: isAndroid,
               onChanged: (host) => setState(() => _hostOverride = host),
             ),
             const SizedBox(height: 12),
@@ -113,9 +114,14 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
 
 /// Compact role switch shown only in [ConnectMode.auto].
 class _ModeSwitch extends StatelessWidget {
-  const _ModeSwitch({required this.hostMode, required this.onChanged});
+  const _ModeSwitch({
+    required this.hostMode,
+    required this.isAndroid,
+    required this.onChanged,
+  });
 
   final bool hostMode;
+  final bool isAndroid;
   final ValueChanged<bool> onChanged;
 
   @override
@@ -129,14 +135,14 @@ class _ModeSwitch extends StatelessWidget {
         ChoiceChip(
           key: const ValueKey('connect-mode-client'),
           avatar: const Icon(Icons.computer, size: 18),
-          label: const Text('Control a PC'),
+          label: const Text('Control a device'),
           selected: !hostMode,
           onSelected: (_) => onChanged(false),
         ),
         ChoiceChip(
           key: const ValueKey('connect-mode-host'),
           avatar: const Icon(Icons.phone_android, size: 18),
-          label: const Text('Host this phone'),
+          label: Text(isAndroid ? 'Host this phone' : 'Host this PC'),
           selected: hostMode,
           onSelected: (_) => onChanged(true),
         ),
@@ -191,9 +197,10 @@ class _Intro extends StatelessWidget {
           child: Text(
             hostMode
                 ? (isAndroid
-                      ? 'Let Spotilark on your PC control this phone and stream '
-                            'its library over the same Wi-Fi. Show the QR code '
-                            'on the PC, or share the address and code.'
+                      ? 'Let another device control this phone and stream its '
+                            'library over the same Wi-Fi. Scan this phone\'s QR '
+                            'code on the other device, or enter the address and '
+                            'code there.'
                       : 'Control this PC from Spotilark on your phone. Scan the '
                             'QR code on the same Wi-Fi, or sign in to both '
                             'devices to use the internet relay when you are '
@@ -292,7 +299,7 @@ class _AccountStripState extends ConsumerState<_AccountStrip> {
             subtitle: Text(
               signedIn
                   ? 'Remote Connect uses this account. Use the same account on '
-                        'the PC and phone.'
+                        'both devices.'
                   : 'LAN Connect works without an account. Sign in for remote '
                         'control over the internet.',
             ),
@@ -412,6 +419,7 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
           const SizedBox(height: 16),
           _RelayCard(
             state: state,
+            isAndroid: isAndroid,
             accountEmail: account.user?.email,
             accountConfigured: accountConfigured,
             onApprove: controller.approveRelayDevice,
@@ -446,10 +454,10 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
                   const SizedBox(height: 12),
                   Text(
                     state.hasRelay
-                        ? 'Scan this with Spotilark on your phone. It tries '
+                        ? 'Scan this on your other device. It tries '
                               '$qrHost:${state.port} on Wi-Fi first, then the '
-                              'remote relay. Approve the phone below.'
-                        : 'Scan this with Spotilark on your phone. The QR uses '
+                              'remote relay. Same Wi-Fi works without approval.'
+                        : 'Scan this on your other device. The QR uses '
                               '$qrHost:${state.port}.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
@@ -490,8 +498,8 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
                   _ExpiryText(expiresAt: state.pairingCodeExpiresAt!),
                 const SizedBox(height: 4),
                 Text(
-                  'Or type this code on the phone. It works once and is '
-                  'replaced after pairing.',
+                  'Or type this code on the other device. It works once and '
+                  'is replaced after pairing.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
@@ -499,7 +507,7 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
           ),
           const SizedBox(height: 16),
           _SectionCard(
-            title: 'This PC',
+            title: isAndroid ? 'This phone' : 'This PC',
             trailing: TextButton(
               onPressed: () => _editPort(context, state.port),
               child: const Text('Change port'),
@@ -631,7 +639,7 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
           _SectionCard(
             title: 'Connected now',
             child: state.connectedPeers.isEmpty
-                ? const Text('No phone is connected.')
+                ? const Text('No device is connected.')
                 : Column(
                     children: [
                       for (final peer in state.connectedPeers)
@@ -648,9 +656,9 @@ class _HostPanelState extends ConsumerState<_HostPanel> {
         ],
         const SizedBox(height: 16),
         _SectionCard(
-          title: 'Paired phones',
+          title: 'Paired devices',
           child: state.pairedDevices.isEmpty
-              ? const Text('No phones paired yet.')
+              ? const Text('No devices paired yet.')
               : Column(
                   children: [
                     for (final device in state.pairedDevices)
@@ -736,6 +744,7 @@ class _PortDialogState extends State<_PortDialog> {
 class _RelayCard extends StatelessWidget {
   const _RelayCard({
     required this.state,
+    required this.isAndroid,
     required this.accountEmail,
     required this.accountConfigured,
     required this.onApprove,
@@ -743,6 +752,7 @@ class _RelayCard extends StatelessWidget {
   });
 
   final ConnectHostState state;
+  final bool isAndroid;
   final String? accountEmail;
   final bool accountConfigured;
   final Future<void> Function(String deviceId) onApprove;
@@ -785,7 +795,8 @@ class _RelayCard extends StatelessWidget {
           Expanded(
             child: Text(
               needsSignIn
-                  ? 'Sign in above to let this PC reach your phone over the '
+                  ? 'Sign in above to let other devices reach '
+                        '${isAndroid ? 'this phone' : 'this PC'} over the '
                         'internet. LAN Connect works without an account.'
                   : 'Remote access is unavailable: ${state.relayError}\n'
                         'LAN Connect still works.',
@@ -812,9 +823,10 @@ class _RelayCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Phones can reach this PC over the internet when Wi-Fi is '
-            'unavailable. The QR token is short-lived and works once. Every '
-            'new phone needs your approval.',
+            'Other devices can reach ${isAndroid ? 'this phone' : 'this PC'} '
+            'over the internet when Wi-Fi is unavailable. The QR token is '
+            'short-lived and works once. Every new device needs approval for '
+            'remote access.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           if (state.relayPending.isNotEmpty) ...[
@@ -822,6 +834,12 @@ class _RelayCard extends StatelessWidget {
             Text(
               'Waiting for approval',
               style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Control on the same Wi-Fi already works. Tap Allow only if '
+              'this device should also connect over the internet.',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
             for (final member in state.relayPending)
               ListTile(
@@ -837,8 +855,8 @@ class _RelayCard extends StatelessWidget {
                 ),
                 subtitle: Text(
                   member.platform.isEmpty
-                      ? 'New phone'
-                      : 'New phone · ${member.platform}',
+                      ? 'New device'
+                      : 'New device · ${member.platform}',
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -866,8 +884,9 @@ class _RelayCard extends StatelessWidget {
         'without an account.',
       );
     } else if (accountEmail == null) {
-      body = const Text(
-        'Sign in above to let this PC reach your phone over the internet. '
+      body = Text(
+        'Sign in above to let other devices reach '
+        '${isAndroid ? 'this phone' : 'this PC'} over the internet. '
         'LAN Connect works without an account.',
       );
     } else {
@@ -979,7 +998,7 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
 
     if (payload.isExpired(ref.read(connectClockProvider)())) {
       _code.clear();
-      showPillToast(context, 'That QR code expired. Get a fresh code on the PC.');
+      showPillToast(context, 'That QR code expired. Get a fresh code on the host.');
       return;
     }
 
@@ -1041,9 +1060,9 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '${state.hostName ?? state.targetHost ?? 'Your PC'} is not '
+                '${state.hostName ?? state.targetHost ?? 'The host'} is not '
                 'reachable on Wi-Fi. Sign in with the same account used on the '
-                'PC to use the internet relay.',
+                'host to use the internet relay.',
               ),
               const SizedBox(height: 12),
               ConnectSignInCard(
@@ -1065,15 +1084,15 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
               children: [
                 Text(
                   'Approve this phone on '
-                  '${state.hostName ?? state.targetHost ?? 'your PC'}. '
-                  'Remote control starts as soon as the PC allows it.',
+                  '${state.hostName ?? state.targetHost ?? 'the host'}. '
+                  'Remote control starts as soon as the host allows it.',
                 ),
                 const SizedBox(height: 16),
                 const LinearProgressIndicator(),
                 const SizedBox(height: 8),
                 Text(
-                  'Keep the PC’s Connect screen open. The request expires if '
-                  'the PC does not answer.',
+                  'Keep the host’s Connect screen open. The request expires if '
+                  'the host does not answer.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 8),
@@ -1092,7 +1111,7 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
               children: [
                 Text(
                   'Enter the $connectPairingCodeLength-digit code shown in '
-                  'Spotilark on ${state.hostName ?? state.targetHost ?? 'your PC'}.',
+                  'Spotilark on ${state.hostName ?? state.targetHost ?? 'the host'}.',
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -1153,7 +1172,7 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
           )
         else
           _SectionCard(
-            title: 'Your PC',
+            title: 'Connect to a host',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1166,7 +1185,7 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Scan the code on the PC, or enter its details below.',
+                    'Scan the code on the host, or enter its details below.',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
@@ -1177,7 +1196,7 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
                   controller: _host,
                   keyboardType: TextInputType.url,
                   decoration: const InputDecoration(
-                    labelText: 'PC address',
+                    labelText: 'Host address',
                     hintText: '192.168.1.20',
                     border: OutlineInputBorder(),
                   ),
@@ -1232,7 +1251,7 @@ class _ClientPanelState extends ConsumerState<_ClientPanel> {
                       ),
                       TextButton(
                         onPressed: controller.unpair,
-                        child: const Text('Forget this PC'),
+                        child: const Text('Forget host'),
                       ),
                     ],
                   ),
@@ -1272,7 +1291,7 @@ class _ConnectedCard extends ConsumerWidget {
           margin: EdgeInsets.zero,
           child: ListTile(
             leading: Icon(Icons.computer, color: accent, size: 32),
-            title: Text(state.hostName ?? 'PC'),
+            title: Text(state.hostName ?? 'Host'),
             subtitle: Text(
               state.isRelay
                   ? 'Remote · connected through the internet'
@@ -1361,16 +1380,30 @@ class _ConnectedCard extends ConsumerWidget {
                     ),
                   ],
                 )
-              : const Text('Nothing is playing on the PC.'),
+              : const Text('Nothing is playing on the host.'),
         ),
         if (canBrowse) ...[
           const SizedBox(height: 16),
           _SectionCard(
             title: 'Remote library',
-            child: _WideActionButton(
-              icon: Icons.library_music_outlined,
-              label: 'Browse PC library',
-              onPressed: () => context.pushNamed(RemoteLibraryPage.routeName),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _WideActionButton(
+                  icon: Icons.library_music_outlined,
+                  label: 'Browse host library',
+                  onPressed: () =>
+                      context.pushNamed(RemoteLibraryPage.routeName),
+                ),
+                if (state.isRelay) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Browsing uses the internet relay. Playing songs stored on '
+                    'the host needs both devices on the same Wi-Fi.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ],
             ),
           ),
         ],
@@ -1388,7 +1421,7 @@ class _ConnectedCard extends ConsumerWidget {
             ),
             TextButton(
               onPressed: onUnpair,
-              child: const Text('Forget this PC'),
+              child: const Text('Forget host'),
             ),
           ],
         ),
@@ -1602,14 +1635,14 @@ class _SecurityNote extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text(
-        'LAN mode works on your own Wi-Fi with no account. Either device can '
-        'host: a PC can share its library with your phone, and a phone can '
-        'share its library with a PC. Internet mode (away from home) goes '
-        'through a hosted Supabase relay: it needs the same Spotilark account '
-        'on both devices, and it carries control messages only — music still '
-        'streams over LAN. The host must approve every device before it '
-        'connects, and QR codes carry a short-lived, single-use pairing token. '
-        'Access stops as soon as the host unpairs it.',
+        'LAN mode works on your own Wi-Fi with no account. Any device can '
+        'host: share its library with another device. Internet mode (away '
+        'from home) goes through a hosted Supabase relay: it needs the same '
+        'Spotilark account on both devices, and it carries control messages '
+        'only — music still streams over LAN. The host must approve a device '
+        'before it can connect over the internet; same-Wi-Fi Connect works '
+        'without approval. QR codes carry a short-lived, single-use pairing '
+        'token. Access stops as soon as the host unpairs it.',
         style: Theme.of(context).textTheme.bodySmall,
       ),
     );

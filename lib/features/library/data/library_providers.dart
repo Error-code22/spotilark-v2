@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../../../core/platform/windows_video_thumb.dart';
 import '../../../../core/db/app_database.dart';
 import '../../../../core/db/app_settings_store.dart';
 import '../../../../core/db/database_provider.dart';
@@ -57,10 +58,23 @@ final libraryScannerProvider = Provider<LibraryScanner>((ref) {
   );
 });
 
+/// Thumbnail cache for desktop videos (`<app data>/video_thumbs`).
+///
+/// Separate from [albumArtCacheProvider] so video keys (track row ids) can
+/// never collide with album art ids and the folder can be wiped on its own.
+/// Both share the same 256 MiB budget and oldest-first prune.
+final videoThumbCacheProvider = Provider<AlbumArtCache>((ref) {
+  return AlbumArtCache.lazy(() async {
+    final root = await getApplicationSupportDirectory();
+    return Directory(p.join(root.path, 'video_thumbs'));
+  });
+});
+
 /// Where cover art comes from.
 ///
 /// Android serves it from MediaStore; desktop reads the app-data cache the
-/// filesystem scanner filled while it walked the folders.
+/// filesystem scanner filled while it walked the folders and extracts video
+/// thumbnails on demand into [videoThumbCacheProvider].
 final albumArtSourceProvider = Provider<AlbumArtSource>((ref) {
   if (Platform.isAndroid) {
     // MediaStore first; catalog covers backfilled into the app-data cache
@@ -70,7 +84,20 @@ final albumArtSourceProvider = Provider<AlbumArtSource>((ref) {
       CachedAlbumArtSource(ref.watch(albumArtCacheProvider)),
     ]);
   }
-  return CachedAlbumArtSource(ref.watch(albumArtCacheProvider));
+  return CachedAlbumArtSource(
+    ref.watch(albumArtCacheProvider),
+    videoCache: ref.watch(videoThumbCacheProvider),
+    videoPath: (videoId) async {
+      final track = await ref.read(libraryRepositoryProvider).fetchTrack(videoId);
+      if (track == null || !track.isVideo) return null;
+      final folder = track.folderPath;
+      if (folder.isEmpty || folder == '/') return '/${track.fileName}';
+      return p.join(folder, track.fileName);
+    },
+    videoThumbExtractor: Platform.isWindows
+        ? (path) => windowsVideoThumbnail(path)
+        : null,
+  );
 });
 
 /// Repository = DB + scanner, both injected from providers so tests can

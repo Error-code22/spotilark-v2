@@ -135,6 +135,9 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
   /// key events are caught here and dismiss whatever panel is open).
   final FocusNode _keyNode = FocusNode(debugLabel: 'shell escape');
 
+  /// Previous volume before mute, used to restore on unmute.
+  double _previousVolume = 1.0;
+
   /// Track sheet slide (0 = closed, 1 = open). Mutualy exclusive with other
   /// sub-pages — opening it closes lyrics/queue/eq.
   late final AnimationController _trackSheet;
@@ -543,21 +546,56 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
         focusNode: _keyNode,
         autofocus: true,
         onKeyEvent: (KeyEvent event) {
-          if (event is KeyDownEvent &&
-              event.logicalKey == LogicalKeyboardKey.escape) {
-            if (_trackSheetOpen) {
-              _trackSheet.reverse();
-            } else if (_lyricsOpen) {
-              _lyrics.reverse();
-            } else if (_queueOpen) {
-              _queue.reverse();
-            } else if (_eqOpen) {
-              _eq.reverse();
-            } else if (_expanded) {
-              _setExpanded(false);
-            } else if (ref.read(desktopNowPlayingPanelProvider)) {
-              ref.read(desktopNowPlayingPanelProvider.notifier).close();
-            }
+          if (event is! KeyDownEvent) return;
+          final key = event.logicalKey;
+          final handler = ref.read(audioHandlerProvider);
+          final playing = ref.read(isPlayingProvider);
+
+          switch (key) {
+            case LogicalKeyboardKey.escape:
+              if (_trackSheetOpen) {
+                _trackSheet.reverse();
+              } else if (_lyricsOpen) {
+                _lyrics.reverse();
+              } else if (_queueOpen) {
+                _queue.reverse();
+              } else if (_eqOpen) {
+                _eq.reverse();
+              } else if (_expanded) {
+                _setExpanded(false);
+              } else if (ref.read(desktopNowPlayingPanelProvider)) {
+                ref.read(desktopNowPlayingPanelProvider.notifier).close();
+              }
+              break;
+            case LogicalKeyboardKey.space:
+              playing ? handler.pause() : handler.play();
+              break;
+            case LogicalKeyboardKey.arrowRight:
+            case LogicalKeyboardKey.keyN:
+              handler.skipToNext();
+              break;
+            case LogicalKeyboardKey.arrowLeft:
+            case LogicalKeyboardKey.keyP:
+              handler.skipToPrevious();
+              break;
+            case LogicalKeyboardKey.arrowUp:
+              final newVol = (handler.volume + 0.1).clamp(0.0, 1.0);
+              handler.setVolume(newVol);
+              break;
+            case LogicalKeyboardKey.arrowDown:
+              final newVol = (handler.volume - 0.1).clamp(0.0, 1.0);
+              handler.setVolume(newVol);
+              break;
+            case LogicalKeyboardKey.keyM:
+              if (handler.volume > 0.0) {
+                _previousVolume = handler.volume;
+                handler.setVolume(0.0);
+              } else {
+                handler.setVolume(_previousVolume);
+              }
+              break;
+            default:
+              break;
           }
         },
         child: Overlay(

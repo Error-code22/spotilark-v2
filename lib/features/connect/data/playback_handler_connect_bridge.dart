@@ -52,6 +52,19 @@ class PlaybackHandlerConnectBridge implements ConnectPlaybackBridge {
     final index = handler.currentIndex ?? -1;
     final duration = item?.duration ?? Duration.zero;
     final position = handler.position;
+    final extras = item?.extras;
+    final rawStreamUrl = extras?['streamUrl'];
+    final rawHeaders = extras?['streamHeaders'];
+    final streamUrl = rawStreamUrl is String && rawStreamUrl.isNotEmpty
+        ? rawStreamUrl
+        : null;
+    final streamHeaders = rawHeaders is Map
+        ? <String, String>{
+            for (final entry in rawHeaders.entries)
+              if (entry.key != null && entry.value != null)
+                entry.key.toString(): entry.value.toString(),
+          }
+        : null;
 
     return ConnectPlaybackSnapshot(
       playing: session.playing,
@@ -62,6 +75,10 @@ class PlaybackHandlerConnectBridge implements ConnectPlaybackBridge {
       title: item?.title,
       artist: item?.artist,
       artUrl: item?.artUri?.toString(),
+      streamUrl: streamUrl,
+      streamHeaders: streamHeaders == null || streamHeaders.isEmpty
+          ? null
+          : streamHeaders,
       index: index,
       queueLength: queue.length,
       canNext: index >= 0 && index + 1 < queue.length,

@@ -1064,6 +1064,8 @@ class RoomTrack {
     required this.artist,
     required this.durationMs,
     this.artUrl,
+    this.streamUrl,
+    this.streamHeaders,
   });
 
   /// `'local'` or `'youtube'` in v1.
@@ -1074,6 +1076,17 @@ class RoomTrack {
   final int durationMs;
   final String? artUrl;
 
+  /// The host's already-resolved audio URL for a YouTube track.
+  ///
+  /// Only filled for LAN room welcome/state frames so a phone joining
+  /// mid-song does not repeat the extraction and can start immediately.
+  /// Online relay frames deliberately omit it (signed URLs never go through
+  /// Supabase; remote guests resolve on their own device).
+  final String? streamUrl;
+
+  /// Optional headers that belong to [streamUrl].
+  final Map<String, String>? streamHeaders;
+
   Map<String, dynamic> toJson() => {
     'source': source,
     'id': id,
@@ -1081,9 +1094,20 @@ class RoomTrack {
     'artist': artist,
     'durationMs': durationMs,
     if (artUrl != null) 'artUrl': artUrl,
+    if (streamUrl != null && streamUrl!.isNotEmpty) 'streamUrl': streamUrl,
+    if (streamHeaders != null && streamHeaders!.isNotEmpty)
+      'streamHeaders': streamHeaders,
   };
 
   factory RoomTrack.fromJson(Map<String, dynamic> json) {
+    final rawHeaders = json['streamHeaders'];
+    final headers = rawHeaders is Map
+        ? <String, String>{
+            for (final entry in rawHeaders.entries)
+              if (entry.key != null && entry.value != null)
+                entry.key.toString(): entry.value.toString(),
+          }
+        : null;
     return RoomTrack(
       source: _lenientString(json['source'], 'local'),
       id: _lenientString(json['id']),
@@ -1091,6 +1115,8 @@ class RoomTrack {
       artist: _lenientString(json['artist']),
       durationMs: _lenientInt(json['durationMs']),
       artUrl: _lenientStringOrNull(json['artUrl']),
+      streamUrl: _lenientStringOrNull(json['streamUrl']),
+      streamHeaders: headers == null || headers.isEmpty ? null : headers,
     );
   }
 
@@ -1102,11 +1128,34 @@ class RoomTrack {
       other.title == title &&
       other.artist == artist &&
       other.durationMs == durationMs &&
-      other.artUrl == artUrl;
+      other.artUrl == artUrl &&
+      other.streamUrl == streamUrl &&
+      _roomStreamHeadersEqual(other.streamHeaders, streamHeaders);
 
   @override
-  int get hashCode =>
-      Object.hash(source, id, title, artist, durationMs, artUrl);
+  int get hashCode => Object.hash(
+    source,
+    id,
+    title,
+    artist,
+    durationMs,
+    artUrl,
+    streamUrl,
+    streamHeaders == null
+        ? 0
+        : Object.hashAllUnordered(
+            streamHeaders!.entries.map((e) => Object.hash(e.key, e.value)),
+          ),
+  );
+}
+
+bool _roomStreamHeadersEqual(Map<String, String>? a, Map<String, String>? b) {
+  if (identical(a, b)) return true;
+  if (a == null || b == null || a.length != b.length) return false;
+  for (final entry in a.entries) {
+    if (b[entry.key] != entry.value) return false;
+  }
+  return true;
 }
 
 /// One listener in a room.
@@ -1445,6 +1494,7 @@ class ConnectDiscoveryResponse extends ConnectMessage {
     required this.hostName,
     required this.port,
     this.nowPlaying,
+    this.onlineRoomId,
     this.listeners = const [],
   });
 
@@ -1465,6 +1515,12 @@ class ConnectDiscoveryResponse extends ConnectMessage {
   /// Currently playing track title, if any.
   final String? nowPlaying;
 
+  /// The host's Supabase online-room id when "Allow remote friends" is on.
+  ///
+  /// Guests on the same Wi-Fi use this to match a "Live now" row to this LAN
+  /// room and join over LAN, where host-local files are streamable.
+  final String? onlineRoomId;
+
   /// Host first, then joined guests.
   final List<RoomListener> listeners;
 
@@ -1478,6 +1534,8 @@ class ConnectDiscoveryResponse extends ConnectMessage {
     'hostName': hostName,
     'port': port,
     if (nowPlaying != null) 'nowPlaying': nowPlaying,
+    if (onlineRoomId != null && onlineRoomId!.isNotEmpty)
+      'onlineRoomId': onlineRoomId,
     'listeners': listeners.map((l) => l.toJson()).toList(growable: false),
   };
 
@@ -1488,6 +1546,7 @@ class ConnectDiscoveryResponse extends ConnectMessage {
       hostName: _lenientString(json['hostName'], 'Host'),
       port: _int(json, 'port', 8787),
       nowPlaying: _lenientStringOrNull(json['nowPlaying']),
+      onlineRoomId: _lenientStringOrNull(json['onlineRoomId']),
       listeners:
           (json['listeners'] as List?)
               ?.whereType<Map>()
