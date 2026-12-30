@@ -20,7 +20,7 @@
 ;     %APPDATA%/LOCALAPPDATA, not {app}, so upgrades and uninstalls keep it.
 
 #define MyAppName "Spotilark"
-#define MyAppVersion "1.1.1"
+#define MyAppVersion "1.1.1+4"
 #define MyAppPublisher "Spotilark"
 #define MyAppExeName "spotilark.exe"
 
