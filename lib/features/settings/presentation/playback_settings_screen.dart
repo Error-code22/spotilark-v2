@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/ui/app_toast.dart';
+import '../../player/presentation/widgets/ambient_mode.dart';
 import '../../playback/data/playback_providers.dart';
 import '../../streaming/search_prefetch.dart';
 import '../data/settings_providers.dart';
@@ -44,6 +46,27 @@ class PlaybackSettingsScreen extends ConsumerWidget {
             timer: timer,
             onTap: () => _showSleepTimerDialog(context, ref),
             accent: accent,
+          ),
+          const Divider(height: 32),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.blur_on_rounded, color: accent),
+            title: const Text('Ambient Mode'),
+            subtitle: Text(
+              'Full-screen clock, cover and lyrics over the cover colors. '
+              'Tap or press any key to leave.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.hintColor,
+              ),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              if (ref.read(mediaItemProvider).value == null) {
+                showPillToast(context, 'Play a song first');
+                return;
+              }
+              ref.read(ambientModeOpenProvider.notifier).open();
+            },
           ),
           const Divider(height: 32),
           prefetchAsync.when(

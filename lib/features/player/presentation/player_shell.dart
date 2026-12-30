@@ -23,6 +23,7 @@ import '../../library/presentation/widgets/cover_color.dart';
 import '../../onboarding/data/onboarding_providers.dart';
 import '../../video/presentation/video_player_screen.dart';
 import 'widgets/add_to_playlist.dart';
+import 'widgets/ambient_mode.dart';
 import 'widgets/eq_panel.dart';
 import 'widgets/lyrics_page.dart';
 import 'widgets/mini_player.dart';
@@ -299,6 +300,10 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
   /// the full player is open (the shell sits above the Navigator, so its
   /// observer never sees a back press the root route already claimed).
   bool _handleBack() {
+    if (ref.read(ambientModeOpenProvider)) {
+      ref.read(ambientModeOpenProvider.notifier).close();
+      return true;
+    }
     if (_trackSheetOpen) {
       _trackSheet.reverse();
       return true;
@@ -694,6 +699,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
         miniBarPillHeight + kMiniPlayerPillVerticalPadding * 2;
     final miniBarTotalHeight = miniBarHeight + miniBarLift;
     final desktopPanelOpen = ref.watch(desktopNowPlayingPanelProvider);
+    final ambientOpen = ref.watch(ambientModeOpenProvider);
 
     // Now-playing redesign palette: the mockup's lavender seed, scoped to the
     // expanded player so the rest of the app keeps the user's accent choice.
@@ -943,6 +949,9 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
         if (ref.read(desktopNowPlayingPanelProvider)) {
           ref.read(desktopNowPlayingPanelProvider.notifier).close();
         }
+        if (ref.read(ambientModeOpenProvider)) {
+          ref.read(ambientModeOpenProvider.notifier).close();
+        }
       }
     });
 
@@ -1017,6 +1026,7 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
         // here can close, so Android never finishes the activity instead.
         return PlayerShellBackScope(
           canGoBack:
+              ambientOpen ||
               _lyricsOpen ||
               _eqOpen ||
               _queueOpen ||
@@ -1343,6 +1353,22 @@ class _PlayerShellState extends ConsumerState<PlayerShell>
                     ),
                   ),
                 ],
+
+                // Ambient Mode: a full-screen overlay above every player panel.
+                // Kept last so it covers the track sheet that starts it.
+                if (ambientOpen && mediaItem != null)
+                  Positioned.fill(
+                    key: const ValueKey('ambient-mode'),
+                    child: AmbientMode(
+                      item: mediaItem,
+                      albumId: albumId,
+                      artUrl: artUrl,
+                      artFallbackUrl: artFallbackUrl,
+                      coverColor: coverColor,
+                      onExit: () =>
+                          ref.read(ambientModeOpenProvider.notifier).close(),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -2013,6 +2039,17 @@ class _TrackSheetPanel extends ConsumerWidget {
         onTap: () {
           onClose();
           _cycleSpeed(context, ref, ref.read(playbackSpeedProvider));
+        },
+      ),
+    );
+
+    actions.add(
+      _SheetAction(
+        icon: Icons.blur_on_rounded,
+        label: 'Ambient Mode',
+        onTap: () {
+          onClose();
+          ref.read(ambientModeOpenProvider.notifier).open();
         },
       ),
     );
